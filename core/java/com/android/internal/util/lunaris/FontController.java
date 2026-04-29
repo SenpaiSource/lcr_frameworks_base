@@ -33,6 +33,11 @@ public class FontController {
     private static final FontController sInstance = new FontController();
 
     public static final String GSF_FONT = "google-sans-flex";
+    private static final String[] DEFAULT_FONT_FALLBACKS = {
+            "google-sans-flex",
+            "google-sans",
+            "sans-serif"
+    };
     public static final String PROP_DEFAULT_FONT = "persist.sys.ax_default_font";
     public static final String PROP_OVERLAY_FONTS = "persist.sys.ax_overlay_fonts";
     private static final String SEPARATOR = ":";
@@ -250,7 +255,14 @@ public class FontController {
         int weight = resolveWeight(familyName);
         boolean isItalic = familyName.contains("italic");
 
-        Typeface base = resolveBase(config, familyName, isVariable, weight);
+        String baseName = resolveBaseName(config, familyName, isVariable, weight);
+        Typeface named = resolveNamedVariant(baseName, weight, isItalic);
+        if (named != null) {
+            return named;
+        }
+
+        Typeface base = Typeface.getSystemDefaultTypeface(baseName);
+        if (base == null) base = Typeface.DEFAULT;
 
         if (weight == 400 && !isItalic && base == Typeface.DEFAULT) {
             return Typeface.DEFAULT;
@@ -264,21 +276,66 @@ public class FontController {
         return result;
     }
 
-    private static Typeface resolveBase(String[] config, String name,
+    public static Typeface resolveBaseTypeface() {
+        return get().resolveDefaultTypeface();
+    }
+
+    private Typeface resolveDefaultTypeface() {
+        String currentFont = isExcludedApp() ? "sans-serif" : getBodyFont();
+        if (currentFont != null && !currentFont.isEmpty()) {
+            Typeface tf = Typeface.getSystemDefaultTypeface(currentFont);
+            if (tf != null && tf != Typeface.DEFAULT) {
+                logger("resolveDefaultTypeface: resolved current font '" + currentFont + "'");
+                return tf;
+            }
+        }
+        for (String family : DEFAULT_FONT_FALLBACKS) {
+            Typeface tf = Typeface.getSystemDefaultTypeface(family);
+            if (tf != null && tf != Typeface.DEFAULT) {
+                logger("resolveDefaultTypeface: resolved via fallback '" + family + "'");
+                return tf;
+            }
+        }
+        logger("resolveDefaultTypeface: all fallbacks failed, using DEFAULT");
+        return Typeface.DEFAULT;
+    }
+
+    private static String resolveBaseName(String[] config, String name,
             boolean isVariable, int weight) {
         boolean isHeadlineRole = isVariable && (name.startsWith("variable-headline")
                 || name.startsWith("variable-display"));
         boolean isMediumWeight = weight >= 500;
 
-        String baseName;
         if (isHeadlineRole) {
-            baseName = isMediumWeight ? config[IDX_HEADLINE_MEDIUM] : config[IDX_HEADLINE];
+            return isMediumWeight ? config[IDX_HEADLINE_MEDIUM] : config[IDX_HEADLINE];
         } else {
-            baseName = isMediumWeight ? config[IDX_BODY_MEDIUM] : config[IDX_BODY];
+            return isMediumWeight ? config[IDX_BODY_MEDIUM] : config[IDX_BODY];
+        }
+    }
+
+    private static Typeface resolveNamedVariant(String fontName, int weight, boolean isItalic) {
+        if (fontName == null || isItalic) return null;
+
+        String[] suffixes;
+        if (weight >= 700) {
+            suffixes = new String[]{ "-bold", "-extra-bold" };
+        } else if (weight >= 600) {
+            suffixes = new String[]{ "-semi-bold", "-bold" };
+        } else if (weight >= 500) {
+            suffixes = new String[]{ "-medium", "-semi-bold" };
+        } else {
+            suffixes = new String[]{ "", "-light" };
         }
 
-        Typeface base = Typeface.getSystemDefaultTypeface(baseName);
-        return base != null ? base : Typeface.DEFAULT;
+        for (String suffix : suffixes) {
+            String candidate = fontName + suffix;
+            Typeface tf = Typeface.getSystemDefaultTypeface(candidate);
+            if (tf != null && tf != Typeface.DEFAULT) {
+                logger("resolveNamedVariant: matched '" + candidate + "'");
+                return tf;
+            }
+        }
+        return null;
     }
 
     private static int resolveWeight(String name) {
