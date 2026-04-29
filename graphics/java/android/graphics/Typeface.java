@@ -1613,16 +1613,12 @@ public class Typeface {
 
         sFontName = FontController.isExcludedApp() ? DEFAULT_FAMILY : FontController.getBodyFont();
 
-        Typeface base;
-        synchronized (SYSTEM_FONT_MAP_LOCK) {
-            base = DEFAULT_FAMILY.equals(sFontName) ? sSystemDefaultTypeface
-                    : sSystemFontMap.get(sFontName);
-            if (base == null) base = sSystemDefaultTypeface;
-        }
-        if (base == null) return;
-
-        Typeface tf = create(base, NORMAL);
-        Typeface tfBold = create(base, BOLD);
+        // Use FontController's fallback resolver to handle family-list
+        // entries (e.g. google-sans-flex) that may not register in
+        // sSystemFontMap by their list name, falling back through known
+        // aliases to Typeface.DEFAULT.
+        Typeface tf = FontController.resolveBaseTypeface();
+        Typeface tfBold = create(tf, BOLD);
         Typeface tfItalic = create(base, ITALIC);
         Typeface tfItalicBold = create(base, BOLD_ITALIC);
 
