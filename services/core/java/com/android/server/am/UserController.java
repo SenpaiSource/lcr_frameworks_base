@@ -2422,7 +2422,7 @@ class UserController implements Handler.Callback {
         boolean success = startUser(targetUserId, USER_START_MODE_FOREGROUND);
         if (!success) {
             mInjector.getWindowManager().setSwitchingUser(false);
-            dismissUserSwitchDialog(this::endUserSwitch);
+            dismissUserSwitchDialog(() -> mHandler.post(this::endUserSwitch));
         }
     }
 
