@@ -691,12 +691,13 @@ constructor(
         }
     }
 
-    class TimeListener(val clockFace: ClockFaceController, val executor: DelayableExecutor) {
-        val predrawListener =
-            ViewTreeObserver.OnPreDrawListener {
-                clockFace.events.onTimeTick()
-                true
-            }
+    class TimeListener(val clockFace: ClockFaceController, val executor: DelayableExecutor) :
+        View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
+
+        override fun onPreDraw(): Boolean {
+            clockFace.events.onTimeTick()
+            return true
+        }
 
         val secondsRunnable =
             object : Runnable {
@@ -725,8 +726,11 @@ constructor(
                 }
                 ClockTickRate.PER_SECOND -> executor.execute(secondsRunnable)
                 ClockTickRate.PER_FRAME -> {
-                    clockFace.view.viewTreeObserver.addOnPreDrawListener(predrawListener)
-                    clockFace.view.invalidate()
+                    clockFace.view.addOnAttachStateChangeListener(this)
+                    if (clockFace.view.isAttachedToWindow) {
+                        clockFace.view.viewTreeObserver.addOnPreDrawListener(this)
+                        clockFace.view.invalidate()
+                    }
                 }
             }
         }
@@ -737,10 +741,20 @@ constructor(
             }
 
             isRunning = false
-            clockFace.view.viewTreeObserver.removeOnPreDrawListener(predrawListener)
+            clockFace.view.viewTreeObserver.removeOnPreDrawListener(this)
+            clockFace.view.removeOnAttachStateChangeListener(this)
         }
 
         fun update(shouldRun: Boolean) = if (shouldRun) start() else stop()
+
+        override fun onViewAttachedToWindow(v: View) {
+            v.viewTreeObserver.addOnPreDrawListener(this)
+            v.invalidate()
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            v.viewTreeObserver.removeOnPreDrawListener(this)
+        }
     }
 
     companion object {
