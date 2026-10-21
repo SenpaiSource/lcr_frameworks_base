@@ -252,6 +252,10 @@ public class FontController {
         }
 
         boolean isVariable = familyName.startsWith("variable-");
+        if (isVariable && isDefaultFont(config[IDX_BODY])) {
+            // Keep variable-* as defined so opsz/ROND from fonts_customization.xml survive.
+            return null;
+        }
         int weight = resolveWeight(familyName);
         boolean isItalic = familyName.contains("italic");
 
@@ -280,18 +284,22 @@ public class FontController {
         return get().resolveDefaultTypeface();
     }
 
+    public static boolean isDefaultFont(String fontFamily) {
+        return fontFamily != null && fontFamily.contains(GSF_FONT);
+    }
+
     private Typeface resolveDefaultTypeface() {
         String currentFont = isExcludedApp() ? "sans-serif" : getBodyFont();
         if (currentFont != null && !currentFont.isEmpty()) {
-            Typeface tf = Typeface.getSystemDefaultTypeface(currentFont);
-            if (tf != null && tf != Typeface.DEFAULT) {
+            Typeface tf = Typeface.getSystemTypeface(currentFont);
+            if (tf != null) {
                 logger("resolveDefaultTypeface: resolved current font '" + currentFont + "'");
                 return tf;
             }
         }
         for (String family : DEFAULT_FONT_FALLBACKS) {
-            Typeface tf = Typeface.getSystemDefaultTypeface(family);
-            if (tf != null && tf != Typeface.DEFAULT) {
+            Typeface tf = Typeface.getSystemTypeface(family);
+            if (tf != null) {
                 logger("resolveDefaultTypeface: resolved via fallback '" + family + "'");
                 return tf;
             }
@@ -329,8 +337,8 @@ public class FontController {
 
         for (String suffix : suffixes) {
             String candidate = fontName + suffix;
-            Typeface tf = Typeface.getSystemDefaultTypeface(candidate);
-            if (tf != null && tf != Typeface.DEFAULT) {
+            Typeface tf = Typeface.getSystemTypeface(candidate);
+            if (tf != null) {
                 logger("resolveNamedVariant: matched '" + candidate + "'");
                 return tf;
             }
