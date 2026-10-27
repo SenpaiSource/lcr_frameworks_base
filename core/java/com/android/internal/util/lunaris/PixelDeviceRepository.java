@@ -1045,11 +1045,8 @@ public final class PixelDeviceRepository {
 
                 // Step 4: get Flash Tool API key (same method as PIF canary fetch)
                 String flashHtml = readUrl("https://flash.android.com");
-                java.util.regex.Matcher km = java.util.regex.Pattern.compile(
-                        "AIza[0-9A-Za-z_-]{35}")
-                        .matcher(flashHtml);
-                if (!km.find()) continue;
-                String apiKey = km.group(0);
+                String apiKey = extractFlashApiKey(flashHtml);
+                if (apiKey == null) continue;
 
                 // Step 5: for each device, hit the Flash Tool API and extract canary fingerprint
                 long now = System.currentTimeMillis();
@@ -1438,6 +1435,26 @@ public final class PixelDeviceRepository {
         }
         Collections.sort(knownVersions, Collections.reverseOrder());
         return knownVersions;
+    }
+
+    private static final java.util.regex.Pattern FLASH_API_KEY_PATTERN =
+            java.util.regex.Pattern.compile("AIza[0-9A-Za-z_-]{35}");
+    private static final java.util.regex.Pattern FLASH_CLIENT_CONFIG_PATTERN =
+            java.util.regex.Pattern.compile("data-client-config=\"([^\"]*)\"");
+
+    /**
+     * The Flash Tool key lives in the page's data-client-config attribute (HTML-escaped
+     * JSON). Look there first so another Google key on the page is never picked up,
+     * and only fall back to scanning the whole page.
+     */
+    private static String extractFlashApiKey(String html) {
+        java.util.regex.Matcher cm = FLASH_CLIENT_CONFIG_PATTERN.matcher(html);
+        if (cm.find()) {
+            java.util.regex.Matcher km = FLASH_API_KEY_PATTERN.matcher(cm.group(1));
+            if (km.find()) return km.group();
+        }
+        java.util.regex.Matcher km = FLASH_API_KEY_PATTERN.matcher(html);
+        return km.find() ? km.group() : null;
     }
 
     /**
