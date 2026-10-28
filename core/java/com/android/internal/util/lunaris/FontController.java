@@ -14,15 +14,21 @@
  */
 package com.android.internal.util.lunaris;
 
+import android.annotation.Nullable;
 import android.app.ActivityThread;
+import android.content.res.Resources;
 import android.graphics.Typeface;
+import android.graphics.fonts.Font;
+import android.graphics.fonts.FontFileUtil;
 import android.os.SystemProperties;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.util.LruCache;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -33,6 +39,21 @@ public class FontController {
     private static final FontController sInstance = new FontController();
 
     public static final String GSF_FONT = "google-sans-flex";
+    public static final String CUSTOM_FONT_MARKER_FAMILY = "user-custom-font";
+    private static final String[] BUNDLED_UI_FONT_PREFIXES = {
+            "googlesans",
+            "productsans",
+            "sourcesans",
+            "roboto"
+    };
+    private static final String[] BUNDLED_UI_FONT_EXCLUDES = {
+            "mono",
+            "code",
+            "clock",
+            "slab",
+            "serif",
+            "condensed"
+    };
     private static final String[] DEFAULT_FONT_FALLBACKS = {
             "google-sans-flex",
             "google-sans",
@@ -282,6 +303,82 @@ public class FontController {
 
     public static Typeface resolveBaseTypeface() {
         return get().resolveDefaultTypeface();
+    }
+
+    @Nullable
+    public static Typeface getBundledFontOverride(@Nullable Font font, int weight,
+            boolean italic) {
+        if (font == null) return null;
+        try {
+            return get().getBundledFontOverrideInternal(font, weight, italic);
+        } catch (Throwable t) {
+            // Never break typeface creation for an app.
+            logger("getBundledFontOverride failed: " + t);
+            return null;
+        }
+    }
+
+    public static boolean hasCustomFont() {
+        return isCustomFontActive();
+    }
+
+    private Typeface getBundledFontOverrideInternal(Font font, int weight, boolean italic) {
+        if (Typeface.getSystemFontMap().isEmpty()) return null;
+
+        final String pkgName = getCurrentPackageName();
+        if (pkgName == null) return null;
+        if (EXCLUDED_APPS.contains(pkgName)) return null;
+
+        final String currentFont = getBodyFont();
+        if (isDefaultFont(currentFont) && !hasCustomFont()) return null;
+
+        final String psName = getPostScriptName(font);
+        if (!isBundledUiFont(psName)) return null;
+
+        // Keep the requested weight as is; fontWeightAdjustment is applied by the caller.
+        final int clampedWeight = Math.max(1, Math.min(1000, weight));
+        if (!italic) {
+            Typeface named = resolveNamedVariant(currentFont, clampedWeight, false);
+            if (named != null) {
+                logger("Bundled font " + psName + " -> named variant, weight=" + clampedWeight);
+                return named;
+            }
+        }
+        final Typeface base = resolveDefaultTypeface();
+        logger("Bundled font " + psName + " in " + pkgName + " -> " + currentFont
+                + ", weight=" + clampedWeight + ", italic=" + italic);
+        return Typeface.create(base, clampedWeight, italic);
+    }
+
+    @Nullable
+    private static String getPostScriptName(Font font) {
+        try {
+            ByteBuffer buffer = font.getBuffer();
+            if (buffer == null) return null;
+            return FontFileUtil.getPostScriptName(buffer, font.getTtcIndex());
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    public static boolean isBundledUiFont(@Nullable String psName) {
+        if (psName == null || psName.isEmpty()) return false;
+        final String normalized = psName.toLowerCase(Locale.ROOT)
+                .replace("-", "").replace("_", "").replace(" ", "");
+        for (String exclude : BUNDLED_UI_FONT_EXCLUDES) {
+            if (normalized.contains(exclude)) return false;
+        }
+        for (String prefix : BUNDLED_UI_FONT_PREFIXES) {
+            if (normalized.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    public static void OnConfigurationChanged(@Nullable Resources res) {
+        if (res == null) return;
+        if (isExcludedApp()) return;
+        logger("handleOnConfiguration: Changing default font to: " + Typeface.getFontName());
+        Typeface.changeFont();
     }
 
     public static boolean isDefaultFont(String fontFamily) {

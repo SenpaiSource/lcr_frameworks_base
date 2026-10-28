@@ -7319,6 +7319,11 @@ public final class ActivityThread extends ClientTransactionHandler
         mConfigurationController.handleConfigurationChanged(config);
         updateDeviceIdForNonUIContexts(deviceId);
 
+        final Application currentApp = getApplication();
+        if (currentApp != null) {
+            FontController.OnConfigurationChanged(currentApp.getResources());
+        }
+
         // These are only done to maintain @UnsupportedAppUsage and should be removed someday.
         mCurDefaultDisplayDpi = mConfigurationController.getCurDefaultDisplayDpi();
         mConfiguration = mConfigurationController.getConfiguration();
@@ -7467,6 +7472,7 @@ public final class ActivityThread extends ClientTransactionHandler
         final Application app = getApplication();
         if (app != null) {
             updateVariableFontFamilies(app);
+            FontController.OnConfigurationChanged(app.getResources());
         }
     }
 
