@@ -217,11 +217,27 @@ public final class PlayIntegritySpoofService {
             mBuildFields.putIfAbsent("PRODUCT", head[1]);
             mBuildFields.putIfAbsent("DEVICE", head[2]);
         }
-        mBuildFields.putIfAbsent("RELEASE", rest[0]);
+        String release = releaseFromFingerprint(fp);
+        if (release != null) {
+            mBuildFields.putIfAbsent("RELEASE", release);
+        }
         mBuildFields.putIfAbsent("ID", rest[1]);
         mBuildFields.putIfAbsent("INCREMENTAL", incrementalAndType[0]);
         mBuildFields.putIfAbsent("TYPE", incrementalAndType[1]);
         mBuildFields.putIfAbsent("TAGS", rest[3]);
+    }
+
+    private static String releaseFromFingerprint(String fingerprint) {
+        if (fingerprint != null) {
+            final int colon = fingerprint.indexOf(':');
+            final int slash = colon < 0 ? -1 : fingerprint.indexOf('/', colon + 1);
+            if (slash > colon + 1) {
+                final String release = fingerprint.substring(colon + 1, slash);
+                if (!"CANARY".equalsIgnoreCase(release)) return release;
+            }
+        }
+        final String own = Build.VERSION.RELEASE;
+        return (own == null || own.isEmpty()) ? null : own;
     }
 
     /**
