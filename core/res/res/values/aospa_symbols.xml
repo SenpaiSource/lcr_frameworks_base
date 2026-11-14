@@ -102,4 +102,7 @@
     <!-- Whether to use Richtap vibration -->
     <java-symbol type="bool" name="config_usesRichtapVibration" />
 
+    <!-- Whether to use LiveTap vibration -->
+    <java-symbol type="bool" name="config_usesLivetapVibration" />
+
 </resources>

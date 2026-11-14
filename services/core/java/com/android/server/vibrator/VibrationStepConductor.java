@@ -79,6 +79,8 @@ final class VibrationStepConductor {
     private final HalVibration mVibration;
     private final PriorityQueue<Step> mNextSteps = new PriorityQueue<>();
     private final Queue<Step> mPendingOnVibratorCompleteSteps = new LinkedList<>();
+    private VibrationEffect.Composed mLastWaveform;
+    private boolean mLastWaveformIsShort;
 
     @Nullable
     private final CompletableFuture<Void> mRequestVibrationParamsFuture;
@@ -141,6 +143,14 @@ final class VibrationStepConductor {
         }
         Slog.wtf(TAG, "Unable to create next step for unexpected effect: " + effect);
         return null;
+    }
+
+    boolean isShortLiveTapWaveform(VibrationEffect.Composed effect) {
+        if (effect != mLastWaveform) {
+            mLastWaveform = effect;
+            mLastWaveformIsShort = LiveTapWaveforms.isShortWaveform(effect);
+        }
+        return mLastWaveformIsShort;
     }
 
     @NonNull

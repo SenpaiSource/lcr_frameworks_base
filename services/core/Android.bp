@@ -281,6 +281,7 @@ java_library_static {
         "trust_token",
         "ambientcontext_flags_lib",
         "vendor.aac.hardware.richtap.vibrator-V2-java",
+        "vendor.oplus.hardware.oplusvibrator-V2-java",
         "vendor.aospa.biometrics.face",
     ],
     javac_shard_size: 50,

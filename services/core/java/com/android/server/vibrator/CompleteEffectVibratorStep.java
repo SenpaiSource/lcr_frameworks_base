@@ -77,6 +77,13 @@ final class CompleteEffectVibratorStep extends AbstractVibratorStep {
             }
 
             long now = SystemClock.uptimeMillis();
+            if (mCancelled && mPendingVibratorOffDeadline > now) {
+                long shortHapticEndTime = vibrator.getShortHapticEndTime();
+                if (shortHapticEndTime > now) {
+                    return List.of(new TurnOffVibratorStep(conductor, shortHapticEndTime,
+                            vibrator, /* isCleanUp= */ true));
+                }
+            }
             float currentAmplitude = vibrator.getCurrentAmplitude();
             long remainingOnDuration =
                     mPendingVibratorOffDeadline - now
