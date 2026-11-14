@@ -61,12 +61,12 @@ import android.os.PowerManager;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.ResultReceiver;
-import android.os.RichTapVibrationEffect;
 import android.os.ServiceManager;
 import android.os.ShellCallback;
 import android.os.ShellCommand;
 import android.os.SystemClock;
 import android.os.Trace;
+import android.os.UserHandle;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.VibratorInfo;
@@ -87,6 +87,7 @@ import android.util.Slog;
 import android.util.SparseArray;
 import android.util.proto.ProtoOutputStream;
 import android.view.HapticFeedbackConstants;
+import android.view.inputmethod.InputMethodInfo;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
@@ -94,6 +95,7 @@ import com.android.internal.app.IBatteryStats;
 import com.android.internal.util.DumpUtils;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
+import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.pm.BackgroundUserSoundNotifier;
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.vibrator.VibrationSession.CallerInfo;
@@ -421,7 +423,7 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
         // Initiate Local Service
         mInternalService = new LocalService();
 
-        if (RichTapVibrationEffect.isSupported()) {
+        if (RichTapVibratorService.isEnabled()) {
             mRichTapService = new RichTapVibratorService(mRichTapAidlCallback);
         }
 
@@ -712,10 +714,41 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
     HalVibration vibrateWithPermissionCheck(int uid, int deviceId, String opPkg,
             @NonNull CombinedVibration effect, @Nullable VibrationAttributes attrs,
             String reason, IBinder token) {
-        attrs = fixupVibrationAttributes(attrs, effect);
         mContext.enforceCallingOrSelfPermission(
                 android.Manifest.permission.VIBRATE, "vibrate");
+        attrs = fixupVibrationAttributes(attrs, effect);
+        if (LiveTapWaveforms.getInstance() != null
+                && (attrs.getUsage() == USAGE_UNKNOWN
+                        || attrs.getUsage() == VibrationAttributes.USAGE_TOUCH)
+                && isLiveTapKeyboardEffect(effect) && isEnabledInputMethod(uid, opPkg)) {
+            attrs = new VibrationAttributes.Builder(attrs)
+                    .setUsage(VibrationAttributes.USAGE_IME_FEEDBACK)
+                    .build();
+        }
         return vibrateInternal(uid, deviceId, opPkg, effect, attrs, reason, token);
+    }
+
+    private static boolean isLiveTapKeyboardEffect(CombinedVibration vibration) {
+        if (!(vibration instanceof CombinedVibration.Mono mono)
+                || !(mono.getEffect() instanceof VibrationEffect.Composed effect)) {
+            return false;
+        }
+        List<VibrationEffectSegment> segments = effect.getSegments();
+        if (segments.size() == 1 && segments.get(0) instanceof PrebakedSegment prebaked) {
+            return prebaked.getEffectId() == VibrationEffect.EFFECT_CLICK;
+        }
+        return !segments.isEmpty() && LiveTapWaveforms.isShortWaveform(effect);
+    }
+
+    private static boolean isEnabledInputMethod(int uid, String packageName) {
+        for (InputMethodInfo ime : InputMethodManagerInternal.get()
+                .getEnabledInputMethodListAsUser(UserHandle.getUserId(uid))) {
+            if (ime.getPackageName().equals(packageName)
+                    && ime.getServiceInfo().applicationInfo.uid == uid) {
+                return true;
+            }
+        }
+        return false;
     }
 
     HalVibration vibrateWithoutPermissionCheck(int uid, int deviceId, String opPkg,
@@ -1317,7 +1350,7 @@ public class VibratorManagerService extends IVibratorManagerService.Stub {
     private void stopRichTapVibrationLocked() {
         synchronized (mLock) {
             if (mRichTapService != null) {
-                mRichTapService.richTapVibratorStop();
+                mRichTapService.stopStandaloneEffect();
             }
         }
     }
