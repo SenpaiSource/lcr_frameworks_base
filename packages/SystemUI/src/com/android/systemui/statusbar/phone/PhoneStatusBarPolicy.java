@@ -41,6 +41,7 @@ import android.nfc.NfcAdapter;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkPolicyManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -165,6 +166,7 @@ public class PhoneStatusBarPolicy
     private final RingerModeTracker mRingerModeTracker;
     private final ZenModeInteractor mZenModeInteractor;
     private final ConnectivityManager mConnectivityManager;
+    private final NetworkPolicyManager mNetworkPolicyManager;
 
     private boolean mZenVisible;
     private boolean mVibrateVisible;
@@ -240,6 +242,7 @@ public class PhoneStatusBarPolicy
         mFiveGServiceClient = fiveGServiceClient;
         mSlotTurboDsda = resources.getString(R.string.status_bar_turbo_dsda);
         mConnectivityManager = context.getSystemService(ConnectivityManager.class);
+        mNetworkPolicyManager = context.getSystemService(NetworkPolicyManager.class);
 
         mSlotConnectedDisplay = resources.getString(
                 com.android.internal.R.string.status_bar_connected_display);
@@ -605,6 +608,40 @@ public class PhoneStatusBarPolicy
         });
     }
 
+    private boolean canShowFirewallIcon(int uid) {
+        List<ResolveInfo> homeActivities = mContext.getPackageManager().queryIntentActivitiesAsUser(
+                new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_HOME)
+                        .addCategory(Intent.CATEGORY_DEFAULT),
+                PackageManager.ResolveInfoFlags.of(0),
+                UserHandle.getUserId(uid));
+        for (ResolveInfo homeActivity : homeActivities) {
+            if (uid == homeActivity.activityInfo.applicationInfo.uid) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void showFirewallIcon(boolean showIcon) {
+        if (mFirewallVisible != showIcon) {
+            mIconController.setIconVisibility(mSlotFirewall, showIcon);
+            mFirewallVisible = showIcon;
+        }
+    }
+
+    private void updateFirewallIcon(int uid, boolean blocked) {
+        mMainExecutor.execute(() -> {
+            boolean showIcon = blocked && canShowFirewallIcon(uid)
+                    && (!mKeyguardStateController.isShowing()
+                            || mKeyguardStateController.isOccluded());
+            if (showIcon) {
+                mIconController.setIcon(mSlotFirewall, R.drawable.stat_sys_firewall, null);
+            }
+            showFirewallIcon(showIcon);
+        });
+    }
+
     private void registerBlockedStatusChangedCallbackForLastResumedActivityUid() {
         mUiBgExecutor.execute(() -> {
             try {
@@ -615,6 +652,13 @@ public class PhoneStatusBarPolicy
                         mConnectivityManager.unregisterNetworkCallback(mNetworkCallback);
                     } catch (IllegalArgumentException e) {
                         // Ignore
+                    }
+                    if (uid != Process.INVALID_UID
+                            && mConnectivityManager.getActiveNetwork() == null) {
+                        updateFirewallIcon(uid,
+                                mNetworkPolicyManager.isUidNetworkingBlocked(uid, true));
+                    } else {
+                        mMainExecutor.execute(() -> showFirewallIcon(false));
                     }
                     mConnectivityManager.registerDefaultNetworkCallbackForUid(uid, mNetworkCallback,
                             mHandler);
@@ -627,6 +671,15 @@ public class PhoneStatusBarPolicy
 
     private final ConnectivityManager.NetworkCallback mNetworkCallback =
             new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onLost(@NonNull Network network) {
+                    mUiBgExecutor.execute(() -> {
+                        int uid = mLastResumedActivityUid;
+                        if (uid == Process.INVALID_UID) return;
+                        updateFirewallIcon(uid,
+                                mNetworkPolicyManager.isUidNetworkingBlocked(uid, true));
+                    });
+                }
 
                 @Override
                 public void onBlockedStatusChanged(@NonNull Network network, int blocked) {
@@ -637,43 +690,8 @@ public class PhoneStatusBarPolicy
                                 final int uid = ActivityTaskManager.getService()
                                         .getLastResumedActivityUid();
                                 if (uid != Process.INVALID_UID) {
-                                    mMainExecutor.execute(() -> {
-                                        boolean isLauncher = false;
-                                        List<ResolveInfo> homeActivities = mContext
-                                                .getPackageManager().queryIntentActivitiesAsUser(
-                                                        new Intent(Intent.ACTION_MAIN)
-                                                                .addCategory(Intent.CATEGORY_HOME)
-                                                                .addCategory(
-                                                                        Intent.CATEGORY_DEFAULT),
-                                                        PackageManager.ResolveInfoFlags.of(0),
-                                                        UserHandle.getUserId(uid));
-                                        for (ResolveInfo homeActivity : homeActivities) {
-                                            int homeUid =
-                                                    homeActivity.activityInfo.applicationInfo.uid;
-                                            if (uid == homeUid) {
-                                                isLauncher = true;
-                                                break;
-                                            }
-                                        }
-                                        final boolean finalIsLauncher = isLauncher;
-                                        final boolean showIcon;
-                                        if (!finalIsLauncher
-                                                && blocked
-                                                != ConnectivityManager.BLOCKED_REASON_NONE
-                                                && (!mKeyguardStateController.isShowing()
-                                                || mKeyguardStateController.isOccluded())) {
-                                            showIcon = true;
-                                            mIconController.setIcon(mSlotFirewall,
-                                                    R.drawable.stat_sys_firewall, null);
-                                        } else {
-                                            showIcon = false;
-                                        }
-                                        if (mFirewallVisible != showIcon) {
-                                            mIconController.setIconVisibility(mSlotFirewall,
-                                                    showIcon);
-                                            mFirewallVisible = showIcon;
-                                        }
-                                    });
+                                    updateFirewallIcon(uid,
+                                            blocked != ConnectivityManager.BLOCKED_REASON_NONE);
                                 }
                             } catch (RemoteException e) {
                                 Log.w(TAG, "onBlockedStatusChanged", e);
