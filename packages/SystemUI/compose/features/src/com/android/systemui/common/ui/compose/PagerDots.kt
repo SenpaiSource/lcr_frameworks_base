@@ -199,6 +199,52 @@ fun PagerDots(
     }
 }
 
+/** Simple page indicator dots driven by integer index and count (e.g. for Material3 Carousel). */
+@Composable
+fun CarouselDots(
+    currentPage: Int,
+    pageCount: Int,
+    activeColor: Color,
+    nonActiveColor: Color,
+    modifier: Modifier = Modifier,
+    dotSize: Dp = 6.dp,
+    spaceSize: Dp = 4.dp,
+) {
+    if (pageCount < 2) return
+
+    val activeDotWidth = dotSize * 2
+    val totalWidth = activeDotWidth + (dotSize * (pageCount - 1)) + (spaceSize * (pageCount - 1))
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.width { totalWidth.roundToPx() }.height(dotSize)) {
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            scale(if (rtl) -1f else 1f, 1f) {
+                val dotSizePx = dotSize.toPx()
+                val activeDotWidthPx = activeDotWidth.toPx()
+                val spacingPx = spaceSize.toPx()
+                val cornerRadius = CornerRadius(size.height / 2)
+
+                var x = 0f
+                repeat(pageCount) { page ->
+                    val isCurrent = page == currentPage
+                    val width = if (isCurrent) activeDotWidthPx else dotSizePx
+                    drawRoundRect(
+                        color = if (isCurrent) activeColor else nonActiveColor,
+                        cornerRadius = cornerRadius,
+                        topLeft = Offset(x, 0f),
+                        size = Size(width, size.height),
+                    )
+                    x += width + spacingPx
+                }
+            }
+        }
+    }
+}
+
 /** Returns the next page, cycling back to 0 if we're at the last page. */
 private fun PagerState.nextPage(): Int {
     if (pageCount == 0) return 0

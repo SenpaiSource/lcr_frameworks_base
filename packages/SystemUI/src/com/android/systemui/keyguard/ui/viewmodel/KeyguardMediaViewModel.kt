@@ -20,10 +20,12 @@ import androidx.compose.runtime.getValue
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryBypassInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.lifecycle.HydratedActivatable
+import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
+import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.shade.domain.interactor.ShadeModeInteractor
 import com.android.systemui.shade.shared.model.ShadeMode
 import dagger.assisted.AssistedFactory
@@ -40,6 +42,8 @@ constructor(
     private val keyguardInteractor: KeyguardInteractor,
     shadeModeInteractor: ShadeModeInteractor,
     deviceEntryBypassInteractor: DeviceEntryBypassInteractor,
+    val lockscreenMediaViewModel: AxMediaViewModel,
+    private val mediaDataManager: MediaDataManager,
 ) : HydratedActivatable() {
 
     private val isMediaVisibleFlow: Flow<Boolean> =
@@ -59,13 +63,14 @@ constructor(
 
     val isDozing: Boolean by keyguardInteractor.isDozing.hydratedStateOf()
 
-    fun onSwipeToDismiss() = mediaCarouselInteractor.onSwipeToDismiss()
+    fun onSwipeToDismiss() = mediaDataManager.onSwipeToDismiss()
 
     val mediaUiBehavior =
         MediaUiBehavior(
             isCarouselDismissible = true,
             isCarouselScrollingEnabled = true,
             carouselVisibility = MediaCarouselVisibility.WhenAnyCardIsActive,
+            isCarouselScrollFalseTouch = lockscreenMediaViewModel::isSwipeFalseTouch,
         )
 
     @AssistedFactory

@@ -69,6 +69,11 @@ sealed interface MediaNavigationViewModel {
         val isPlaying: Boolean = isSquiggly,
     ) : MediaNavigationViewModel
 
+    data class ActionsOnly(
+        override val left: MediaSecondaryActionViewModel,
+        override val right: MediaSecondaryActionViewModel,
+    ) : MediaNavigationViewModel
+
     /** The seek bar should be hidden. */
     data class Hidden(
         override val left: MediaSecondaryActionViewModel,

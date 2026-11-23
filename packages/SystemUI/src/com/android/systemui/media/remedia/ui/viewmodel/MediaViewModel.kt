@@ -20,7 +20,6 @@ import android.content.Context
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
-import android.provider.Settings
 import android.text.format.DateUtils
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -35,8 +34,8 @@ import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.media.controls.shared.MediaLogger
-import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.util.MediaUiEventLogger
+import com.android.systemui.media.remedia.data.repository.LockscreenMediaSettingsRepository
 import com.android.systemui.media.remedia.domain.interactor.MediaInteractor
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
@@ -44,7 +43,6 @@ import com.android.systemui.media.remedia.shared.model.MediaColorScheme
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.res.R
-import com.android.systemui.shared.settings.data.repository.SystemSettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -62,26 +60,21 @@ constructor(
     private val falsingSystem: MediaFalsingSystem,
     val mediaLogger: MediaLogger,
     val mediaUiEventLogger: MediaUiEventLogger,
-    systemSettingsRepository: SystemSettingsRepository,
+    mediaSettingsRepository: LockscreenMediaSettingsRepository,
     @Assisted private val context: Context,
     @Assisted private val carouselVisibility: MediaCarouselVisibility,
 ) : HydratedActivatable() {
     private val seekBarStyle by
-        systemSettingsRepository
-            .intSetting(
-                Settings.System.MEDIA_WAVEFORM_SEEKBAR,
-                defaultValue = MediaSeekBarStyle.DEFAULT.value,
-            )
-            .map(MediaSeekBarStyle::fromValue)
-            .hydratedStateOf(
-                traceName = "seekBarStyle",
-                initialValue = MediaSeekBarStyle.DEFAULT,
-            )
+        mediaSettingsRepository.seekBarStyle.hydratedStateOf(
+            traceName = "seekBarStyle",
+            initialValue = mediaSettingsRepository.seekBarStyle.value,
+        )
 
     /** Whether the user is actively moving the thumb of the seek bar. */
     private var isScrubbing: Boolean by mutableStateOf(false)
     /** The position of the thumb of the seek bar as the user is scrubbing it. */
     private var seekProgress: Float by mutableFloatStateOf(0f)
+    private var scrubbingTrack: Triple<Any, String, String>? by mutableStateOf(null)
     /** Whether the internal "guts" are visible. */
     private val isGutsVisible: Boolean
         get() = interactor.isGutsVisible
@@ -117,7 +110,9 @@ constructor(
         interactor.sessions
             .mapIndexed { sessionIndex, session ->
                 val isCurrentSession = sessionIndex == selectedCardIndex
-                val isCurrentSessionAndScrubbing = isScrubbing && isCurrentSession
+                val track = Triple(session.key, session.title, session.subtitle)
+                val isCurrentSessionAndScrubbing =
+                    isScrubbing && scrubbingTrack == track && isCurrentSession
                 object : MediaCardViewModel {
                     override val key = session.key
                     override val icon = session.appIcon
@@ -143,16 +138,26 @@ constructor(
                     override val navigation: MediaNavigationViewModel
                         get() {
                             val onScrubChange = { progress: Float ->
-                                check(selectedCardIndex == sessionIndex) {
-                                    "Can't seek on a card that's not the selected card!"
+                                if (
+                                    interactor.sessions.getOrNull(selectedCardIndex)?.key ==
+                                        session.key
+                                ) {
+                                    isScrubbing = true
+                                    scrubbingTrack = track
+                                    seekProgress = progress.coerceIn(0f, 1f)
                                 }
-                                isScrubbing = true
-                                seekProgress = progress
                             }
 
                             val onScrubFinished = { dragDelta: Offset, isValidVelocity: Boolean ->
+                                val latestSession =
+                                    interactor.sessions.firstOrNull {
+                                        Triple(it.key, it.title, it.subtitle) == track
+                                    }
                                 if (
                                     isValidVelocity &&
+                                        isScrubbing &&
+                                        scrubbingTrack == track &&
+                                        latestSession?.canBeScrubbed == true &&
                                         dragDelta.isHorizontal() &&
                                         !falsingSystem.isFalseTouch(Classifier.MEDIA_SEEKBAR)
                                 ) {
@@ -163,17 +168,21 @@ constructor(
                                     )
                                     interactor.seek(
                                         sessionKey = session.key,
-                                        to = (seekProgress * session.durationMs).roundToLong(),
+                                        to =
+                                            (seekProgress * latestSession.durationMs)
+                                                .roundToLong(),
                                     )
                                 }
                                 isScrubbing = false
+                                scrubbingTrack = null
                             }
 
                             return if (session.canShowSeekbar) {
                                 MediaNavigationViewModel.Showing(
                                     progress =
                                         if (!isCurrentSessionAndScrubbing) {
-                                            session.positionMs.toFloat() / session.durationMs
+                                            (session.positionMs.toFloat() / session.durationMs)
+                                                .coerceIn(0f, 1f)
                                         } else {
                                             seekProgress
                                         },
@@ -205,6 +214,16 @@ constructor(
                                             formatTimeLabel(session.positionMs)
                                         },
                                     durationText = formatTimeLabel(session.durationMs),
+                                )
+                            } else if (
+                                session.actionButtonLayout ==
+                                    com.android.systemui.media.remedia.shared.model
+                                        .MediaCardActionButtonLayout
+                                        .WithPlayPause
+                            ) {
+                                MediaNavigationViewModel.ActionsOnly(
+                                    left = session.leftAction.toSecondaryActionViewModel(session),
+                                    right = session.rightAction.toSecondaryActionViewModel(session),
                                 )
                             } else {
                                 MediaNavigationViewModel.Hidden(
@@ -443,10 +462,10 @@ constructor(
 
     /** Notifies that the card at [cardIndex] has been selected in the UI. */
     fun onCardSelected(cardIndex: Int) {
-        if (cardIndex == selectedCardIndex) return
-        check(!isVisible() || cardIndex >= 0 && cardIndex < cards.size) {
-            "Invalid card index $cardIndex"
-        }
+        if (cardIndex !in cards.indices) return
+        if (cardIndex == selectedCardIndex && cardIndex == currentIndex) return
+        isScrubbing = false
+        scrubbingTrack = null
         selectedCardIndex = cardIndex
         if (selectedCardIndex != currentIndex) {
             mediaUiEventLogger.logMediaCarouselPage(selectedCardIndex)

@@ -21,6 +21,7 @@ package com.android.systemui.media.remedia.ui.compose
 import android.util.Log
 import android.view.ViewConfiguration
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -30,9 +31,12 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
@@ -54,6 +58,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -82,6 +87,7 @@ import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults.colors
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
+import androidx.compose.material3.carousel.CarouselState
 import androidx.compose.material3.carousel.HorizontalCenteredHeroCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.ripple
@@ -97,6 +103,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,11 +192,14 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaSecondaryActionViewM
 import com.android.systemui.media.remedia.ui.viewmodel.MediaSettingsButtonViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.verticalSquish
+import com.android.systemui.qs.panels.ui.media.LocalMediaButtonSquish
+import com.android.systemui.qs.panels.ui.media.mediaActionPressFeedback
 import com.android.systemui.res.R
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * Renders a media controls UI element.
@@ -207,8 +217,11 @@ fun Media(
     modifier: Modifier = Modifier,
     visible: () -> Boolean = { true },
     mediaSquishiness: () -> Float = { 1f },
-    location: Media.Location,
+    location: Media.Location = Media.Location.LOCKSCREEN,
     expansion: () -> Float = { 0F },
+    cardCornerRadius: Dp = 32.dp,
+    pagerIndicator: (@Composable BoxScope.(CarouselState, Int) -> Unit)? = null,
+    cardContent: (@Composable (MediaCardViewModel, Modifier, Boolean, Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val viewModel: MediaViewModel =
@@ -231,6 +244,9 @@ fun Media(
         modifier = modifier,
         mediaSquishiness = mediaSquishiness,
         expansion = expansion,
+        cardCornerRadius = cardCornerRadius,
+        pagerIndicator = pagerIndicator,
+        cardContent = cardContent,
     )
 }
 
@@ -251,6 +267,9 @@ private fun CardCarousel(
     modifier: Modifier = Modifier,
     mediaSquishiness: () -> Float,
     expansion: () -> Float,
+    cardCornerRadius: Dp = 32.dp,
+    pagerIndicator: (@Composable BoxScope.(CarouselState, Int) -> Unit)? = null,
+    cardContent: (@Composable (MediaCardViewModel, Modifier, Boolean, Boolean) -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = viewModel.isCarouselVisible,
@@ -265,6 +284,9 @@ private fun CardCarousel(
             onDismissed = onDismissed,
             mediaSquishiness = mediaSquishiness,
             expansion = expansion,
+            cardCornerRadius = cardCornerRadius,
+            pagerIndicator = pagerIndicator,
+            cardContent = cardContent,
         )
     }
 }
@@ -278,19 +300,26 @@ private fun CardCarouselContent(
     modifier: Modifier = Modifier,
     mediaSquishiness: () -> Float,
     expansion: () -> Float,
+    cardCornerRadius: Dp = 32.dp,
+    pagerIndicator: (@Composable BoxScope.(CarouselState, Int) -> Unit)? = null,
+    cardContent: (@Composable (MediaCardViewModel, Modifier, Boolean, Boolean) -> Unit)? = null,
 ) {
+    val cards = rememberLastNonNull(viewModel.cards.takeIf { it.isNotEmpty() }).orEmpty()
+    val currentCards by rememberUpdatedState(cards)
     val carouselState = rememberCarouselState {
         if (behavior.isCarouselScrollingEnabled) {
-            viewModel.cards.size
+            currentCards.size
         } else {
             1
         }
     }
     var userTappedIndex by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(viewModel.currentIndex) {
-        if (viewModel.currentIndex != carouselState.currentItem) {
-            userTappedIndex = viewModel.currentIndex
-            carouselState.animateScrollToItem(viewModel.currentIndex)
+    LaunchedEffect(viewModel.currentIndex, cards.size) {
+        if (viewModel.cards.isNotEmpty() && viewModel.currentIndex in cards.indices) {
+            if (viewModel.currentIndex != carouselState.currentItem) {
+                userTappedIndex = viewModel.currentIndex
+                carouselState.animateScrollToItem(viewModel.currentIndex)
+            }
         }
     }
     LaunchedEffect(carouselState.currentItem, viewModel.cards.size) {
@@ -311,13 +340,19 @@ private fun CardCarouselContent(
             }
         }
     }
-    val isSwipingEnabled = behavior.isCarouselScrollingEnabled
+    val animationsEnabled = LocalMediaAnimationsEnabled.current
+    val isSwipingEnabled = behavior.isCarouselScrollingEnabled && animationsEnabled
 
-    val roundedCornerShape = remember { RoundedCornerShape(32.dp) }
+    val roundedCornerShape = remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
 
     Box(
         modifier =
             modifier
+                .then(
+                    if (presentationStyle == MediaPresentationStyle.Lockscreen)
+                        Modifier.animateContentSize(animationSpec = tween(if (animationsEnabled) 220 else 0))
+                    else Modifier
+                )
                 .graphicsLayer {
                     shape = roundedCornerShape
                     clip = true
@@ -341,11 +376,12 @@ private fun CardCarouselContent(
                     maxSmallItemWidth = 48.dp,
                     contentPadding = PaddingValues.Zero,
                 ) { pageIndex: Int ->
+                    val card = cards.getOrNull(pageIndex) ?: return@HorizontalCenteredHeroCarousel
                     if (behavior.isCarouselScrollingEnabled || pageIndex == 0) {
                         if (Media.DEBUG) {
                             Log.d(
                                 Media.TAG,
-                                "composing media card ${viewModel.cards[pageIndex].key}",
+                                "composing media card ${card.key}",
                             )
                         }
                         val presentation =
@@ -357,19 +393,74 @@ private fun CardCarouselContent(
                             } else {
                                 MediaPresentationStyle.Thumbnail
                             }
-                        Card(
-                            mediaViewModel = viewModel,
-                            cardIndex = pageIndex,
-                            cardStyle = presentation,
-                            carouselStyle = presentationStyle,
-                            mediaSquishiness = mediaSquishiness,
-                            expansion = expansion,
-                            modifier =
-                                Modifier.maskClip(roundedCornerShape)
-                                    .fillMaxWidth()
-                                    .sysuiResTag(MediaRes.MEDIA_CONTROLS),
-                        )
+                        val cardModifier =
+                            Modifier.maskClip(roundedCornerShape)
+                                .fillMaxWidth()
+                                .sysuiResTag(MediaRes.MEDIA_CONTROLS)
+                        CompositionLocalProvider(
+                            LocalMediaAnimationsEnabled provides
+                                (animationsEnabled && pageIndex == carouselState.currentItem)
+                        ) {
+                            val cardAnimationsEnabled =
+                                animationsEnabled && pageIndex == carouselState.currentItem
+                            val canRenderDefaultCard = pageIndex in viewModel.cards.indices
+                            if (presentationStyle == MediaPresentationStyle.Lockscreen) {
+                                val retainedContent = rememberLastNonNull(cardContent)
+                                AnimatedContent(
+                                    targetState = cardContent == null,
+                                    transitionSpec = {
+                                        (fadeIn(tween(if (cardAnimationsEnabled) 180 else 0)) togetherWith
+                                                fadeOut(tween(if (cardAnimationsEnabled) 120 else 0)))
+                                            .using(sizeTransform = null)
+                                    },
+                                    label = "LockscreenMediaDesign",
+                                ) { defaultStyle ->
+                                    if (defaultStyle) {
+                                        if (canRenderDefaultCard) {
+                                            Card(
+                                                mediaViewModel = viewModel,
+                                                cardIndex = pageIndex,
+                                                cardStyle = presentation,
+                                                carouselStyle = presentationStyle,
+                                                mediaSquishiness = mediaSquishiness,
+                                                expansion = expansion,
+                                                modifier = cardModifier,
+                                            )
+                                        }
+                                    } else {
+                                        retainedContent?.invoke(
+                                            card,
+                                            cardModifier,
+                                            pageIndex == carouselState.currentItem,
+                                            true,
+                                        )
+                                    }
+                                }
+                            } else if (cardContent == null) {
+                                if (canRenderDefaultCard) {
+                                    Card(
+                                        mediaViewModel = viewModel,
+                                        cardIndex = pageIndex,
+                                        cardStyle = presentation,
+                                        carouselStyle = presentationStyle,
+                                        mediaSquishiness = mediaSquishiness,
+                                        expansion = expansion,
+                                        modifier = cardModifier,
+                                    )
+                                }
+                            } else {
+                                cardContent(
+                                    card,
+                                    cardModifier,
+                                    pageIndex == carouselState.currentItem,
+                                    true,
+                                )
+                            }
+                        }
                     }
+                }
+                if (cards.size > 1 && pagerIndicator != null) {
+                    pagerIndicator.invoke(this, carouselState, cards.size)
                 }
             }
         }
@@ -557,12 +648,22 @@ private fun Card(
 
 @Composable
 private fun rememberAnimatedColorScheme(colorScheme: MediaColorScheme?): AnimatedColorScheme {
+    val animationsEnabled = LocalMediaAnimationsEnabled.current
     val primaryColor = colorScheme?.primary ?: MaterialTheme.colorScheme.primaryFixed
     val onPrimaryColor = colorScheme?.onPrimary ?: MaterialTheme.colorScheme.onPrimaryFixed
     val backgroundColor = colorScheme?.background ?: MaterialTheme.colorScheme.onSurface
-    val animatedPrimary by animateColorAsState(targetValue = primaryColor)
-    val animatedOnPrimary by animateColorAsState(targetValue = onPrimaryColor)
-    val animatedBackground by animateColorAsState(targetValue = backgroundColor)
+    val animatedPrimary by animateColorAsState(
+        targetValue = primaryColor,
+        animationSpec = if (animationsEnabled) spring() else snap(),
+    )
+    val animatedOnPrimary by animateColorAsState(
+        targetValue = onPrimaryColor,
+        animationSpec = if (animationsEnabled) spring() else snap(),
+    )
+    val animatedBackground by animateColorAsState(
+        targetValue = backgroundColor,
+        animationSpec = if (animationsEnabled) spring() else snap(),
+    )
 
     return remember {
         object : AnimatedColorScheme {
@@ -978,9 +1079,13 @@ private fun CardBackground(
     colorScheme: AnimatedColorScheme,
     modifier: Modifier = Modifier,
 ) {
-    Crossfade(targetState = image, modifier = modifier) { imageOrNull ->
+    Crossfade(
+        targetState = image,
+        animationSpec = if (LocalMediaAnimationsEnabled.current) tween() else snap(),
+        modifier = modifier,
+    ) { imageOrNull ->
         val backgroundImage =
-            remember(imageOrNull) { imageOrNull?.let { (it as Icon.Loaded).asImageBitmap() } }
+            remember(imageOrNull) { (imageOrNull as? Icon.Loaded)?.asImageBitmap() }
         if (backgroundImage != null) {
             // Loaded art.
             val gradientBaseColor = colorScheme.background
@@ -1088,7 +1193,10 @@ private fun ContentScope.Navigation(
                                 artwork = (artwork as? Icon.Loaded)?.drawable,
                                 isPlaying = viewModel.isPlaying,
                                 isScrubbing = viewModel.isScrubbing,
-                                enabled = viewModel.onScrubChange != null,
+                                animationsAllowed = LocalMediaAnimationsEnabled.current,
+                                enabled =
+                                    LocalMediaAnimationsEnabled.current &&
+                                        viewModel.onScrubChange != null,
                                 contentDescription = viewModel.contentDescription,
                                 color = colors.activeTrackColor,
                                 backgroundColor = colors.inactiveTrackColor,
@@ -1116,7 +1224,7 @@ private fun ContentScope.Navigation(
                         Slider(
                             interactionSource = interactionSource,
                             value = viewModel.progress,
-                            enabled = isEnabled,
+                            enabled = LocalMediaAnimationsEnabled.current && isEnabled,
                             onValueChange = { progress ->
                                 if (!isDrag || isDragStartedOnThumb) {
                                     viewModel.onScrubChange?.invoke(progress)
@@ -1146,7 +1254,7 @@ private fun ContentScope.Navigation(
                             track = { sliderState ->
                                 SeekBarTrack(
                                     sliderState = sliderState,
-                                    isSquiggly = viewModel.isSquiggly,
+                                    isSquiggly = viewModel.isSquiggly && LocalMediaAnimationsEnabled.current,
                                     colors = colors,
                                     isThumbEnabled = isEnabled,
                                     modifier = Modifier.fillMaxWidth(),
@@ -1224,6 +1332,32 @@ private fun ContentScope.Navigation(
                         modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
                         element = Media.Elements.NextButton,
                     )
+                }
+            }
+        }
+
+        is MediaNavigationViewModel.ActionsOnly -> {
+            if (isLeftActionVisible || isRightActionVisible) {
+                Row(
+                    modifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isLeftActionVisible) {
+                        SecondaryAction(
+                            viewModel = viewModel.left,
+                            modifier = Modifier.sysuiResTag(MediaRes.PREV_BTN),
+                            element = Media.Elements.PrevButton,
+                        )
+                    }
+                    if (isSeekBarVisible) Spacer(Modifier.weight(1f))
+                    if (isRightActionVisible) {
+                        SecondaryAction(
+                            viewModel = viewModel.right,
+                            modifier = Modifier.sysuiResTag(MediaRes.NEXT_BTN),
+                            element = Media.Elements.NextButton,
+                        )
+                    }
                 }
             }
         }
@@ -1515,7 +1649,11 @@ private fun ContentScope.Metadata(
     // This element can be animated when switching between scenes inside a media card.
     Element(key = Media.Elements.Metadata, modifier = modifier) {
         // When the title and/or subtitle change, crossfade between the old and the new.
-        Crossfade(targetState = title to subtitle, label = "Labels.crossfade") { (title, subtitle)
+        Crossfade(
+            targetState = title to subtitle,
+            animationSpec = if (LocalMediaAnimationsEnabled.current) tween() else snap(),
+            label = "Labels.crossfade",
+        ) { (title, subtitle)
             ->
             Column {
                 Text(
@@ -1582,7 +1720,11 @@ private fun DeviceChip(
             modifier
                 .padding(top = if (compactSpacing) 0.dp else 16.dp, bottom = 0.dp)
                 .heightIn(min = 48.dp)
-                .clickable(interactionSource = clickInteractionSource, indication = null) {
+                .clickable(
+                    enabled = LocalMediaAnimationsEnabled.current,
+                    interactionSource = clickInteractionSource,
+                    indication = null,
+                ) {
                     viewModel.onClick(expandable)
                 }
                 .clearAndSetSemantics {
@@ -1604,6 +1746,10 @@ private fun DeviceChip(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
                     Modifier.clip(RoundedCornerShape(12.dp))
+                        .then(if (LocalMediaButtonSquish.current) Modifier.mediaActionPressFeedback(
+                            clickInteractionSource,
+                            enabled = LocalMediaAnimationsEnabled.current,
+                        ) else Modifier)
                         .background(style.fillColor)
                         .thenIf(style.borderColor != null) {
                             Modifier.border(
@@ -1656,15 +1802,19 @@ private fun ContentScope.PlayPauseAction(
 ) {
     if (viewModel == null) return
 
+    val animationsEnabled = LocalMediaAnimationsEnabled.current
     val buttonSize = DpSize(width = 72.dp, height = 48.dp)
     val cornerRadius: Dp by
         animateDpAsState(
             targetValue = buttonCornerRadius(viewModel.state != MediaSessionState.Paused),
+            animationSpec = if (animationsEnabled) spring() else snap(),
             label = "PlayPauseAction.cornerRadius",
         )
 
     val scaleAnimatable = remember { Animatable(1.0f) }
     val scope = rememberCoroutineScope()
+    val squish = LocalMediaButtonSquish.current
+    val interactionSource = remember { MutableInteractionSource() }
 
     // This element can be animated when switching between scenes inside a media card.
     Element(key = Media.Elements.PlayPauseButton, modifier = modifier) {
@@ -1672,7 +1822,7 @@ private fun ContentScope.PlayPauseAction(
             onClick = {
                 viewModel.onClick?.let {
                     it()
-                    scope.launch {
+                    if (!squish && animationsEnabled) scope.launch {
                         scaleAnimatable.animateTo(
                             targetValue = 1.125f,
                             animationSpec = tween(durationMillis = 250),
@@ -1684,10 +1834,14 @@ private fun ContentScope.PlayPauseAction(
                     }
                 }
             },
-            enabled = viewModel.onClick != null,
+            enabled = animationsEnabled && viewModel.onClick != null,
             colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
             shape = RoundedCornerShape(cornerRadius),
-            modifier = Modifier.size(buttonSize).scale(scaleAnimatable.value),
+            interactionSource = interactionSource,
+            modifier = Modifier.size(buttonSize).then(
+                if (squish) Modifier.mediaActionPressFeedback(interactionSource, viewModel.onClick != null)
+                else Modifier.scale(scaleAnimatable.value)
+            ),
         ) {
             when (viewModel.state) {
                 is MediaSessionState.Playing,
@@ -1695,13 +1849,15 @@ private fun ContentScope.PlayPauseAction(
                     val painterOrNull =
                         when (viewModel.icon) {
                             is Icon.Resource ->
-                                rememberAnimatedVectorPainter(
-                                    animatedImageVector =
-                                        AnimatedImageVector.animatedVectorResource(
-                                            id = viewModel.icon.resId
-                                        ),
-                                    atEnd = viewModel.state == MediaSessionState.Playing,
-                                )
+                                key(if (animationsEnabled) null else viewModel.state) {
+                                    rememberAnimatedVectorPainter(
+                                        animatedImageVector =
+                                            AnimatedImageVector.animatedVectorResource(
+                                                id = viewModel.icon.resId
+                                            ),
+                                        atEnd = viewModel.state == MediaSessionState.Playing,
+                                    )
+                                }
                             is Icon.Loaded -> rememberDrawablePainter(viewModel.icon.drawable)
                             null -> null
                         }
@@ -1715,7 +1871,15 @@ private fun ContentScope.PlayPauseAction(
                     }
                 }
                 is MediaSessionState.Buffering -> {
-                    CircularProgressIndicator(color = iconColor, modifier = Modifier.size(24.dp))
+                    if (animationsEnabled) {
+                        CircularProgressIndicator(color = iconColor, modifier = Modifier.size(24.dp))
+                    } else {
+                        CircularProgressIndicator(
+                            progress = { 0.5f },
+                            color = iconColor,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1758,7 +1922,13 @@ private fun SecondaryActionContent(
     resId: String,
     modifier: Modifier = Modifier,
 ) {
-    val sharedModifier = modifier.size(48.dp).padding(13.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val sharedModifier = modifier.size(48.dp).padding(13.dp).then(
+        if (LocalMediaButtonSquish.current) Modifier.mediaActionPressFeedback(
+            interactionSource,
+            (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick != null,
+        ) else Modifier
+    )
     when (viewModel) {
         is MediaSecondaryActionViewModel.Action ->
             when (viewModel.icon) {
@@ -1766,20 +1936,22 @@ private fun SecondaryActionContent(
                     PlatformIconButton(
                         onClick = viewModel.onClick ?: {},
                         modifier = sharedModifier.sysuiResTag(resId),
-                        enabled = viewModel.onClick != null,
+                        enabled = LocalMediaAnimationsEnabled.current && viewModel.onClick != null,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
                         iconResource = viewModel.icon.resId,
                         contentDescription = viewModel.icon.contentDescription?.load(),
+                        interactionSource = interactionSource,
                     )
 
                 is Icon.Loaded ->
                     PlatformIconButton(
                         onClick = viewModel.onClick ?: {},
                         modifier = sharedModifier.sysuiResTag(resId),
-                        enabled = viewModel.onClick != null,
+                        enabled = LocalMediaAnimationsEnabled.current && viewModel.onClick != null,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
                         iconDrawable = viewModel.icon.drawable,
                         contentDescription = viewModel.icon.contentDescription?.load(),
+                        interactionSource = interactionSource,
                     )
             }
 

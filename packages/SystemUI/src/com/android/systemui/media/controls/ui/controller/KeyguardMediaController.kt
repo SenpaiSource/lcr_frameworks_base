@@ -43,18 +43,15 @@ import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.initOnBackPressedDispatcherOwner
 import com.android.systemui.lifecycle.repeatWhenAttached
+import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
-import com.android.systemui.media.controls.ui.view.MediaHost
-import com.android.systemui.media.controls.ui.view.MediaHostState
-import com.android.systemui.media.dagger.MediaModule
-import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
-import com.android.systemui.media.remedia.ui.compose.Media
-import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
+import com.android.systemui.media.remedia.ui.compose.LockscreenMedia
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.media.remedia.ui.viewmodel.MediaFalsingSystem
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
@@ -72,7 +69,6 @@ import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
 import com.android.systemui.util.withIncreasedIndent
 import java.io.PrintWriter
 import javax.inject.Inject
-import javax.inject.Named
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -93,7 +89,6 @@ import kotlinx.coroutines.withContext
 class KeyguardMediaController
 @Inject
 constructor(
-    @param:Named(MediaModule.KEYGUARD) private val mediaHost: MediaHost,
     @Application private val applicationScope: CoroutineScope,
     @param:Background private val backgroundDispatcher: CoroutineDispatcher,
     private val bypassController: KeyguardBypassController,
@@ -107,6 +102,8 @@ constructor(
     private val mediaCarouselInteractor: MediaCarouselInteractor,
     private val falsingSystem: MediaFalsingSystem,
     private val secureSettings: SecureSettings,
+    private val lockscreenMediaViewModel: AxMediaViewModel,
+    private val mediaDataManager: MediaDataManager,
 ) : Dumpable {
     private var lastUsedStatusBarState = -1
 
@@ -138,38 +135,22 @@ constructor(
             onMediaHostVisibilityChanged(value)
         }
 
-    init {
-        dumpManager.registerDumpable(this)
-        setUpListenersAndCallbacks()
-    }
-
     private fun setUpListenersAndCallbacks() {
         if (SceneContainerFlag.isEnabled) return
 
-        if (!MediaControlsInComposeFlag.isEnabled) {
-            // First let's set the desired state that we want for this host
-            mediaHost.expansion = MediaHostState.EXPANDED
-            mediaHost.showsOnlyActiveMedia = true
-            mediaHost.falsingProtectionNeeded = true
-
-            // Let's now initialize this view, which also creates the host view for us.
-            mediaHost.init(MediaHierarchyManager.LOCATION_LOCKSCREEN)
-            listenForLockscreenSettingChanges(applicationScope)
-        } else {
-            applicationScope.launch {
-                combine(
-                        mediaCarouselInteractor.allowMediaOnLockscreen,
-                        mediaCarouselInteractor.hasActiveMedia,
-                        mediaCarouselInteractor.isOnLockscreen,
-                    ) { allowMediaOnLockscreen, activeMedia, isOnLockscreen ->
-                        if (allowMediaOnLockscreen && isOnLockscreen) {
-                            activeMedia
-                        } else {
-                            false
-                        }
+        applicationScope.launch {
+            combine(
+                    mediaCarouselInteractor.allowMediaOnLockscreen,
+                    mediaCarouselInteractor.hasActiveMedia,
+                    mediaCarouselInteractor.isOnLockscreen,
+                ) { allowMediaOnLockscreen, activeMedia, isOnLockscreen ->
+                    if (allowMediaOnLockscreen && isOnLockscreen) {
+                        activeMedia
+                    } else {
+                        false
                     }
-                    .collect { isMediaVisibleOnLockscreen = it }
-            }
+                }
+                .collect { isMediaVisibleOnLockscreen = it }
         }
         statusBarStateController.addCallback(
             object : StatusBarStateController.StateListener {
@@ -189,6 +170,13 @@ constructor(
                 }
             }
         )
+        bypassController.registerOnBypassStateChangedListener(
+            object : KeyguardBypassController.OnBypassStateChangedListener {
+                override fun onBypassStateChanged(isEnabled: Boolean) {
+                    refreshMediaPosition(reason = "bypass state changed")
+                }
+            }
+        )
         updateResources()
     }
 
@@ -200,9 +188,9 @@ constructor(
                     (1f - (fullShadeTransitionProgress / 0.25f)).coerceIn(0f, 1f)
                 }
             }
-            Media(
+            LockscreenMedia(
                 viewModelFactory = mediaViewModelFactory,
-                presentationStyle = MediaPresentationStyle.Lockscreen,
+                lockscreenViewModel = lockscreenMediaViewModel,
                 behavior =
                     MediaUiBehavior(
                         carouselVisibility = MediaCarouselVisibility.WhenAnyCardIsActive,
@@ -210,10 +198,13 @@ constructor(
                             falsingSystem.isFalseTouch(Classifier.MEDIA_CAROUSEL_SWIPE)
                         },
                     ),
-                onDismissed = { mediaCarouselInteractor.onSwipeToDismiss() },
+                onDismissed = { mediaDataManager.onSwipeToDismiss() },
                 modifier = Modifier.graphicsLayer { alpha = transitionAlpha },
-                visible = { visible },
-                location = Media.Location.LOCKSCREEN,
+                visible = visible,
+                onVisibilityChanged = { isVisible ->
+                    isComposeMediaVisible = isVisible
+                    if (!isVisible && !visible) hideMediaPlayer()
+                },
             )
         }
     }
@@ -230,7 +221,7 @@ constructor(
                 .flowOn(backgroundDispatcher)
                 .collectLatest {
                     allowMediaPlayerOnLockScreen = it
-                    onMediaHostVisibilityChanged(mediaHost.visible)
+                    onMediaHostVisibilityChanged(isMediaVisibleOnLockscreen)
                 }
         }
     }
@@ -278,26 +269,21 @@ constructor(
         private set
 
     private var splitShadeContainer: ViewGroup? = null
+    private var isComposeMediaVisible = false
+
+    init {
+        dumpManager.registerDumpable(this)
+        setUpListenersAndCallbacks()
+    }
 
     /**
      * Attaches media container in single pane mode, situated at the top of the notifications list
      */
     fun attachSinglePaneContainer(mediaView: MediaContainerView?) {
         SceneContainerFlag.assertInLegacyMode()
-        if (MediaControlsInComposeFlag.isEnabled) {
-            singlePaneContainer = mediaView
-            reattachHostView()
-            onMediaHostVisibilityChanged(isMediaVisibleOnLockscreen)
-        } else {
-            val needsListener = singlePaneContainer == null
-            singlePaneContainer = mediaView
-            if (needsListener) {
-                // On reinflation we don't want to add another listener
-                mediaHost.addVisibilityChangeListener(this::onMediaHostVisibilityChanged)
-            }
-            reattachHostView()
-            onMediaHostVisibilityChanged(mediaHost.visible)
-        }
+        singlePaneContainer = mediaView
+        reattachHostView()
+        onMediaHostVisibilityChanged(isMediaVisibleOnLockscreen)
 
         singlePaneContainer?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -311,16 +297,9 @@ constructor(
             if (useSplitShade) {
                 return
             }
-            if (MediaControlsInComposeFlag.isEnabled) {
-                composeView.layoutParams.apply {
-                    height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    width = ViewGroup.LayoutParams.MATCH_PARENT
-                }
-            } else {
-                mediaHost.hostView.layoutParams.apply {
-                    height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    width = ViewGroup.LayoutParams.MATCH_PARENT
-                }
+            composeView.layoutParams?.apply {
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                width = ViewGroup.LayoutParams.MATCH_PARENT
             }
         }
     }
@@ -347,29 +326,18 @@ constructor(
             inactiveContainer.removeAllViews()
         }
         if (activeContainer?.childCount == 0) {
-            if (MediaControlsInComposeFlag.isEnabled) {
-                composeView.parent?.let { (it as? ViewGroup)?.removeView(composeView) }
-                activeContainer.addView(composeView)
-                composeView.layoutParams.apply {
-                    height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    width = ViewGroup.LayoutParams.MATCH_PARENT
-                }
-            } else {
-                // Detach the hostView from its parent view if exists
-                mediaHost.hostView.parent?.let {
-                    (it as? ViewGroup)?.removeView(mediaHost.hostView)
-                }
-                activeContainer.addView(mediaHost.hostView)
+            composeView.parent?.let { (it as? ViewGroup)?.removeView(composeView) }
+            activeContainer.addView(composeView)
+            composeView.layoutParams.apply {
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                width = ViewGroup.LayoutParams.MATCH_PARENT
             }
         }
     }
 
     fun isWithinMediaViewBounds(x: Int, y: Int): Boolean {
         if (!visible) return false
-        if (MediaControlsInComposeFlag.isEnabled) {
-            return composeView.boundsOnScreen.contains(x, y)
-        }
-        return mediaHost.visible && mediaHost.hostView.boundsOnScreen.contains(x, y)
+        return composeView.boundsOnScreen.contains(x, y)
     }
 
     fun refreshMediaPosition(reason: String) {
@@ -377,13 +345,7 @@ constructor(
         val currentState = statusBarStateController.state
 
         val keyguardOrUserSwitcher = (currentState == StatusBarState.KEYGUARD)
-        // mediaHost.visible required for proper animations handling
-        val isMediaHostVisible =
-            if (MediaControlsInComposeFlag.isEnabled) {
-                isMediaVisibleOnLockscreen
-            } else {
-                mediaHost.visible && allowMediaPlayerOnLockScreen
-            }
+        val isMediaHostVisible = isMediaVisibleOnLockscreen && allowMediaPlayerOnLockScreen
         val isBypassNotEnabled = !bypassController.bypassEnabled
         val useSplitShade = useSplitShade
         val shouldBeVisibleForSplitShade = shouldBeVisibleForSplitShade()
@@ -408,7 +370,7 @@ constructor(
         logger.logActiveMediaContainer("before refreshMediaPosition", currActiveContainer)
         if (visible) {
             showMediaPlayer()
-        } else {
+        } else if (!isComposeMediaVisible || !composeView.isAttachedToWindow) {
             hideMediaPlayer()
         }
         logger.logActiveMediaContainer("after refreshMediaPosition", currActiveContainer)

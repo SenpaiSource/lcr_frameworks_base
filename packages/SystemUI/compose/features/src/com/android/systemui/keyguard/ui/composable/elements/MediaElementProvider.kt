@@ -28,8 +28,7 @@ import com.android.compose.animation.scene.ElementContentScope
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardMediaViewModel
 import com.android.systemui.lifecycle.rememberViewModel
-import com.android.systemui.media.remedia.ui.compose.Media
-import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
+import com.android.systemui.media.remedia.ui.compose.LockscreenMedia
 import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscreenElement.ElementSource
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElement
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
@@ -63,13 +62,12 @@ constructor(
                 enter = expandVertically(expandFrom = Alignment.Top),
                 exit = fadeOut(),
             ) {
-                Media(
+                LockscreenMedia(
                     viewModelFactory = viewModel.mediaViewModelFactory,
-                    presentationStyle = MediaPresentationStyle.Lockscreen,
+                    lockscreenViewModel = viewModel.lockscreenMediaViewModel,
                     behavior = viewModel.mediaUiBehavior,
                     onDismissed = viewModel::onSwipeToDismiss,
                     modifier = Modifier.fillMaxWidth(),
-                    location = Media.Location.LOCKSCREEN,
                 )
             }
         }

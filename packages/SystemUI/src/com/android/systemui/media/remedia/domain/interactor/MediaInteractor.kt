@@ -42,16 +42,19 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
+import com.android.systemui.media.controls.domain.pipeline.MediaDataManager
 import com.android.systemui.media.controls.domain.pipeline.MediaDataProcessor
 import com.android.systemui.media.controls.domain.pipeline.getNotificationActions
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.shared.model.SuggestionData
 import com.android.systemui.media.dialog.MediaOutputDialogManager
 import com.android.systemui.media.remedia.data.model.MediaDataModel
+import com.android.systemui.media.remedia.data.repository.MediaPipelineRepository
 import com.android.systemui.media.remedia.data.repository.MediaRepository
 import com.android.systemui.media.remedia.domain.model.MediaActionModel
 import com.android.systemui.media.remedia.domain.model.MediaOutputDeviceModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
+import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
 import com.android.systemui.media.remedia.shared.model.MediaColorScheme
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
@@ -129,6 +132,8 @@ constructor(
     private val mediaOutputDialogManager: MediaOutputDialogManager,
     private val deviceEntryInteractor: DeviceEntryInteractor,
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
+    private val mediaDataManager: dagger.Lazy<MediaDataManager>,
+    private val mediaPipelineRepository: MediaPipelineRepository,
 ) : MediaInteractor {
 
     override val sessions: List<MediaSessionModel>
@@ -195,7 +200,13 @@ constructor(
     }
 
     override fun hide(sessionKey: InstanceId, delayMs: Long, userInitiated: Boolean) {
-        mediaDataProcessor.dismissMediaData(sessionKey, delayMs, userInitiated)
+        if (MediaControlsInComposeFlag.isEnabled) {
+            mediaDataProcessor.dismissMediaData(sessionKey, delayMs, userInitiated)
+        } else {
+            val data = mediaPipelineRepository.currentUserEntries.value[sessionKey] ?: return
+            val key = if (data.resumption) data.packageName else data.notificationKey ?: return
+            mediaDataManager.get().dismissMediaData(key, delayMs, userInitiated)
+        }
     }
 
     override fun openMediaSettings() {
