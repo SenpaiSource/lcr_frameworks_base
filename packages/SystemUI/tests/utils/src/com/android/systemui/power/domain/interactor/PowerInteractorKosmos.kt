@@ -19,6 +19,7 @@ package com.android.systemui.power.domain.interactor
 import com.android.systemui.camera.cameraGestureHelper
 import com.android.systemui.classifier.falsingCollector
 import com.android.systemui.deviceentry.domain.interactor.deviceEntryInteractor
+import com.android.systemui.keyguard.data.repository.keyguardRepository
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.plugins.statusbar.statusBarStateController
 import com.android.systemui.power.data.repository.powerRepository
@@ -33,5 +34,6 @@ val Kosmos.powerInteractor: PowerInteractor by
             statusBarStateController = statusBarStateController,
             cameraGestureHelper = { cameraGestureHelper },
             deviceEntryInteractor = { deviceEntryInteractor },
+            keyguardRepository = keyguardRepository,
         )
     }
