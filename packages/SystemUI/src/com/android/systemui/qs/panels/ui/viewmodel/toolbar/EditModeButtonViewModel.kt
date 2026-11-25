@@ -82,6 +82,14 @@ constructor(
         }
     }
 
+    fun onButtonLongClick() {
+        if (!falsingInteractor.isFalseLongTap(FalsingManager.LOW_PENALTY)) {
+            activityStarter.postQSRunnableDismissingKeyguard {
+                editModeViewModel.startEditing(openPanelSettings = true)
+            }
+        }
+    }
+
     fun onTooltipDisposed() {
         showTooltip = false
         qsPreferencesInteractor.setEditTooltipShown(true)
