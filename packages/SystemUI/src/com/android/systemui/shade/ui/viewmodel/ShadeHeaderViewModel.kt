@@ -178,7 +178,7 @@ constructor(
         )
 
     /** Notifies that the privacy chip was clicked. */
-    fun onPrivacyChipClicked(privacyChip: AbstractOngoingPrivacyChip) {
+    fun onPrivacyChipClicked(privacyChip: AbstractOngoingPrivacyChip? = null) {
         privacyChipInteractor.onPrivacyChipClicked(privacyChip)
     }
 
