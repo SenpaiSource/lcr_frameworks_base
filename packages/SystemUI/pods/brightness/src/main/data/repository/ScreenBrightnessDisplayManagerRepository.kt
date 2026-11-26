@@ -21,6 +21,7 @@ import android.content.Context
 import android.database.ContentObserver
 import android.hardware.display.BrightnessInfo
 import android.hardware.display.DisplayManager
+import android.os.PowerManager
 import android.os.UserHandle
 import android.provider.Settings
 import com.android.systemui.brightness.data.model.LinearBrightness
@@ -72,7 +73,12 @@ constructor(
         applicationScope.launch(context = backgroundContext) {
             for (call in apiQueue) {
                 val bounds = getMinMaxLinearBrightness()
-                val value = call.value.clamp(bounds.first, bounds.second).floatValue
+                val value =
+                    if (call.value.floatValue == PowerManager.BRIGHTNESS_INVALID_FLOAT) {
+                        PowerManager.BRIGHTNESS_INVALID_FLOAT
+                    } else {
+                        call.value.clamp(bounds.first, bounds.second).floatValue
+                    }
                 when (call) {
                     is SetBrightnessMethod.Temporary -> {
                         displayManager.setTemporaryBrightness(displayId, value)

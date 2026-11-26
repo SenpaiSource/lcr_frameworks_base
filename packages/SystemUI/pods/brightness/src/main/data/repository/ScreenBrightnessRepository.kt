@@ -16,6 +16,7 @@
 
 package com.android.systemui.brightness.data.repository
 
+import android.os.PowerManager
 import com.android.systemui.brightness.data.model.LinearBrightness
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,10 @@ public interface ScreenBrightnessRepository {
      * not trigger any updates.
      */
     public fun setTemporaryBrightness(value: LinearBrightness)
+
+    public fun clearTemporaryBrightness() {
+        setTemporaryBrightness(LinearBrightness(PowerManager.BRIGHTNESS_INVALID_FLOAT))
+    }
 
     /** Sets the brightness definitively. */
     public fun setBrightness(value: LinearBrightness)

@@ -39,6 +39,9 @@ public interface ScreenBrightnessInteractor {
     /** Sets the brightness temporarily, while the user is changing it. */
     public suspend fun setTemporaryBrightness(gammaBrightness: GammaBrightness)
 
+    /** Clears temporary brightness if a drag is cancelled. */
+    public fun clearTemporaryBrightness() {}
+
     /** Sets the brightness definitely. */
     public suspend fun setBrightness(gammaBrightness: GammaBrightness)
 

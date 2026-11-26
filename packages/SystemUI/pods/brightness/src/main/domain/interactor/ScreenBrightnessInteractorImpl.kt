@@ -87,6 +87,10 @@ constructor(
         )
     }
 
+    override fun clearTemporaryBrightness() {
+        screenBrightnessRepository.clearTemporaryBrightness()
+    }
+
     /** Sets the brightness definitely. */
     override suspend fun setBrightness(gammaBrightness: GammaBrightness) {
         screenBrightnessRepository.setBrightness(gammaBrightness.clamp().toLinearBrightness())
