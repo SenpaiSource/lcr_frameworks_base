@@ -7080,13 +7080,13 @@ public final class ViewRootImpl implements ViewParent,
 
         boolean isHdr = colorMode == ActivityInfo.COLOR_MODE_HDR
                 || colorMode == ActivityInfo.COLOR_MODE_HDR10;
-        if (isHdr && !mDisplay.isHdrSdrRatioAvailable()) {
+        if (isHdr && (mDisplay == null || !mDisplay.isHdrSdrRatioAvailable())) {
             colorMode = ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT;
             isHdr = false;
         }
         // TODO: Centralize this sanitization? Why do we let setting bad modes?
         // Alternatively, can we just let HWUI figure it out? Do we need to care here?
-        if (colorMode != ActivityInfo.COLOR_MODE_A8
+        if (!isHdr && colorMode != ActivityInfo.COLOR_MODE_A8
                 && !getConfiguration().isScreenWideColorGamut()) {
             colorMode = ActivityInfo.COLOR_MODE_DEFAULT;
         }
