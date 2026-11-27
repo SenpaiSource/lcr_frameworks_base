@@ -974,10 +974,12 @@ constructor(
 
         if (
             statusbarState == StatusBarState.KEYGUARD &&
-                (currentLocation == LOCATION_LOCKSCREEN || previousLocation == LOCATION_LOCKSCREEN)
+                (currentLocation == LOCATION_LOCKSCREEN ||
+                    previousLocation == LOCATION_LOCKSCREEN ||
+                    (qsExpansion == 0.0f && !isTransitioningToFullShade))
         ) {
             // We're always fading from lockscreen to keyguard in situations where the player
-            // is already fully hidden
+            // is already fully hidden, and lockscreen media is hosted outside MediaHierarchyManager
             return false
         }
         return mediaFrame.isShownNotFaded || animator.isRunning || animationPending
@@ -1300,7 +1302,7 @@ constructor(
                 // Communal does not have its own StatusBarState so it should always have higher
                 // priority for the UMO over the lockscreen.
                 isCommunalShowing -> LOCATION_COMMUNAL_HUB
-                onLockscreen -> LOCATION_QS
+                onLockscreen && inSplitShade -> LOCATION_QS
                 else -> LOCATION_QQS
             }
         // When we're on lock screen and the player is not active, we should keep it in QS.
@@ -1313,7 +1315,7 @@ constructor(
             return LOCATION_QS
         }
         if (
-            location == LOCATION_LOCKSCREEN &&
+            (location == LOCATION_LOCKSCREEN || (onLockscreen && location == LOCATION_QQS)) &&
                 desiredLocation == LOCATION_QS &&
                 collapsingShadeFromQS
         ) {
