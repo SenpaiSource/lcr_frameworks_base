@@ -16,6 +16,11 @@
 
 package com.android.systemui.flashlight.ui.dialog
 
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.WindowManager
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -39,13 +44,16 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.flashlight.flags.FlashlightStrength
 import com.android.systemui.flashlight.shared.logger.FlashlightLogger
+import com.android.systemui.flashlight.ui.composable.ArcFlashlightDialogContent
 import com.android.systemui.flashlight.ui.composable.FlashlightSliderContainer
 import com.android.systemui.flashlight.ui.viewmodel.FlashlightSliderViewModel
 import com.android.systemui.flashlight.ui.viewmodel.FlashlightSliderViewModelLegacy
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.qs.panels.data.repository.AxQsSettingsRepository
 import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor
 import com.android.systemui.statusbar.phone.ComponentSystemUIDialog
+import com.android.systemui.statusbar.phone.DialogDelegate
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.phone.SystemUIDialogFactory
 import com.android.systemui.statusbar.phone.create
@@ -66,6 +74,8 @@ constructor(
     private val legacyViewModelFactory: FlashlightSliderViewModelLegacy.Factory,
     private val logger: FlashlightLogger,
 ) : SystemUIDialog.Delegate {
+    @Inject lateinit var axQsSettingsRepository: AxQsSettingsRepository
+
     enum class SliderBackend {
         REPOSITORY,
         LEGACY,
@@ -73,6 +83,9 @@ constructor(
 
     private var currentDialog: ComponentSystemUIDialog? = null
     private var currentSliderBackend: SliderBackend = SliderBackend.REPOSITORY
+
+    private fun isArcFlashlightEnabled(): Boolean =
+        ::axQsSettingsRepository.isInitialized && axQsSettingsRepository.arcFlashlight.value
 
     init {
         if (FlashlightStrength.isUnexpectedlyInLegacyMode()) {
@@ -91,9 +104,20 @@ constructor(
             currentDialog?.dismiss()
             return currentDialog!!
         }
+        val useArcFlashlight = isArcFlashlightEnabled()
         currentDialog =
-            sysuiDialogFactory.create(context = shadeDialogContextInteractor.context) {
-                FlashlightDialogContent(it, currentSliderBackend)
+            if (useArcFlashlight) {
+                sysuiDialogFactory.create(
+                    context = shadeDialogContextInteractor.context,
+                    theme = R.style.Theme_SystemUI_ArcFlashlight,
+                    dialogDelegate = ArcFlashlightWindowDelegate(),
+                ) {
+                    FlashlightDialogContent(it, currentSliderBackend, useArcFlashlight = true)
+                }
+            } else {
+                sysuiDialogFactory.create(context = shadeDialogContextInteractor.context) {
+                    FlashlightDialogContent(it, currentSliderBackend, useArcFlashlight = false)
+                }
             }
         currentDialog
             ?.lifecycle
@@ -110,7 +134,11 @@ constructor(
     }
 
     @Composable
-    private fun FlashlightDialogContent(dialog: SystemUIDialog, sliderBackend: SliderBackend) {
+    private fun FlashlightDialogContent(
+        dialog: SystemUIDialog,
+        sliderBackend: SliderBackend,
+        useArcFlashlight: Boolean,
+    ) {
         val flashlightSliderViewModel =
             when (sliderBackend) {
                 SliderBackend.LEGACY ->
@@ -120,37 +148,66 @@ constructor(
                 SliderBackend.REPOSITORY ->
                     rememberViewModel("FlashlightSliderViewModel") { viewModelFactory.create() }
             }
-        AlertDialogContent(
-            modifier = Modifier.semantics { testTagsAsResourceId = true },
-            title = {
-                Text(
-                    modifier = Modifier.testTag(FLASHLIGHT_TITLE_TAG),
-                    text = stringResource(R.string.flashlight_dialog_title),
-                )
-            },
-            content = { FlashlightSliderContainer(viewModel = flashlightSliderViewModel) },
-            positiveButton = {
-                PlatformButton(
-                    modifier = Modifier.testTag(FLASHLIGHT_DONE_TAG),
-                    onClick = { dialog.dismiss() },
-                ) {
-                    Text(stringResource(R.string.quick_settings_done))
-                }
-            },
-            neutralButton = {
-                PlatformOutlinedButton(
-                    modifier = Modifier.testTag(FLASHLIGHT_OFF_TAG),
-                    onClick = {
-                        flashlightSliderViewModel.setFlashlightLevel(0)
-                        dialog.dismiss()
-                    },
-                ) {
-                    Text(stringResource(R.string.flashlight_dialog_turn_off))
-                }
-            },
-            contentTopPadding = 12.dp,
-            contentBottomPadding = 8.dp,
-        )
+        if (useArcFlashlight) {
+            ArcFlashlightDialogContent(
+                viewModel = flashlightSliderViewModel,
+                onDismiss = { dialog.dismiss() },
+            )
+        } else {
+            AlertDialogContent(
+                modifier = Modifier.semantics { testTagsAsResourceId = true },
+                title = {
+                    Text(
+                        modifier = Modifier.testTag(FLASHLIGHT_TITLE_TAG),
+                        text = stringResource(R.string.flashlight_dialog_title),
+                    )
+                },
+                content = { FlashlightSliderContainer(viewModel = flashlightSliderViewModel) },
+                positiveButton = {
+                    PlatformButton(
+                        modifier = Modifier.testTag(FLASHLIGHT_DONE_TAG),
+                        onClick = { dialog.dismiss() },
+                    ) {
+                        Text(stringResource(R.string.quick_settings_done))
+                    }
+                },
+                neutralButton = {
+                    PlatformOutlinedButton(
+                        modifier = Modifier.testTag(FLASHLIGHT_OFF_TAG),
+                        onClick = {
+                            flashlightSliderViewModel.setFlashlightLevel(0)
+                            dialog.dismiss()
+                        },
+                    ) {
+                        Text(stringResource(R.string.flashlight_dialog_turn_off))
+                    }
+                },
+                contentTopPadding = 12.dp,
+                contentBottomPadding = 8.dp,
+            )
+        }
+    }
+
+    private class ArcFlashlightWindowDelegate : DialogDelegate<SystemUIDialog> {
+        override fun getWidth(dialog: SystemUIDialog): Int = WindowManager.LayoutParams.MATCH_PARENT
+
+        override fun getHeight(dialog: SystemUIDialog): Int = WindowManager.LayoutParams.MATCH_PARENT
+
+        override fun onCreate(dialog: SystemUIDialog, savedInstanceState: Bundle?) {
+            dialog.setCanceledOnTouchOutside(true)
+            dialog.window?.apply {
+                setDecorFitsSystemWindows(false)
+                setGravity(Gravity.CENTER)
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                setDimAmount(0f)
+                attributes =
+                    attributes.apply {
+                        layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+            }
+        }
     }
 
     /** Runs on @Main CoroutineContext */
@@ -160,28 +217,29 @@ constructor(
             return null
         }
 
-        // Dialogs shown by the DialogTransitionAnimator must be created and shown on the main
-        // thread, so we post it to the UI handler.
         withContext(mainCoroutineContext) {
             currentSliderBackend = sliderBackend
-            // Create the dialog if necessary
             currentDialog = createDialog() as ComponentSystemUIDialog
 
-            expandable
-                ?.dialogTransitionController(
-                    DialogCuj(InteractionJankMonitor.CUJ_SHADE_DIALOG_OPEN, INTERACTION_JANK_TAG)
-                )
-                ?.let { controller ->
-                    if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
-                        dialogTransitionAnimator.show(
-                            currentDialog!!,
-                            expandable::dialogTransitionController,
-                            controller.cuj,
-                        )
-                    } else {
-                        dialogTransitionAnimator.show(currentDialog!!, controller)
-                    }
-                } ?: currentDialog!!.show()
+            if (isArcFlashlightEnabled()) {
+                currentDialog!!.show()
+            } else {
+                expandable
+                    ?.dialogTransitionController(
+                        DialogCuj(InteractionJankMonitor.CUJ_SHADE_DIALOG_OPEN, INTERACTION_JANK_TAG)
+                    )
+                    ?.let { controller ->
+                        if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
+                            dialogTransitionAnimator.show(
+                                currentDialog!!,
+                                expandable::dialogTransitionController,
+                                controller.cuj,
+                            )
+                        } else {
+                            dialogTransitionAnimator.show(currentDialog!!, controller)
+                        }
+                    } ?: currentDialog!!.show()
+            }
         }
 
         return currentDialog!!
