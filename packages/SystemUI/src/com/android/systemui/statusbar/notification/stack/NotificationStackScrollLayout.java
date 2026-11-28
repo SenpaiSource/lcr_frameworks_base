@@ -316,6 +316,13 @@ public class NotificationStackScrollLayout
     private float mPanelSwipeProgress = -1f;
     private boolean mPanelSwipeFromQs;
     private int mPanelSwipeWidth;
+    private float mAppliedPanelSwipeAlpha = 1f;
+    private float mCachedRootHeight = 1f;
+    private int mCompactLandscapeMinWidth;
+    private int mCompactLandscapeWidth;
+    private int mSideClearAllSize;
+    private int mSideClearAllGap;
+    private AxAmbientStateEx mAxAmbientStateEx;
     private boolean mExpandingNotification;
     private boolean mExpandedInThisMotion;
     private boolean mShouldShowShelfOnly;
@@ -671,10 +678,18 @@ public class NotificationStackScrollLayout
         mSplitShadeStateController = splitShadeStateController;
         updateSplitNotificationShade();
     }
+
+    private AxAmbientStateEx getAxAmbientStateEx() {
+        if (mAxAmbientStateEx == null) {
+            mAxAmbientStateEx = Dependency.get(AxAmbientStateEx.class);
+        }
+        return mAxAmbientStateEx;
+    }
+
     public void updateProgressBarIndeterminateRunning(boolean panelExpanding,
             boolean qsExpanding) {
         boolean shouldRun = !panelExpanding && !qsExpanding;
-        AxAmbientStateEx axAmbientStateEx = Dependency.get(AxAmbientStateEx.class);
+        AxAmbientStateEx axAmbientStateEx = getAxAmbientStateEx();
         if (shouldRun == axAmbientStateEx.isProgressBarIndeterminateAnimationRunning()) {
             return;
         }
@@ -1058,6 +1073,12 @@ public class NotificationStackScrollLayout
         mBottomPadding = res.getDimensionPixelSize(R.dimen.notification_panel_padding_bottom);
         mMinimumPaddings = res.getDimensionPixelSize(R.dimen.notification_side_paddings_single);
         mQsTilePadding = res.getDimensionPixelOffset(R.dimen.qs_tile_margin_horizontal);
+        mCompactLandscapeMinWidth = res.getDimensionPixelSize(
+                R.dimen.notification_compact_landscape_min_width);
+        mCompactLandscapeWidth = res.getDimensionPixelSize(
+                R.dimen.notification_compact_landscape_width);
+        mSideClearAllSize = res.getDimensionPixelSize(R.dimen.notification_side_clear_all_size);
+        mSideClearAllGap = res.getDimensionPixelSize(R.dimen.notification_side_clear_all_gap);
         mSidePaddings = mMinimumPaddings;  // Updated in onMeasure by updateSidePadding()
         mMinInteractionHeight = res.getDimensionPixelSize(
                 R.dimen.notification_min_interaction_height);
@@ -1095,14 +1116,8 @@ public class NotificationStackScrollLayout
             }
 
             if (isCompactLandscapeShade()) {
-                int gutter = mMinimumPaddings
-                        + getResources().getDimensionPixelSize(
-                                R.dimen.notification_side_clear_all_size)
-                        + getResources().getDimensionPixelSize(
-                                R.dimen.notification_side_clear_all_gap);
-                int panelWidth = Math.min(
-                        getResources().getDimensionPixelSize(
-                                R.dimen.notification_compact_landscape_width),
+                int gutter = mMinimumPaddings + mSideClearAllSize + mSideClearAllGap;
+                int panelWidth = Math.min(mCompactLandscapeWidth,
                         Math.max(0, viewWidth - gutter * 2));
                 mSidePaddings = (viewWidth - panelWidth) / 2;
                 return;
@@ -1161,12 +1176,8 @@ public class NotificationStackScrollLayout
                 && !mShouldUseSplitNotificationShade && !SceneContainerFlag.isEnabled()
                 && getResources().getConfiguration().orientation
                         == Configuration.ORIENTATION_LANDSCAPE
-                && getMeasuredWidth() >= getResources().getDimensionPixelSize(
-                        R.dimen.notification_compact_landscape_min_width)
-                        + 2 * (mMinimumPaddings + getResources().getDimensionPixelSize(
-                                R.dimen.notification_side_clear_all_size)
-                                + getResources().getDimensionPixelSize(
-                                        R.dimen.notification_side_clear_all_gap));
+                && getMeasuredWidth() >= mCompactLandscapeMinWidth
+                        + 2 * (mMinimumPaddings + mSideClearAllSize + mSideClearAllGap);
     }
 
     float getSideFooterY() {
@@ -3317,6 +3328,9 @@ public class NotificationStackScrollLayout
         super.onViewRemoved(child);
         mMiuiShadeAnimator.remove(child);
         mColorOsRevealAnimator.remove(child);
+        if (mAppliedPanelSwipeAlpha < 1f) {
+            child.setTransitionAlpha(1f);
+        }
         // we only call our internal methods if this is actually a removal and not just a
         // notification which becomes a child notification
         ExpandableView expandableView = (ExpandableView) child;
@@ -3623,6 +3637,9 @@ public class NotificationStackScrollLayout
     @Override
     public void onViewAdded(View child) {
         super.onViewAdded(child);
+        if (mAppliedPanelSwipeAlpha < 1f) {
+            child.setTransitionAlpha(mAppliedPanelSwipeAlpha);
+        }
         if (child instanceof ExpandableView) {
             onViewAddedInternal((ExpandableView) child);
         }
@@ -6338,6 +6355,7 @@ public class NotificationStackScrollLayout
             mTopPaddingNeedsAnimation = false;
         } else {
             mPanelSwipeProgress = -1f;
+            applyPanelSwipeAlpha(1f);
             invalidate();
         }
     }
@@ -6349,6 +6367,14 @@ public class NotificationStackScrollLayout
         mPanelSwipeProgress = progress;
         mPanelSwipeWidth = width;
         invalidate();
+    }
+
+    private void applyPanelSwipeAlpha(float alpha) {
+        if (mAppliedPanelSwipeAlpha == alpha) return;
+        mAppliedPanelSwipeAlpha = alpha;
+        for (int i = 0; i < getChildCount(); i++) {
+            getChildAt(i).setTransitionAlpha(alpha);
+        }
     }
 
     public void setMiuiShadeExpansion(float expansion, boolean enabled, boolean fromLeft) {
@@ -6701,6 +6727,7 @@ public class NotificationStackScrollLayout
         mColorOsOutsideTapPending = false;
         finishMotoCompactSelection();
         mMiuiShadeAnimator.cancel();
+        applyPanelSwipeAlpha(1f);
         mAmbientState.setMiuiShadeAnimationEnabled(false);
         mMiuiTouchOffsetX = 0f;
         mMiuiTouchOffsetY = 0f;
@@ -7786,22 +7813,18 @@ public class NotificationStackScrollLayout
                 mShouldUseRoundedRectClipping ? mRoundedRectClippingRight : getWidth(),
                 mShouldUseRoundedRectClipping
                         ? mRoundedRectClippingBottom + mRoundedRectClippingYTranslation : getHeight());
-        float swipeAlpha = mPanelSwipeInProgress && mPanelSwipeProgress >= 0f
-                ? 1f - LunarisQsMotion.panelSwipeAlpha(mPanelSwipeProgress) : 1f;
-        float swipeOverflow = mPanelSwipeWidth * 0.25f;
-        int saveCount = swipeAlpha < 1f
-                ? canvas.saveLayerAlpha(-swipeOverflow, 0f,
-                        canvas.getWidth() + swipeOverflow, canvas.getHeight(),
-                        Math.round(255f * swipeAlpha)) : -1;
-        try {
-            dispatchDrawContent(canvas);
-        } finally {
-            if (saveCount >= 0) canvas.restoreToCount(saveCount);
+        if (mPanelSwipeInProgress && mPanelSwipeProgress >= 0f) {
+            mCachedRootHeight = Math.max(1f, getRootView().getHeight());
+            float swipeAlpha = 1f - LunarisQsMotion.panelSwipeAlpha(mPanelSwipeProgress);
+            applyPanelSwipeAlpha(swipeAlpha);
+        } else if (mAppliedPanelSwipeAlpha < 1f) {
+            applyPanelSwipeAlpha(1f);
         }
+        dispatchDrawContent(canvas);
     }
 
     private void dispatchDrawContent(Canvas canvas) {
-        AxAmbientStateEx axAmbientStateEx = Dependency.get(AxAmbientStateEx.class);
+        AxAmbientStateEx axAmbientStateEx = getAxAmbientStateEx();
         axAmbientStateEx.setSkipDrawNotificationRowCount(0);
         if (mBlurEffect != null) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
@@ -7904,7 +7927,7 @@ public class NotificationStackScrollLayout
 
     private int preparePanelSwipeCanvas(Canvas canvas, View child) {
         if (!mPanelSwipeInProgress || mPanelSwipeProgress < 0f) return -1;
-        float depth = (getTop() + child.getY()) / Math.max(1f, getRootView().getHeight());
+        float depth = (getTop() + child.getY()) / mCachedRootHeight;
         float translation = LunarisQsMotion.panelRowOffset(
                 mPanelSwipeProgress, mPanelSwipeFromQs, depth, mPanelSwipeWidth);
         int saveCount = canvas.save();
