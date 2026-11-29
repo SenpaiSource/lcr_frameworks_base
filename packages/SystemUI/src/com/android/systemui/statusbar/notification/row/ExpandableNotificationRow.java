@@ -816,6 +816,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
         setAutomationBackgroundEnabled(
                 mNotificationUiEligibilityChecker.eligibleForAutomationUi(mEntryAdapter.getSbn()));
+        updateIfNeeded();
         Trace.endSection();
     }
 
