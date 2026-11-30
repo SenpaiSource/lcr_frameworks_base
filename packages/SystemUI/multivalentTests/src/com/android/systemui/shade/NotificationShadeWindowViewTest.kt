@@ -43,6 +43,7 @@ import com.android.systemui.keyguard.domain.interactor.dozeTouchInteractor
 import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardState.DREAMING
 import com.android.systemui.keyguard.shared.model.KeyguardState.LOCKSCREEN
+import com.android.systemui.media.controls.ui.controller.KeyguardMediaController
 import com.android.systemui.res.R
 import com.android.systemui.scene.ui.view.WindowRootViewKeyEventHandler
 import com.android.systemui.shade.NotificationShadeWindowView.InteractionEventHandler
@@ -148,6 +149,7 @@ class NotificationShadeWindowViewTest : SysuiTestCase() {
     @Mock lateinit var alternateBouncerInteractor: AlternateBouncerInteractor
     @Mock lateinit var configurationForwarder: ConfigurationForwarder
     @Mock private lateinit var qqsGestureListener: QQSGestureListener
+    @Mock private lateinit var keyguardMediaController: KeyguardMediaController
     @Captor
     private lateinit var interactionEventHandlerCaptor: ArgumentCaptor<InteractionEventHandler>
 
@@ -239,6 +241,7 @@ class NotificationShadeWindowViewTest : SysuiTestCase() {
                 kosmos.dozeTouchInteractor,
                 kosmos.javaAdapter,
                 qqsGestureListener,
+                keyguardMediaController,
             )
 
         controller.setupExpandedStatusBar()
