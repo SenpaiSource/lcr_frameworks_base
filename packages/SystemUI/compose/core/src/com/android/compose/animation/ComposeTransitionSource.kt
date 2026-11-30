@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.node.DrawModifierNode
@@ -42,6 +43,7 @@ class ComposeTransitionSource(
     override val contentColor: Color,
     override val shape: Shape,
     override val borderStroke: BorderStroke?,
+    override val backgroundBrush: Brush? = null,
     override val composeViewRoot: View,
     override val density: Density,
     override val transitionControllerFactory: ComposableControllerFactory?,

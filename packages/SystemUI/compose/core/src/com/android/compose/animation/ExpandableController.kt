@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.node.DrawModifierNode
@@ -86,6 +87,9 @@ interface ExpandableController {
     /** The optional border stroke applied to the Expandable composable. */
     val borderStroke: BorderStroke?
 
+    /** Optional background brush overriding [color] when rendering the Expandable background. */
+    val backgroundBrush: Brush?
+
     /** The root Android [View] that hosts the Compose hierarchy. */
     val composeViewRoot: View
 
@@ -108,6 +112,7 @@ fun rememberExpandableController(
     contentColor: Color = contentColorFor(color),
     borderStroke: BorderStroke? = null,
     transitionControllerFactory: ComposableControllerFactory? = null,
+    backgroundBrush: Brush? = null,
 ): ExpandableController {
     return rememberExpandableController(
         color = { color },
@@ -115,6 +120,7 @@ fun rememberExpandableController(
         contentColor = contentColor,
         borderStroke = borderStroke,
         transitionControllerFactory = transitionControllerFactory,
+        backgroundBrush = backgroundBrush,
     )
 }
 
@@ -126,6 +132,7 @@ fun rememberExpandableController(
     contentColor: Color = Color.Unspecified,
     borderStroke: BorderStroke? = null,
     transitionControllerFactory: ComposableControllerFactory? = null,
+    backgroundBrush: Brush? = null,
 ): ExpandableController {
     val composeViewRoot = LocalView.current
     val density = LocalDensity.current
@@ -141,6 +148,7 @@ fun rememberExpandableController(
             contentColor,
             shape,
             borderStroke,
+            backgroundBrush,
             composeViewRoot,
             density,
             layoutDirection,
@@ -152,6 +160,7 @@ fun rememberExpandableController(
                     contentColor,
                     shape,
                     borderStroke,
+                    backgroundBrush,
                     composeViewRoot,
                     density,
                     transitionControllerFactory,
@@ -164,6 +173,7 @@ fun rememberExpandableController(
                     contentColor,
                     shape,
                     borderStroke,
+                    backgroundBrush,
                     composeViewRoot,
                     density,
                     transitionControllerFactory,
@@ -188,6 +198,7 @@ internal class ExpandableControllerImpl(
     override val contentColor: Color,
     override val shape: Shape,
     override val borderStroke: BorderStroke?,
+    override val backgroundBrush: Brush?,
     override val composeViewRoot: View,
     override val density: Density,
     override val transitionControllerFactory: ComposableControllerFactory?,

@@ -256,7 +256,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     protected void updateBackground() {
         mBackgroundNormal.setVisibility(hideBackground() ? INVISIBLE : VISIBLE);
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
     }
 
     @Override
@@ -319,7 +319,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     void setTintColor(int color, boolean animated) {
         if (color != mBgTint) {
             mBgTint = color;
-            updateAxBlurEnabled();
+            updateBackgroundEffects();
             updateBackgroundTint(animated);
         }
     }
@@ -338,7 +338,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         mOverrideTint = color;
         mOverrideAmount = overrideAmount;
         updateBackgroundTint(false /* animated */);
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
     }
 
     protected void updateBackgroundTint() {
@@ -386,10 +386,10 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
             mBackgroundNormal.setTint(color);
             mBackgroundTintNeedsUpdate = false;
         }
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
     }
 
-    protected void updateAxBlurEnabled() {
+    protected void updateBackgroundEffects() {
         if (mBackgroundNormal != null) {
             mBackgroundNormal.setAxBlurEnabled(shouldUseAxBlurBackground());
         }
@@ -407,14 +407,14 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         return (keyguardAllowed || headsUpAllowed)
                 && mBackgroundNormal.getVisibility() == VISIBLE
                 && !mIsDozing
-                && !hasAxBlurBlockingTint();
+                && !hasBackgroundTint();
     }
 
     protected boolean isAxBlurKeyguardVisible() {
         return mBackgroundNormal != null && mOnKeyguard;
     }
 
-    protected boolean hasAxBlurBlockingTint() {
+    protected boolean hasBackgroundTint() {
         return mBgTint != NO_COLOR || (mOverrideTint != NO_COLOR && mOverrideAmount != 0f);
     }
 
@@ -422,7 +422,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         NotificationRowSettingsCache settings = NotificationRowSettingsCache.get(mContext);
         mRowTransparencyEnabled = settings.isRowTransparencyEnabled();
         mRowTransparencyLockscreenEnabled = settings.isRowTransparencyLockscreenEnabled();
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
     }
 
     public void setDozing(boolean dozing) {
@@ -431,7 +431,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         }
         mIsDozing = dozing;
         updateCosTileBackground();
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
     }
 
     public boolean isNotificationDozing() {
@@ -471,7 +471,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
             }
             updateBackgroundColors();
         }
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
     }
 
     protected boolean usesBlurredBackground() {
@@ -483,8 +483,12 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected boolean usesCosTileBackground() {
-        return mIsBlurSupported && mCosTileBackgroundEnabled && !mOnKeyguard && !mIsDozing
+        return mIsBlurSupported && mCosTileBackgroundEnabled && isShadeTileBackgroundAllowed()
                 && (mShadeExpanded || (!isHeadsUpState() && !isPinned()));
+    }
+
+    protected boolean isShadeTileBackgroundAllowed() {
+        return !mOnKeyguard && !mIsDozing;
     }
 
     protected void updateCosTileBackground() {
@@ -997,7 +1001,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         mOnKeyguard = onKeyguard;
         mBackgroundNormal.setOnKeyguard(mOnKeyguard);
         updateCosTileBackground();
-        updateAxBlurEnabled();
+        updateBackgroundEffects();
         if (mIsBlurSupported) {
             updateBackgroundTint();
         }

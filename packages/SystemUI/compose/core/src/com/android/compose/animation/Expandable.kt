@@ -24,6 +24,7 @@ import android.view.ViewGroup
 import android.view.ViewGroupOverlay
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -62,7 +63,9 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.isSpecified
@@ -262,9 +265,7 @@ fun Expandable(
         return
     }
 
-    val color = controller.color
     val contentColor = controller.contentColor
-    val shape = controller.shape
 
     val wrappedContent =
         remember(content) {
@@ -315,7 +316,6 @@ fun Expandable(
             // animating.
             AnimatedContentInOverlay(
                 expandable,
-                color,
                 controller.boundsInComposeViewRoot.size,
                 controller.overlay
                     ?: error("AnimatedContentInOverlay shouldn't be composed with null overlay."),
@@ -354,7 +354,7 @@ fun Expandable(
                             interactionSource,
                         )
                     )
-                    .animatedBackground(color, shape = shape)
+                    .expandableBackground(controller)
                     .border(controller)
                     .onGloballyPositioned {
                         if (it.isAttached) {
@@ -437,7 +437,7 @@ private fun Modifier.expandable(
                         interactionSource,
                     )
                 )
-                .animatedBackground(controller.color, shape = controller.shape)
+                .expandableBackground(controller)
         }
         .registerSource(controller.transitionSource, expandable)
         .onPlaced { coords ->
@@ -579,14 +579,14 @@ private class DrawExpandableInOverlayNode(
         val topOffset = state.top.toFloat() - composeViewLocationOnScreen[1]
         val leftOffset = state.left.toFloat() - composeViewLocationOnScreen[0]
 
-        translate(top = topOffset, left = leftOffset) {
+        inset(
+            left = leftOffset,
+            top = topOffset,
+            right = size.width - leftOffset - state.width,
+            bottom = size.height - topOffset - state.height,
+        ) {
             // Background.
-            this@draw.drawBackground(
-                state,
-                controller.color(),
-                controller.borderStroke,
-                size = Size(state.width.toFloat(), state.height.toFloat()),
-            )
+            drawBackground(state, controller)
 
             // Content, scaled & centered w.r.t. the animated state bounds.
             val contentSize = controller.boundsInComposeViewRoot.size
@@ -656,7 +656,6 @@ private fun clickModifier(
 @Composable
 private fun AnimatedContentInOverlay(
     expandable: Expandable,
-    color: () -> Color,
     sizeInOriginalLayout: Size,
     overlay: ViewGroupOverlay,
     controller: ExpandableController,
@@ -710,7 +709,7 @@ private fun AnimatedContentInOverlay(
                                     return@drawWithContent
                                 }
 
-                                drawBackground(animatorState, color(), controller.borderStroke)
+                                drawBackground(animatorState, controller)
                                 drawContent()
                             },
                             // We center the content in the expanding container.
@@ -792,12 +791,16 @@ private fun getOverlayViewGroup(context: Context, overlay: ViewGroupOverlay): Vi
 private fun Modifier.border(controller: ExpandableController): Modifier =
     controller.borderStroke?.let { stroke -> this.border(stroke, controller.shape) } ?: this
 
-private fun ContentDrawScope.drawBackground(
+private fun Modifier.expandableBackground(controller: ExpandableController): Modifier =
+    controller.backgroundBrush?.let { background(it, controller.shape) }
+        ?: animatedBackground(controller.color, shape = controller.shape)
+
+private fun DrawScope.drawBackground(
     animatorState: TransitionAnimator.State,
-    color: Color,
-    border: BorderStroke?,
-    size: Size = this.size,
+    controller: ExpandableController,
 ) {
+    val brush = controller.backgroundBrush
+    val border = controller.borderStroke
     val topRadius = animatorState.topCornerRadius
     val bottomRadius = animatorState.bottomCornerRadius
     if (topRadius == bottomRadius) {
@@ -805,7 +808,11 @@ private fun ContentDrawScope.drawBackground(
         val cornerRadius = CornerRadius(topRadius)
 
         // Draw the background.
-        drawRoundRect(color, cornerRadius = cornerRadius, size = size)
+        if (brush == null) {
+            drawRoundRect(controller.color(), cornerRadius = cornerRadius)
+        } else {
+            drawRoundRect(brush, cornerRadius = cornerRadius)
+        }
 
         // Draw the border.
         if (border != null) {
@@ -833,7 +840,11 @@ private fun ContentDrawScope.drawBackground(
         val outline = shape.createOutline(size, layoutDirection, this)
 
         // Draw the background.
-        drawOutline(outline, color = color)
+        if (brush == null) {
+            drawOutline(outline, color = controller.color())
+        } else {
+            drawOutline(outline, brush = brush)
+        }
 
         // Draw the border.
         if (border != null) {
