@@ -219,6 +219,7 @@ import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsIconOnlyActiveColor
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeWidth
+import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBgGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeStyle
@@ -504,6 +505,7 @@ constructor(
                         LocalLunarisQsTileBgGradientSettings provides
                             axQsViewModel.tileBackgroundGradientSettings,
                         LocalLunarisQsTileBackgroundGradient provides tileBackgroundGradient,
+                        LocalLunarisQsRim provides axQsViewModel.tileRimSettings,
                         LocalLunarisQsTileStrokeStyle provides axQsViewModel.tileStrokeStyle,
                         LocalLunarisQsTileStrokeWidth provides axQsViewModel.tileStrokeWidth.dp,
                         LocalLunarisQsSliderStrokeStyle provides axQsViewModel.sliderStrokeStyle,
