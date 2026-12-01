@@ -239,12 +239,9 @@ public class MediaControlPanel {
     private String mPackageName;
 
     private boolean mIsScrubbing = false;
-    private boolean mIsSeekBarEnabled = false;
 
     private final SeekBarViewModel.ScrubbingChangeListener mScrubbingChangeListener =
             this::setIsScrubbing;
-    private final SeekBarViewModel.EnabledChangeListener mEnabledChangeListener =
-            this::setIsSeekBarEnabled;
     private final SeekBarViewModel.ContentDescriptionListener mContentDescriptionListener =
             this::setSeekbarContentDescription;
 
@@ -366,7 +363,6 @@ public class MediaControlPanel {
             mSeekBarViewModel.getProgress().removeObserver(mSeekBarObserver);
         }
         mSeekBarViewModel.removeScrubbingChangeListener(mScrubbingChangeListener);
-        mSeekBarViewModel.removeEnabledChangeListener(mEnabledChangeListener);
         mSeekBarViewModel.removeContentDescriptionListener(mContentDescriptionListener);
         mSeekBarViewModel.onDestroy();
         mMediaViewController.onDestroy();
@@ -429,20 +425,6 @@ public class MediaControlPanel {
         this.mIsScrubbing = isScrubbing;
         mMainExecutor.execute(() ->
                 updateDisplayForScrubbingChange(mMediaData.getSemanticActions()));
-    }
-
-    private void setIsSeekBarEnabled(boolean isSeekBarEnabled) {
-        if (isSeekBarEnabled == this.mIsSeekBarEnabled) {
-            return;
-        }
-        this.mIsSeekBarEnabled = isSeekBarEnabled;
-        updateSeekBarVisibility();
-        mMainExecutor.execute(() -> {
-            if (!mMetadataAnimationHandler.isRunning()) {
-                // Trigger a state refresh so that we immediately update visibilities.
-                mMediaViewController.refreshState();
-            }
-        });
     }
 
     private void setSeekbarContentDescription(CharSequence elapsedTime, CharSequence duration) {
@@ -511,7 +493,6 @@ public class MediaControlPanel {
         mSeekBarViewModel.getProgress().observeForever(mSeekBarObserver);
         mSeekBarViewModel.attachTouchHandlers(vh.getSeekBar());
         mSeekBarViewModel.setScrubbingChangeListener(mScrubbingChangeListener);
-        mSeekBarViewModel.setEnabledChangeListener(mEnabledChangeListener);
         mSeekBarViewModel.setContentDescriptionListener(mContentDescriptionListener);
         mMediaViewController.attach(player);
 
@@ -1193,8 +1174,6 @@ public class MediaControlPanel {
                         /* showInCompact= */ false);
             }
         }
-
-        updateSeekBarVisibility();
     }
 
     private void bindPageButtons() {
@@ -1239,21 +1218,6 @@ public class MediaControlPanel {
     void setPageRightEnabled(boolean enabled) {
         ImageButton pageRight = mMediaViewHolder.getPageRight();
         pageRight.setEnabled(enabled);
-    }
-
-    private void updateSeekBarVisibility() {
-        ConstraintSet expandedSet = mMediaViewController.getExpandedLayout();
-        expandedSet.setVisibility(R.id.media_progress_bar, getSeekBarVisibility());
-        expandedSet.setAlpha(R.id.media_progress_bar, mIsSeekBarEnabled ? 1.0f : 0.0f);
-    }
-
-    private int getSeekBarVisibility() {
-        if (mIsSeekBarEnabled) {
-            return ConstraintSet.VISIBLE;
-        }
-        // Set progress bar to INVISIBLE to keep the positions of text and buttons similar to the
-        // original positions when seekbar is enabled.
-        return ConstraintSet.INVISIBLE;
     }
 
     private void setGenericButton(
