@@ -170,9 +170,8 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
     private boolean mShowSafetyWarning;
 
     private boolean mAdaptivePlaybackEnabled;
-    private int mAdaptivePlaybackTimeout;
+    private int mAdaptivePlaybackTimeout = 30000;
     private boolean mAdaptivePlaybackResumable;
-
     private long mLastToggledRingerOn;
     private boolean mDeviceInteractive = true;
     boolean mInAudioSharing = false;
@@ -700,28 +699,36 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
         if (ss.level == level) return false;
         ss.level = level;
         if (mAdaptivePlaybackEnabled && stream == AudioSystem.STREAM_MUSIC && level == 0
-                && mAudio.isMusicActive()) {
-            mAudio.dispatchMediaKeyEvent(
-                    new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE));
-            mAudio.dispatchMediaKeyEvent(
-                    new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE));
-            mAdaptivePlaybackResumable = true;
-            mWorker.removeCallbacksAndMessages(ADAPTIVE_PLAYBACK_TOKEN);
-            mWorker.postDelayed(() -> mAdaptivePlaybackResumable = false, ADAPTIVE_PLAYBACK_TOKEN,
-                    mAdaptivePlaybackTimeout);
-        }
-        if (stream == AudioSystem.STREAM_MUSIC && level > 0 && mAdaptivePlaybackResumable) {
-            mWorker.removeCallbacksAndMessages(ADAPTIVE_PLAYBACK_TOKEN);
-            mAudio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,
-                    KeyEvent.KEYCODE_MEDIA_PLAY));
-            mAudio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,
-                    KeyEvent.KEYCODE_MEDIA_PLAY));
-            mAdaptivePlaybackResumable = false;
+                && !mAdaptivePlaybackResumable && mAudio.isMusicActive()) {
+            pauseMusicForAdaptivePlaybackW();
+        } else if (mAdaptivePlaybackEnabled && stream == AudioSystem.STREAM_MUSIC && level > 0) {
+            if (!ss.muted) {
+                resumeMusicForAdaptivePlaybackW();
+            }
         }
         if (isLogWorthy(stream)) {
             Events.writeEvent(Events.EVENT_LEVEL_CHANGED, stream, level);
         }
         return true;
+    }
+
+    private void pauseMusicForAdaptivePlaybackW() {
+        mAudio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE));
+        mAudio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PAUSE));
+        mAdaptivePlaybackResumable = true;
+        mWorker.removeCallbacksAndMessages(ADAPTIVE_PLAYBACK_TOKEN);
+        if (mAdaptivePlaybackTimeout > 0) {
+            mWorker.postDelayed(() -> mAdaptivePlaybackResumable = false,
+                    ADAPTIVE_PLAYBACK_TOKEN, mAdaptivePlaybackTimeout);
+        }
+    }
+
+    private void resumeMusicForAdaptivePlaybackW() {
+        if (!mAdaptivePlaybackResumable) return;
+        mWorker.removeCallbacksAndMessages(ADAPTIVE_PLAYBACK_TOKEN);
+        mAudio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY));
+        mAudio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY));
+        mAdaptivePlaybackResumable = false;
     }
 
     private static boolean isLogWorthy(int stream) {
@@ -740,6 +747,13 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
         final StreamState ss = streamStateW(stream);
         if (ss.muted == muted) return false;
         ss.muted = muted;
+        if (mAdaptivePlaybackEnabled && stream == AudioSystem.STREAM_MUSIC) {
+            if (muted && !mAdaptivePlaybackResumable && mAudio.isMusicActive()) {
+                pauseMusicForAdaptivePlaybackW();
+            } else if (!muted && streamStateW(stream).level > 0) {
+                resumeMusicForAdaptivePlaybackW();
+            }
+        }
         if (isLogWorthy(stream)) {
             Events.writeEvent(Events.EVENT_MUTE_CHANGED, stream, muted);
         }
@@ -1344,7 +1358,6 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
                 Settings.System.getUriFor(Settings.System.ADAPTIVE_PLAYBACK_ENABLED);
         private final Uri ADAPTIVE_PLAYBACK_TIMEOUT_URI =
                 Settings.System.getUriFor(Settings.System.ADAPTIVE_PLAYBACK_TIMEOUT);
-
         private static final Uri VIBRATE_ENABLED_URI =
                 Settings.System.getUriFor(Settings.System.VIBRATE_ON);
 
@@ -1384,11 +1397,22 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
                 mAdaptivePlaybackEnabled = Settings.System.getIntForUser(
                         mContext.getContentResolver(), Settings.System.ADAPTIVE_PLAYBACK_ENABLED, 0,
                         UserHandle.USER_CURRENT) == 1;
+                if (!mAdaptivePlaybackEnabled) {
+                    mWorker.removeCallbacksAndMessages(ADAPTIVE_PLAYBACK_TOKEN);
+                    mAdaptivePlaybackResumable = false;
+                }
             }
             if (ADAPTIVE_PLAYBACK_TIMEOUT_URI.equals(uri)) {
                 mAdaptivePlaybackTimeout = Settings.System.getIntForUser(
                         mContext.getContentResolver(), Settings.System.ADAPTIVE_PLAYBACK_TIMEOUT,
                         30000, UserHandle.USER_CURRENT);
+                if (mAdaptivePlaybackResumable) {
+                    mWorker.removeCallbacksAndMessages(ADAPTIVE_PLAYBACK_TOKEN);
+                    if (mAdaptivePlaybackTimeout > 0) {
+                        mWorker.postDelayed(() -> mAdaptivePlaybackResumable = false,
+                                ADAPTIVE_PLAYBACK_TOKEN, mAdaptivePlaybackTimeout);
+                    }
+                }
             }
 
             if (changed) {
