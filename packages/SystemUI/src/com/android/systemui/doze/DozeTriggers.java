@@ -658,7 +658,9 @@ public class DozeTriggers implements DozeMachine.Part {
         // When we're already pulsing and showing selective or no UI,
         // we can directly go to other pulsing states.
         if (selectiveUiPulsing) {
-            if (reason == DozeLog.PULSE_REASON_FINGERPRINT_PULSE_SHOW_AUTH_UI) {
+            if (reason == DozeLog.REASON_SENSOR_PICKUP) {
+                mMachine.promotePulseForPickup();
+            } else if (reason == DozeLog.PULSE_REASON_FINGERPRINT_PULSE_SHOW_AUTH_UI) {
                 mMachine.requestState(State.DOZE_PULSING_AUTH_UI);
             } else {
                 // all other pulses should show full aod ui

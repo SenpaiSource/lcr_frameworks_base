@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.mapLatest
@@ -187,6 +188,9 @@ interface KeyguardRepository {
 
     /** Doze state information, as it transitions */
     val dozeTransitionModel: StateFlow<DozeTransitionModel>
+
+    val isPickupPulse: Flow<Boolean>
+        get() = flowOf(false)
 
     val lastDozeTapToWakePosition: StateFlow<Point?>
 
@@ -482,6 +486,8 @@ constructor(
             .distinctUntilChanged()
 
     override val isDreaming: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    override val isPickupPulse = dozeTransitionListener.isPickupPulse
 
     override val dozeTransitionModel: StateFlow<DozeTransitionModel> =
         conflatedCallbackFlow {
