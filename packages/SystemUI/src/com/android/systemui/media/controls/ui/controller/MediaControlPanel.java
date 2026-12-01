@@ -19,6 +19,7 @@ package com.android.systemui.media.controls.ui.controller;
 import static android.provider.Settings.ACTION_MEDIA_CONTROLS_SETTINGS;
 
 import static com.android.systemui.Flags.communalHub;
+import static com.android.systemui.media.controls.domain.pipeline.MediaActionsKt.createPlayPauseAction;
 import static com.android.systemui.media.controls.domain.pipeline.MediaActionsKt.getNotificationActions;
 
 import android.animation.Animator;
@@ -142,6 +143,7 @@ import kotlin.Unit;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.Executor;
 
@@ -215,6 +217,7 @@ public class MediaControlPanel {
     private MediaViewController mMediaViewController;
     private MediaSession.Token mToken;
     private MediaController mController;
+    private PlaybackState mPlaybackState;
     private Lazy<MediaDataManager> mMediaDataManagerLazy;
     // Uid for the media app.
     protected int mUid = Process.INVALID_UID;
@@ -359,6 +362,8 @@ public class MediaControlPanel {
             mController.unregisterCallback(mCb);
             mController = null;
         }
+        mToken = null;
+        mPlaybackState = null;
         if (mSeekBarObserver != null) {
             mSeekBarViewModel.getProgress().removeObserver(mSeekBarObserver);
         }
@@ -572,18 +577,16 @@ public class MediaControlPanel {
         mUid = data.getAppUid();
         mInstanceId = data.getInstanceId();
 
-        if (mToken == null || !mToken.equals(token)) {
+        if (!Objects.equals(mToken, token)) {
+            if (mController != null) {
+                mController.unregisterCallback(mCb);
+            }
             mToken = token;
-        }
-
-        if (mController != null) {
-            mController.unregisterCallback(mCb);
-        }
-        if (mToken != null) {
-            mController = new MediaController(mContext, mToken);
-            mController.registerCallback(mCb);
-        } else {
-            mController = null;
+            mController = token != null ? new MediaController(mContext, token) : null;
+            if (mController != null) {
+                mController.registerCallback(mCb);
+            }
+            mPlaybackState = mController != null ? mController.getPlaybackState() : null;
         }
 
         // Click action
@@ -1141,7 +1144,8 @@ public class MediaControlPanel {
 
             for (int id : SEMANTIC_ACTIONS_ALL) {
                 ImageButton button = mMediaViewHolder.getAction(id);
-                MediaAction action = semanticActions.getActionById(id);
+                MediaAction action = id == R.id.actionPlayPause
+                        ? getPlayPauseAction(semanticActions) : semanticActions.getActionById(id);
                 setSemanticButton(button, action, semanticActions);
             }
         } else {
@@ -1172,6 +1176,39 @@ public class MediaControlPanel {
                         collapsedSet,
                         expandedSet,
                         /* showInCompact= */ false);
+            }
+        }
+    }
+
+    private boolean usesPlaybackStateForPlayPause(@Nullable MediaButton semanticActions) {
+        return semanticActions != null && semanticActions.getPlayPauseFromPlaybackState()
+                && !mMediaData.getResumption() && mController != null;
+    }
+
+    @Nullable
+    private MediaAction getPlayPauseAction(MediaButton semanticActions) {
+        if (!usesPlaybackStateForPlayPause(semanticActions)) {
+            return semanticActions.getPlayOrPause();
+        }
+        return mPlaybackState != null
+                ? createPlayPauseAction(mContext, mController, mPlaybackState) : null;
+    }
+
+    private void updatePlaybackState(@Nullable PlaybackState state) {
+        PlaybackState previous = mPlaybackState;
+        mPlaybackState = state;
+        if (mMediaViewHolder == null || mMediaData == null || previous == state
+                || (previous != null && state != null && previous.getState() == state.getState()
+                        && previous.getActions() == state.getActions())) {
+            return;
+        }
+
+        MediaButton semanticActions = mMediaData.getSemanticActions();
+        if (usesPlaybackStateForPlayPause(semanticActions)) {
+            setSemanticButton(mMediaViewHolder.getActionPlayPause(),
+                    getPlayPauseAction(semanticActions), semanticActions);
+            if (!mMetadataAnimationHandler.isRunning()) {
+                mMediaViewController.refreshState();
             }
         }
     }
@@ -1244,7 +1281,9 @@ public class MediaControlPanel {
             animHandler = (AnimationBindHandler) button.getTag();
         }
 
-        animHandler.tryExecute(() -> {
+        boolean waitForAnimation = button.getId() != R.id.actionPlayPause
+                || !usesPlaybackStateForPlayPause(semanticActions);
+        animHandler.tryExecute(waitForAnimation, () -> {
             bindButtonWithAnimations(button, mediaAction, animHandler);
             setSemanticButtonVisibleAndAlpha(button.getId(), mediaAction, semanticActions);
             return Unit.INSTANCE;
@@ -1264,6 +1303,7 @@ public class MediaControlPanel {
             }
         } else {
             animHandler.unregisterAll();
+            animHandler.updateRebindId(null);
             clearButton(button);
         }
     }
@@ -1279,6 +1319,7 @@ public class MediaControlPanel {
             Runnable action = mediaAction.getAction();
             if (action == null) {
                 button.setEnabled(false);
+                button.setOnClickListener(null);
             } else {
                 button.setEnabled(true);
                 button.setOnClickListener(v -> {
@@ -1292,6 +1333,10 @@ public class MediaControlPanel {
 
                         mMultiRippleController.play(createTouchRippleAnimation(button));
 
+                        if (button.getId() == R.id.actionPlayPause
+                                && usesPlaybackStateForPlayPause(mMediaData.getSemanticActions())) {
+                            return;
+                        }
                         if (icon instanceof Animatable) {
                             ((Animatable) icon).start();
                         }
@@ -1367,6 +1412,7 @@ public class MediaControlPanel {
         button.setImageDrawable(null);
         button.setContentDescription(null);
         button.setEnabled(false);
+        button.setOnClickListener(null);
         button.setBackground(null);
     }
 
@@ -1640,7 +1686,13 @@ public class MediaControlPanel {
 
          @Override
          public void onPlaybackStateChanged(PlaybackState state) {
-            updatePulseState();
+             updatePlaybackState(state);
+             updatePulseState();
+         }
+
+         @Override
+         public void onSessionDestroyed() {
+             updatePlaybackState(null);
          }
      };
 
