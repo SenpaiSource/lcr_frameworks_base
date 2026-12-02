@@ -51,7 +51,7 @@ constructor(
     attrs: AttributeSet?,
     defStyleAttrs: Int = 0,
     logger: TouchHandlingViewLogger? = null,
-    tunerService: TunerService,
+    private val tunerService: TunerService,
 ) : FrameLayout(context, attrs, defStyleAttrs), TunerService.Tunable {
 
     val touchHandlingView: TouchHandlingView =
@@ -104,14 +104,6 @@ constructor(
         addBgImageView()
         addIconImageView()
         addTouchHandlingView()
-
-        tunerService.addTunable(
-            this,
-            UdfpsThemes.SETTING,
-            UDFPS_ICON_TYPE,
-            UDFPS_CUSTOM_ICON_PATH,
-            UDFPS_ICON_AOD,
-        )
     }
 
     override fun onTuningChanged(key: String?, value: String?) {
@@ -155,10 +147,18 @@ constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        tunerService.addTunable(
+            this,
+            UdfpsThemes.SETTING,
+            UDFPS_ICON_TYPE,
+            UDFPS_CUSTOM_ICON_PATH,
+            UDFPS_ICON_AOD,
+        )
         updateGlowRingClipping()
     }
 
     override fun onDetachedFromWindow() {
+        tunerService.removeTunable(this)
         restoreParentClipping()
         super.onDetachedFromWindow()
     }
