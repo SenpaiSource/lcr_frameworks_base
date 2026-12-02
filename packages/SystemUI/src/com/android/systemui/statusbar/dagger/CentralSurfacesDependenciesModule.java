@@ -127,12 +127,14 @@ public interface CentralSurfacesDependenciesModule {
             DumpManager dumpManager,
             NotificationVisibilityProvider visibilityProvider,
             IStatusBarService statusBarService,
-            NotificationClickNotifier clickNotifier) {
+            NotificationClickNotifier clickNotifier,
+            @Background Executor bgExecutor) {
         return new SmartReplyController(
                 dumpManager,
                 visibilityProvider,
                 statusBarService,
-                clickNotifier);
+                clickNotifier,
+                bgExecutor);
     }
 
 

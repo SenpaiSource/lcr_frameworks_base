@@ -26,6 +26,7 @@ import com.android.systemui.statusbar.pipeline.dagger.MobileViewLog
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.LocationBasedMobileViewModel
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.LocationBasedMobileViewModelKairos
 import java.io.PrintWriter
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /** Logs for changes with the new mobile views. */
@@ -37,7 +38,7 @@ constructor(@MobileViewLog private val buffer: LogBuffer, dumpManager: DumpManag
         dumpManager.registerNormalDumpable(this)
     }
 
-    private val collectionStatuses = mutableMapOf<String, Boolean>()
+    private val collectionStatuses = ConcurrentHashMap<String, Boolean>()
 
     fun logUiAdapterSubIdsSentToIconController(subs: List<Int>, isStackable: Boolean) {
         buffer.log(
@@ -70,12 +71,13 @@ constructor(@MobileViewLog private val buffer: LogBuffer, dumpManager: DumpManag
     }
 
     fun logCollectionStarted(view: View, viewModel: LocationBasedMobileViewModel) {
-        collectionStatuses[view.getIdForLogging()] = true
+        val viewId = view.getIdForLogging()
+        collectionStatuses[viewId] = true
         buffer.log(
             TAG,
             LogLevel.INFO,
             {
-                str1 = view.getIdForLogging()
+                str1 = viewId
                 str2 = viewModel.getIdForLogging()
                 str3 = viewModel.location.name
             },
@@ -84,12 +86,13 @@ constructor(@MobileViewLog private val buffer: LogBuffer, dumpManager: DumpManag
     }
 
     fun logCollectionStopped(view: View, viewModel: LocationBasedMobileViewModel) {
-        collectionStatuses[view.getIdForLogging()] = false
+        val viewId = view.getIdForLogging()
+        collectionStatuses.remove(viewId)
         buffer.log(
             TAG,
             LogLevel.INFO,
             {
-                str1 = view.getIdForLogging()
+                str1 = viewId
                 str2 = viewModel.getIdForLogging()
                 str3 = viewModel.location.name
             },
@@ -98,12 +101,13 @@ constructor(@MobileViewLog private val buffer: LogBuffer, dumpManager: DumpManag
     }
 
     fun logCollectionStarted(view: View, viewModel: LocationBasedMobileViewModelKairos) {
-        collectionStatuses[view.getIdForLogging()] = true
+        val viewId = view.getIdForLogging()
+        collectionStatuses[viewId] = true
         buffer.log(
             TAG,
             LogLevel.INFO,
             {
-                str1 = view.getIdForLogging()
+                str1 = viewId
                 str2 = viewModel.getIdForLogging()
                 str3 = viewModel.location.name
             },
@@ -112,12 +116,13 @@ constructor(@MobileViewLog private val buffer: LogBuffer, dumpManager: DumpManag
     }
 
     fun logCollectionStopped(view: View, viewModel: LocationBasedMobileViewModelKairos) {
-        collectionStatuses[view.getIdForLogging()] = false
+        val viewId = view.getIdForLogging()
+        collectionStatuses.remove(viewId)
         buffer.log(
             TAG,
             LogLevel.INFO,
             {
-                str1 = view.getIdForLogging()
+                str1 = viewId
                 str2 = viewModel.getIdForLogging()
                 str3 = viewModel.location.name
             },
@@ -127,7 +132,7 @@ constructor(@MobileViewLog private val buffer: LogBuffer, dumpManager: DumpManag
 
     override fun dump(pw: PrintWriter, args: Array<out String>) {
         pw.println("Collection statuses per view:---")
-        collectionStatuses.forEach { viewId, isCollecting ->
+        collectionStatuses.forEach { (viewId, isCollecting) ->
             pw.println("viewId=$viewId, isCollecting=$isCollecting")
         }
     }
