@@ -5117,4 +5117,6 @@
     <!-- Accessibility label for the thumbs down button on attribution dialog. [CHAR_LIMIT=NONE] -->
     <string name="ace_attribution_thumbs_down_button_accessibility_description">Thumbs down feedback button</string>
 
+    <string name="now_playing_lyrics">Lyrics</string>
+    <string name="now_playing_hide_lyrics">Hide lyrics</string>
 </resources>
