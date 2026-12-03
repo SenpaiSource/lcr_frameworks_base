@@ -121,7 +121,6 @@ import androidx.lifecycle.LifecycleRegistry;
 
 import com.android.axion.blur.AxBlurColors;
 import com.android.axion.blur.AxWindowBlurController;
-import com.android.systemui.globalactions.GlobalActionsComposeUI;
 import com.android.app.animation.Interpolators;
 import com.android.systemui.statusbar.BlurUtils;
 import com.android.internal.R;
@@ -192,7 +191,6 @@ import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
 
 import lineageos.app.LineageGlobalActions;
-import lineageos.providers.LineageSettings;
 
 import org.lineageos.internal.util.PowerMenuUtils;
 
@@ -204,9 +202,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 
 import javax.inject.Inject;
-
-import kotlin.Unit;
-import kotlin.jvm.functions.Function1;
 
 /**
  * Helper to show the global actions dialog.  Each item is an {@link Action} that may show depending
@@ -232,6 +227,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     private static final String INTERACTION_JANK_TAG = "global_actions";
 
     private static final boolean SHOW_SILENT_TOGGLE = true;
+    private static final String POWER_OFF_VERIFY = "power_off_verify";
     private static final float BACK_ANIMATION_MIN_SCALE = 0.9f;
     private static final float BACK_ANIMATION_MARGIN_DP = 8f;
 
@@ -361,9 +357,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     private MyPowerOptionsAdapter mPowerAdapter;
     protected MyRestartOptionsAdapter mRestartAdapter;
     protected MyUsersAdapter mUsersAdapter;
-
-    // Power menu customizations
-    private String[] mActions;
 
     private boolean mKeyguardShowing = false;
     private boolean mDeviceProvisioned = false;
@@ -600,17 +593,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         mScreenshotHelper = screenshotHelper;
 
         mConfigurationController.addCallback(this);
-
-        mContext.getContentResolver().registerContentObserver(
-                LineageSettings.Secure.getUriFor(LineageSettings.Secure.POWER_MENU_ACTIONS), false,
-                new ContentObserver(null) {
-                    @Override
-                    public void onChange(boolean selfChange) {
-                        mActions = mLineageGlobalActions.getUserActionsArray();
-                    }
-                });
-
-        mActions = mLineageGlobalActions.getUserActionsArray();
     }
 
     /**
@@ -694,11 +676,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     }
 
     @VisibleForTesting
-    protected boolean isComposeStyleEnabled() {
-        return getComposeStyle() != 0;
-    }
-
-    @VisibleForTesting
     protected int getComposeStyle() {
         return Settings.Secure.getIntForUser(
                 mContext.getContentResolver(),
@@ -707,11 +684,13 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 mUserTracker.getUserId());
     }
 
-    private void handleShow(@Nullable Expandable expandable, int displayId) {
-        boolean composeStyle = isComposeStyleEnabled();
+    protected void handleShow(@Nullable Expandable expandable, int displayId) {
+        final int composeStyle = getComposeStyle();
+        final boolean isCompose = composeStyle != 0;
         final Dialog dialog;
-        if (composeStyle) {
-            mComposeDialog = createComposeDialog(getContextForDisplay(displayId));
+        if (isCompose) {
+            mComposeDialog = createComposeDialog(
+                    getContextForDisplay(displayId), composeStyle == 2);
             dialog = mComposeDialog;
         } else {
             dialog = createLegacyDialog(getContextForDisplay(displayId));
@@ -729,7 +708,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         AxWindowBlurController.applyBlurBehind(dialog.getWindow(), mContext);
 
         mUserTracker.addCallback(mOnUserSwitched, mBackgroundExecutor);
-        if (composeStyle) {
+        if (isCompose) {
             mComposeDialog.show();
             mWindowManagerFuncs.onGlobalActionsShown();
             mUiEventLogger.log(GlobalActionsEvent.GA_POWER_MENU_OPEN);
@@ -753,7 +732,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     }
 
     private boolean shouldShowRestartSubmenu() {
-        return PowerMenuUtils.isAdvancedRestartPossible(mContext);
+        return isCurrentUser(UserHandle.USER_SYSTEM)
+                && PowerMenuUtils.isAdvancedRestartPossible(mUserTracker.getUserContext());
+    }
+
+    private boolean isCurrentUser(int userId) {
+        return !mUserTracker.isUserSwitching() && mUserTracker.getUserId() == userId;
     }
 
     private boolean opensSubmenu(Action action) {
@@ -803,7 +787,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     }
 
     @VisibleForTesting
-    void createActionItems() {
+    protected void createActionItems() {
+        createActionItems(false);
+    }
+
+    private void createActionItems(boolean composeStyle) {
+        String[] userActions = mLineageGlobalActions.getUserActionsArray();
         // Simple toggle style if there's no vibrator, otherwise use a tri-state
         if (!mHasVibrator) {
             mSilentModeAction = new SilentModeToggleAction();
@@ -838,7 +827,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         // make sure emergency affordance action is first, if needed
         boolean handledEmergencyAffordance = false;
-        boolean showEmergencyAffordance = Arrays.stream(mActions)
+        boolean showEmergencyAffordance = Arrays.stream(userActions)
                 .anyMatch(GLOBAL_ACTION_KEY_EMERGENCY::equals);
         if (showEmergencyAffordance &&
                 mEmergencyAffordanceManager.needsEmergencyAffordance()) {
@@ -847,8 +836,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             handledEmergencyAffordance = true;
         }
 
-        for (int i = 0; i < mActions.length; i++) {
-            String actionKey = mActions[i];
+        for (String actionKey : userActions) {
             if (addedKeys.contains(actionKey)) {
                 // If we already have added this, don't add it again.
                 continue;
@@ -946,6 +934,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             addedRestartKeys.add(actionKey);
         }
 
+        if (composeStyle) {
+            mItems.addAll(tempActions);
+            return;
+        }
+
         // replace power and restart with a single power options action, if needed
         if (tempActions.contains(shutdownAction) && tempActions.contains(restartAction)
                 && tempActions.size() > getMaxShownPowerItems()) {
@@ -1013,32 +1006,40 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         return createLegacyDialog(getContextForDisplay(displayId));
     }
 
-    private GlobalActionsComposeUI createComposeDialog(Context context) {
-        createActionItems();
-        List<Action> allActions = new ArrayList<>();
-        allActions.addAll(mItems);
-        allActions.addAll(mPowerItems);
-        boolean sliderStyle = getComposeStyle() == 2;
+    private GlobalActionsComposeUI createComposeDialog(Context context, boolean sliderStyle) {
+        createActionItems(true);
+        refreshSilentMode();
+        final List<Action> actions = new ArrayList<>(mItems);
+        if (mUsersItems.isEmpty()) {
+            actions.removeIf(action -> action instanceof UsersAction);
+        }
+        final List<Action> restartActions = new ArrayList<>(mRestartItems);
+        final Context userContext = mUserTracker.getUserContext();
+        final int userId = userContext.getUserId();
 
-        return new GlobalActionsComposeUI(
+        GlobalActionsComposeUI dialog = new GlobalActionsComposeUI(
                 context,
-                allActions,
-                mRestartItems,
-                (Function1<Action, Unit>) action -> {
-                    onComposeActionClick(action);
-                    return Unit.INSTANCE;
+                actions,
+                restartActions,
+                new ArrayList<>(mUsersItems),
+                userContext,
+                mKeyguardStateController,
+                this::shouldShowRestartSubmenu,
+                action -> {
+                    if (!canRunComposeAction(action, userId)
+                            || (restartActions.contains(action) && !shouldShowRestartSubmenu())) {
+                        return false;
+                    }
+                    mDialogTransitionAnimator.disableAllCurrentDialogsExitAnimations();
+                    action.onPress();
+                    return true;
                 },
-                (Function1<Action, Boolean>) action -> onComposeActionLongClick(action),
-                (kotlin.jvm.functions.Function0<Unit>) () -> {
-                    rescheduleBurnInTimeout(mGlobalActionDialogTimeout);
-                    return Unit.INSTANCE;
-                },
-                (kotlin.jvm.functions.Function0<Unit>) () -> {
-                    onComposeDismissed();
-                    return Unit.INSTANCE;
-                },
+                action -> canRunComposeAction(action, userId) && onComposeActionLongClick(action),
+                () -> rescheduleBurnInTimeout(mGlobalActionDialogTimeout),
                 mBlurUtils,
                 sliderStyle);
+        dialog.setOnDismissListener(this);
+        return dialog;
     }
 
     private SystemUIDialog createLegacyDialog(Context context) {
@@ -1064,11 +1065,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         return dialog;
     }
 
-    private void onComposeActionClick(Action action) {
-        if (action instanceof SilentModeTriStateAction) {
-            return;
-        }
-        action.onPress();
+    private boolean canRunComposeAction(Action action, int userId) {
+        return isCurrentUser(userId) && action.isEnabled() && action.shouldShow()
+                && (!mKeyguardStateController.isShowing() || action.showDuringKeyguard());
     }
 
     private boolean onComposeActionLongClick(Action action) {
@@ -1076,12 +1075,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             return ((LongPressAction) action).onLongPress();
         }
         return false;
-    }
-
-    private void onComposeDismissed() {
-        DialogInterface dialog = mComposeDialog;
-        mComposeDialog = null;
-        onDismiss(dialog);
     }
 
     void rescheduleBurnInTimeout(int timeout) {
@@ -1136,22 +1129,31 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
     }
 
-    private boolean rebootAction(boolean safeMode) {
-        return rebootAction(safeMode, null);
+    private void runVerifiedPowerAction(Runnable action) {
+        final int userId = mUserTracker.getUserId();
+        if (!isCurrentUser(userId)) {
+            return;
+        }
+        if (mKeyguardStateController.isMethodSecure() && mKeyguardStateController.isShowing()
+                && mSecureSettings.getIntForUser(POWER_OFF_VERIFY, 0, userId) != 0) {
+            mActivityStarter.dismissKeyguardThenExecute(() -> {
+                if (isCurrentUser(userId)) {
+                    action.run();
+                }
+                return false;
+            }, null, true);
+        } else {
+            action.run();
+        }
     }
 
-    private boolean rebootAction(boolean safeMode, String reason) {
-        final int userId = Binder.getCallingUserHandle().getIdentifier();
-        final boolean powerOffVerify = mSecureSettings.getIntForUser("power_off_verify", 0,
-                userId) != 0;
-        if (mKeyguardStateController.isMethodSecure() && mKeyguardStateController.isShowing() && powerOffVerify) {
-            mActivityStarter.postQSRunnableDismissingKeyguard(() -> {
-                mWindowManagerFuncs.reboot(safeMode, reason);
-            });
-            return true;
-        } else {
-            mWindowManagerFuncs.reboot(safeMode, reason);
-            return true;
+    private void rebootAction(boolean safeMode) {
+        rebootAction(safeMode, null);
+    }
+
+    private void rebootAction(boolean safeMode, String reason) {
+        if (!ActivityManager.isUserAMonkey()) {
+            runVerifiedPowerAction(() -> mWindowManagerFuncs.reboot(safeMode, reason));
         }
     }
 
@@ -1239,14 +1241,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 return;
             }
             mUiEventLogger.log(GlobalActionsEvent.GA_SHUTDOWN_PRESS);
-            // shutdown by making sure radio and power are handled accordingly.
-            if (mKeyguardStateController.isMethodSecure() && mKeyguardStateController.isShowing()) {
-                  mActivityStarter.postQSRunnableDismissingKeyguard(() -> {
-                    mWindowManagerFuncs.shutdown();
-                });
-            } else {
-                mWindowManagerFuncs.shutdown();
-            }
+            runVerifiedPowerAction(mWindowManagerFuncs::shutdown);
         }
     }
 
@@ -1396,7 +1391,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
     }
 
-    private final class RestartSystemAction extends SinglePressAction implements LongPressAction {
+    final class RestartSystemAction extends SinglePressAction implements LongPressAction {
         public RestartSystemAction() {
             super(R.drawable.ic_restart,
                     com.android.systemui.res.R.string.global_action_restart_system);
@@ -1537,11 +1532,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         @Override
         public void onPress() {
             doHapticFeedback();
-            // No time and need to dismiss the dialog here, just kill systemui straight after telling to
-            // policy/GlobalActions that we hid the dialog within the kill action itself so its onStatusBarConnectedChanged
-            // won't show the LegacyGlobalActions after systemui restart
-            mWindowManagerFuncs.onGlobalActionsHidden();
-            Process.killProcess(Process.myPid());
+            if (!ActivityManager.isUserAMonkey()) {
+                runVerifiedPowerAction(() -> {
+                    mWindowManagerFuncs.onGlobalActionsHidden();
+                    Process.killProcess(Process.myPid());
+                });
+            }
         }
     }
 
@@ -2087,14 +2083,16 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     public void onDismiss(DialogInterface dialog) {
         if (mDelegate != null && mDelegate.mCurrentDialog == dialog) {
             mDelegate = null;
-        }
-        if (mComposeDialog == dialog) {
+        } else if (mComposeDialog == dialog) {
             mComposeDialog = null;
+        } else if (mDelegate != null || mComposeDialog != null) {
+            return;
         }
         if (mDismissLatchForTesting != null) {
             mDismissLatchForTesting.countDown();
             mDismissLatchForTesting = null;
         }
+        mHandler.removeMessages(MESSAGE_TIMEOUT_DISMISS);
         mUiEventLogger.log(GlobalActionsEvent.GA_POWER_MENU_CLOSE);
         mWindowManagerFuncs.onGlobalActionsHidden();
         mLifecycle.setCurrentState(Lifecycle.State.CREATED);
@@ -2583,7 +2581,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     /**
      * An action that also supports long press.
      */
-    private interface LongPressAction extends Action {
+    interface LongPressAction extends Action {
         boolean onLongPress();
     }
 
@@ -2927,7 +2925,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
     }
 
-    private static class SilentModeTriStateAction implements Action, View.OnClickListener {
+    static class SilentModeTriStateAction implements Action {
 
         private static final int[] ITEM_IDS = {R.id.option1, R.id.option2, R.id.option3};
 
@@ -2972,15 +2970,22 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         public View create(Context context, View convertView, ViewGroup parent,
                 LayoutInflater inflater) {
+            return createView(parent, inflater,
+                    () -> mHandler.sendEmptyMessageDelayed(MESSAGE_DISMISS, DIALOG_DISMISS_DELAY));
+        }
+
+        View createView(ViewGroup parent, LayoutInflater inflater, Runnable onModeChanged) {
             View v = inflater.inflate(R.layout.global_actions_silent_mode, parent, false);
 
             int selectedIndex = ringerModeToIndex(mAudioManager.getRingerMode());
             for (int i = 0; i < 3; i++) {
                 View itemView = v.findViewById(ITEM_IDS[i]);
                 itemView.setSelected(selectedIndex == i);
-                // Set up click handler
-                itemView.setTag(i);
-                itemView.setOnClickListener(this);
+                final int mode = indexToRingerMode(i);
+                itemView.setOnClickListener(view -> {
+                    mAudioManager.setRingerMode(mode);
+                    onModeChanged.run();
+                });
             }
             return v;
         }
@@ -3000,12 +3005,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             return true;
         }
 
-        public void onClick(View v) {
-            if (!(v.getTag() instanceof Integer)) return;
-
-            int index = (Integer) v.getTag();
-            mAudioManager.setRingerMode(indexToRingerMode(index));
-            mHandler.sendEmptyMessageDelayed(MESSAGE_DISMISS, DIALOG_DISMISS_DELAY);
+        void willCreate() {
+        }
         }
     }
 
