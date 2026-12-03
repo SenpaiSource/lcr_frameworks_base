@@ -638,50 +638,29 @@ public final class AttestationUtils {
 
     private static int resolveSystemPatchLevel(
             TrickyStoreService.CustomPatchLevel level, boolean isLong) {
-        return resolvePatchLevel(level != null ? level.system : null, isLong,
-                Build.VERSION.SECURITY_PATCH);
+        if (level != null && level.system != null) {
+            Integer parsed = parsePatchLevel(level.system, isLong);
+            if (parsed != null) return parsed;
+        }
+        return getFallbackPatchLevel(isLong);
     }
 
     private static int resolveVendorPatchLevel(
             TrickyStoreService.CustomPatchLevel level, boolean isLong) {
-        return resolvePatchLevel(level != null ? level.vendor : null, isLong,
-                SystemProperties.get("ro.vendor.build.security_patch"),
-                Build.VERSION.SECURITY_PATCH);
+        if (level != null && level.vendor != null) {
+            Integer parsed = parsePatchLevel(level.vendor, isLong);
+            if (parsed != null) return parsed;
+        }
+        return getFallbackPatchLevel(isLong);
     }
 
     private static int resolveBootPatchLevel(
             TrickyStoreService.CustomPatchLevel level, boolean isLong) {
-        return resolvePatchLevel(level != null ? level.boot : null, isLong,
-                Build.VERSION.SECURITY_PATCH);
-    }
-
-    private static int resolvePatchLevel(String configured, boolean isLong, String... fallbacks) {
-        Integer parsed = parsePatchLevel(configured, isLong);
-        if (parsed != null) return parsed;
-        for (String candidate : fallbacks) {
-            int[] date = parsePatchDate(candidate);
-            if (date != null && isRecentPatchDate(date)) return encodePatchDate(date, isLong);
+        if (level != null && level.boot != null) {
+            Integer parsed = parsePatchLevel(level.boot, isLong);
+            if (parsed != null) return parsed;
         }
-        return getRecentFallbackPatchLevel(isLong);
-    }
-
-    private static boolean isRecentPatchDate(int[] date) {
-        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
-        int ageMonths = (today.getYear() * 12 + today.getMonthValue())
-                - (date[0] * 12 + date[1]);
-        return ageMonths >= 0 && ageMonths < 12;
-    }
-
-    private static int getRecentFallbackPatchLevel(boolean isLong) {
-        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
-        java.time.YearMonth month = java.time.YearMonth.from(today);
-        if (today.getDayOfMonth() < 5) month = month.minusMonths(1);
-        return encodePatchDate(new int[] {month.getYear(), month.getMonthValue(), 5}, isLong);
-    }
-
-    private static int encodePatchDate(int[] date, boolean isLong) {
-        return isLong ? date[0] * 10000 + date[1] * 100 + date[2]
-                : date[0] * 100 + date[1];
+        return getFallbackPatchLevel(isLong);
     }
 
     /** Check YYYYMM or YYYYMMDD patch dates (with optional dashes), including leap years. */
@@ -735,6 +714,13 @@ public final class AttestationUtils {
                 : date[0] * 100 + date[1];
     }
 
+    private static int getFallbackPatchLevel(boolean isLong) {
+        java.time.YearMonth now = java.time.YearMonth.now(java.time.ZoneOffset.UTC);
+        int year = now.getYear();
+        int month = now.getMonthValue();
+        return isLong ? year * 10000 + month * 100 + 5 : year * 100 + month;
+    }
+
     public static int convertPatchLevel(String patchString, boolean isLong) {
         int[] date = parsePatchDate(patchString);
         if (date != null) {
@@ -742,7 +728,7 @@ public final class AttestationUtils {
                     : date[0] * 100 + date[1];
         }
         Log.e(TAG, "Invalid patch level format: " + patchString);
-        return isLong ? 20240401 : 202404;
+        return getFallbackPatchLevel(isLong);
     }
 
     public static byte[] computeModuleHash() {
