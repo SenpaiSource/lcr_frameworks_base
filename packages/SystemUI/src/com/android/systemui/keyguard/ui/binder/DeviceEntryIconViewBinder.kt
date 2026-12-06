@@ -34,6 +34,7 @@ import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.Dependency
 import com.android.systemui.Flags
 import com.android.systemui.Flags.enableLockscreenBlur
+import com.android.systemui.biometrics.UdfpsGlowRingDrawable
 import com.android.systemui.biometrics.UdfpsIconDrawable
 import com.android.systemui.common.ui.view.TouchHandlingView
 import com.android.systemui.keyguard.data.repository.LockscreenLockIconSettings
@@ -355,7 +356,8 @@ object DeviceEntryIconViewBinder {
                                 }
                             fgIconView.imageTintList =
                                 ColorStateList.valueOf(overrideColor?.toArgb() ?: viewModel.tint)
-                            if (fgIconView.drawable.current !is UdfpsIconDrawable) {
+                            if (fgIconView.drawable.current !is UdfpsIconDrawable &&
+                                    fgIconView.drawable.current !is UdfpsGlowRingDrawable) {
                                 fgIconView.setPadding(
                                     viewModel.padding,
                                     viewModel.padding,
