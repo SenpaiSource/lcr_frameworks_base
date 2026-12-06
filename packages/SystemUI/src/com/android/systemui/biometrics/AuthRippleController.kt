@@ -91,6 +91,7 @@ constructor(
 
     private var udfpsController: UdfpsController? = null
     private var udfpsRadius: Float = -1f
+    private var udfpsIconsInstalled = false
 
     private val isRippleEnabled: Boolean
         get() =
@@ -142,6 +143,9 @@ constructor(
 
     @VisibleForTesting
     public override fun onViewAttached() {
+        udfpsIconsInstalled = com.android.internal.util.lunaris.Utils.isPackageInstalled(
+            sysuiContext, "com.lunaris.udfps.icons"
+        )
         authController.addCallback(authControllerCallback)
         updateRippleColor()
         updateUdfpsDependentParams()
@@ -231,6 +235,7 @@ constructor(
             mView.startUnlockedRipple(onEnd)
         }
     }
+
     fun updateSensorLocation() {
         fingerprintSensorLocation = authController.fingerprintSensorLocation
         faceSensorLocation = facePropertyRepository.sensorLocation.value
@@ -250,14 +255,28 @@ constructor(
         }
     }
 
+    private fun shouldShowPressRipple(): Boolean =
+        !statusBarStateController.isDozing &&
+            UdfpsGlowRingDrawable.isDefaultIcon(sysuiContext, udfpsIconsInstalled)
+
+    private fun showPressRipple() {
+        updateSensorLocation()
+        fingerprintSensorLocation?.let {
+            mView.setFingerprintSensorLocation(it, udfpsRadius)
+            mView.startPressRipple(isUnlockEffectHfr)
+        }
+    }
+
     private val keyguardUpdateMonitorCallback =
         object : KeyguardUpdateMonitorCallback() {
             override fun onUserSwitching(userId: Int) {
                 mView.cancelUnlockedRipple()
+                mView.cancelPressRipple()
             }
 
             override fun onStartedGoingToSleep(why: Int) {
                 mView.cancelUnlockedRipple()
+                mView.cancelPressRipple()
             }
 
             override fun onKeyguardVisibilityChanged(visible: Boolean) {
@@ -314,6 +333,7 @@ constructor(
 
             override fun onKeyguardBouncerStateChanged(bouncerIsOrWillBeShowing: Boolean) {
                 if (bouncerIsOrWillBeShowing) {
+                    mView.cancelPressRipple()
                     if (SceneContainerFlag.isEnabled) {
                         authRippleInteractor.sendAuthRippleEvent(
                             AuthRippleInteractor.AuthRippleEvent.FadeOut
@@ -347,7 +367,7 @@ constructor(
                             AuthRippleInteractor.AuthRippleEvent.PulseOut
                         )
                     } else {
-                        showDwellRipple()
+                        if (shouldShowPressRipple()) showPressRipple() else showDwellRipple()
                     }
                 }
             }
