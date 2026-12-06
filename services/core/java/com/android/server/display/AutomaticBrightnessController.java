@@ -240,11 +240,12 @@ public class AutomaticBrightnessController {
     private static final long WEIGHT_LUX_SAMPLE_INTERVAL_MILLIS = 1000L;
     private long mScreenOnBoostEndTime;
     private boolean mIsLargeBrighten;
+    private boolean mIsLargeDarken;
     private float mAccelerateScale = 1.0f;
     private volatile boolean mIsBrightnessAnimating;
-    private int mLastUpdateDirection;
     private final java.util.ArrayDeque<long[]> mWeightLuxTimestamps = new java.util.ArrayDeque<>();
     private final java.util.ArrayDeque<Float> mWeightLuxValues = new java.util.ArrayDeque<>();
+    private long mLastTargetChangeTime;
     // The handler
     private AutomaticBrightnessHandler mHandler;
     // The screen brightness level that has been chosen by the auto-brightness
@@ -493,13 +494,17 @@ public class AutomaticBrightnessController {
         boolean changed = setBrightnessConfiguration(configuration, shouldResetShortTermModel);
         changed |= setDisplayPolicy(displayPolicy);
         if (mDisplayState != displayState && displayState == Display.STATE_ON) {
-            mScreenOnBoostEndTime = mClock.uptimeMillis() + SCREEN_ON_BOOST_MILLIS;
+            if (state == AUTO_BRIGHTNESS_ENABLED) {
+                mScreenOnBoostEndTime = mClock.uptimeMillis() + SCREEN_ON_BOOST_MILLIS;
+            } else {
+                mScreenOnBoostEndTime = 0;
+            }
             if (mDisplayState == Display.STATE_OFF || Display.isDozeState(mDisplayState)) {
                 mPreThresholdLux = INVALID_LUX;
-                mLastUpdateDirection = 0;
                 mAmbientLightRingBuffer.clear();
                 mWeightLuxTimestamps.clear();
                 mWeightLuxValues.clear();
+                mLastTargetChangeTime = 0L;
             }
         }
         mDisplayState = displayState;
@@ -565,10 +570,12 @@ public class AutomaticBrightnessController {
 
     /**
      * Returns true if brightness ramps should use the fast rate (e.g. screen on boost
-     * matching stock).
+     * or significant ambient light transitions when auto-brightness is enabled).
      */
     public boolean hasFastRampRate() {
-        return isInScreenOnBoost();
+        return mState == AUTO_BRIGHTNESS_ENABLED
+                && (isInScreenOnBoost() || mIsLargeBrighten || mIsLargeDarken
+                        || mAccelerateScale > 1.5f);
     }
 
     public boolean isInScreenOnBoost() {
@@ -800,6 +807,7 @@ public class AutomaticBrightnessController {
                 mLightSensorEnableTime = mClock.uptimeMillis();
                 mScreenOnBoostEndTime = mLightSensorEnableTime + SCREEN_ON_BOOST_MILLIS;
                 mIsLargeBrighten = false;
+                mIsLargeDarken = false;
                 mCurrentLightSensorRate = mInitialLightSensorRate;
                 registerForegroundAppUpdater();
                 mSensorManager.registerListener(mLightSensorListener, mLightSensor,
@@ -812,11 +820,12 @@ public class AutomaticBrightnessController {
             mLightSensorEnabled = false;
             mScreenOnBoostEndTime = 0;
             mIsLargeBrighten = false;
+            mIsLargeDarken = false;
             mAccelerateScale = 1.0f;
             mIsBrightnessAnimating = false;
-            mLastUpdateDirection = 0;
             mWeightLuxTimestamps.clear();
             mWeightLuxValues.clear();
+            mLastTargetChangeTime = 0L;
             mAmbientLuxValid = !mResetAmbientLuxAfterWarmUpConfig;
             if (!mAmbientLuxValid) {
                 mPreThresholdLux = INVALID_LUX;
@@ -1164,12 +1173,13 @@ public class AutomaticBrightnessController {
             trendSamples++;
             if (trendSamples > 1) {
                 float avg = (float) (sum / (trendSamples - 1));
-                if (isUp && lux * 2.0f < avg
-                        && Math.abs(lux - referenceLux) * 2.0f < Math.abs(avg - referenceLux)) {
+                // Iterating newest -> oldest: reject spikes collapsing back toward referenceLux.
+                if (isUp && avg * 2.0f < lux
+                        && Math.abs(avg - referenceLux) * 2.0f < Math.abs(lux - referenceLux)) {
                     return false;
                 }
-                if (!isUp && avg * 2.0f < lux
-                        && Math.abs(lux - referenceLux) * 2.0f > Math.abs(avg - referenceLux)) {
+                if (!isUp && lux * 2.0f < avg
+                        && Math.abs(avg - referenceLux) * 2.0f < Math.abs(lux - referenceLux)) {
                     return false;
                 }
             }
@@ -1188,6 +1198,7 @@ public class AutomaticBrightnessController {
             mWeightLuxValues.removeFirst();
         }
         if (isTargetChange) {
+            mLastTargetChangeTime = time;
             mWeightLuxTimestamps.addLast(new long[]{time});
             mWeightLuxValues.addLast(lux);
         } else if (!mWeightLuxTimestamps.isEmpty()
@@ -1219,7 +1230,8 @@ public class AutomaticBrightnessController {
      */
     private float evaluateSmallChangeAverage(long now, float currentWeightLux, float bound,
             boolean checkUpper) {
-        final long cutoff = now - SMALL_CHANGE_FORCE_WINDOW_MILLIS;
+        final long cutoff = Math.max(now - SMALL_CHANGE_FORCE_WINDOW_MILLIS,
+                mLastTargetChangeTime);
         int count = 0;
         double sum = 0.0;
         java.util.Iterator<long[]> itT = mWeightLuxTimestamps.iterator();
@@ -1306,7 +1318,6 @@ public class AutomaticBrightnessController {
                 return;
             }
             mAccelerateScale = 1.0f;
-            mLastUpdateDirection = 0;
             setAmbientLux(initLux);
             recordWeightLux(time, initLux, true);
             mAmbientLuxValid = true;
@@ -1337,6 +1348,7 @@ public class AutomaticBrightnessController {
         final boolean isLargeDarken = mFastAmbientLux <= largeLeft;
         final boolean isLargeBrighten = mFastAmbientLux >= largeRight;
         mIsLargeBrighten = isLargeBrighten;
+        mIsLargeDarken = isLargeDarken;
 
         final boolean isScreenOnBoost = isInScreenOnBoost();
         final long brightenTrendWindow = Math.max(200L, (long) (800L / accelerateScale));
@@ -1345,8 +1357,10 @@ public class AutomaticBrightnessController {
         final boolean darkenTrend = hasMonotonicTrend(time, darkenTrendWindow, mAmbientLux, false);
 
         final boolean shouldFastBrighten = mFastAmbientLux >= mAmbientBrighteningThreshold
-                && ((isLargeBrighten && nextBrightenTransition <= time && brightenTrend)
-                        || (isScreenOnBoost && mFastAmbientLux >= smallRight));
+                && brightenTrend
+                && ((isLargeBrighten && nextBrightenTransition <= time)
+                        || (isScreenOnBoost && mFastAmbientLux >= smallRight
+                                && nextBrightenTransition <= time + 400L));
         final boolean shouldFastDarken = isLargeDarken
                 && mFastAmbientLux <= mAmbientDarkeningThreshold
                 && nextDarkenTransition <= time
@@ -1358,9 +1372,10 @@ public class AutomaticBrightnessController {
                         ? evaluateSmallChangeAverage(time, mFastAmbientLux, smallLeft, false)
                         : Float.NaN;
         final float stableBrightenAvg = ((!mIsBrightnessAnimating || isScreenOnBoost)
-                && (isScreenOnBoost || brightenTrend)
+                && brightenTrend
                 && mFastAmbientLux >= smallRight && mFastAmbientLux >= mAmbientBrighteningThreshold
-                && (isScreenOnBoost || nextBrightenTransition <= time))
+                && (isScreenOnBoost ? nextBrightenTransition <= time + 400L
+                        : nextBrightenTransition <= time))
                         ? evaluateSmallChangeAverage(time, mFastAmbientLux, smallRight, true)
                         : Float.NaN;
 
@@ -1369,25 +1384,20 @@ public class AutomaticBrightnessController {
         mSlowAmbientLux = isStableDarken ? stableDarkenAvg
                 : (isStableBrighten ? stableBrightenAvg : mFastAmbientLux);
 
-        final boolean isRecoverDarken = mIsBrightnessAnimating && !shouldFastDarken
-                && mLastUpdateDirection == 1 && darkenTrend
-                && mFastAmbientLux <= smallLeft && mFastAmbientLux <= mAmbientDarkeningThreshold
-                && nextDarkenTransition <= time;
-        final boolean isRecoverBrighten = mIsBrightnessAnimating && !shouldFastBrighten
-                && mLastUpdateDirection == -1 && brightenTrend
-                && mFastAmbientLux >= smallRight && mFastAmbientLux >= mAmbientBrighteningThreshold
-                && nextBrightenTransition <= time;
+        final boolean isStandardDarken = mFastAmbientLux <= mAmbientDarkeningThreshold
+                && nextDarkenTransition <= time
+                && darkenTrend;
+        final boolean isStandardBrighten = mFastAmbientLux >= mAmbientBrighteningThreshold
+                && nextBrightenTransition <= time
+                && brightenTrend;
 
-        final boolean isDarkening = shouldFastDarken || isStableDarken || isRecoverDarken;
-        final boolean isBrightening = shouldFastBrighten || isStableBrighten || isRecoverBrighten;
+        final boolean isDarkening = shouldFastDarken || isStableDarken || isStandardDarken;
+        final boolean isBrightening = shouldFastBrighten || isStableBrighten || isStandardBrighten;
 
         if (isDarkening) {
             mPreThresholdLux = mAmbientLux;
-            float targetLux = shouldFastDarken ? mFastAmbientLux
-                    : (isStableDarken ? stableDarkenAvg
-                            : Math.round((0.5f * mAmbientLux + 0.5f * mFastAmbientLux) * 100.0f)
-                                    / 100.0f);
-            mLastUpdateDirection = -1;
+            float targetLux = (shouldFastDarken || !isStableDarken)
+                    ? mFastAmbientLux : stableDarkenAvg;
             setAmbientLux(targetLux);
             recordWeightLux(time, targetLux, true);
             if (mLoggingEnabled) {
@@ -1402,11 +1412,8 @@ public class AutomaticBrightnessController {
             nextDarkenTransition = nextAmbientLightDarkeningTransition(time, accelerateScale);
         } else if (isBrightening) {
             mPreThresholdLux = mAmbientLux;
-            float targetLux = shouldFastBrighten ? mFastAmbientLux
-                    : (isStableBrighten ? stableBrightenAvg
-                            : Math.round((0.5f * mAmbientLux + 0.5f * mFastAmbientLux) * 100.0f)
-                                    / 100.0f);
-            mLastUpdateDirection = 1;
+            float targetLux = (shouldFastBrighten || !isStableBrighten)
+                    ? mFastAmbientLux : stableBrightenAvg;
             setAmbientLux(targetLux);
             recordWeightLux(time, targetLux, true);
             if (mLoggingEnabled) {
