@@ -22,8 +22,8 @@ import java.util.function.Consumer;
 
 /** @hide */
 class HdrRenderState implements Consumer<Display> {
-    // Targeting an animation from 1x to 5x over 400ms means we need to increase by 0.01/ms
-    private static final float TRANSITION_PER_MS = 0.01f;
+    // Targeting a smooth SDR<->HDR gainmap headroom ramp (~250ms per 1x ratio change)
+    private static final float TRANSITION_PER_MS = 0.004f;
 
     private final ViewRootImpl mViewRoot;
 
@@ -78,6 +78,10 @@ class HdrRenderState implements Consumer<Display> {
                 float delta = mTargetHdrSdrRatio - mPreviousRenderRatio;
                 if (delta > maxStep) {
                     mRenderHdrSdrRatio = mPreviousRenderRatio + maxStep;
+                    mUpdateHdrSdrRatioInfo = true;
+                    mViewRoot.invalidate();
+                } else if (delta < -maxStep) {
+                    mRenderHdrSdrRatio = mPreviousRenderRatio - maxStep;
                     mUpdateHdrSdrRatioInfo = true;
                     mViewRoot.invalidate();
                 }

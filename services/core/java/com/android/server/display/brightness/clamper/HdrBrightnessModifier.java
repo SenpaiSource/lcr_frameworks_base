@@ -147,6 +147,10 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
             return;
         }
         if (mMode == Mode.NO_HDR) {
+            if (mTransitionRate > 0) {
+                stateBuilder.setCustomAnimationRate(mTransitionRate);
+                mTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
+            }
             return;
         }
         if (mMode == Mode.OVERRIDE_HDR && mHdrBoostOverride != null) {
@@ -398,16 +402,31 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
 
     // Called in DisplayControllerHandler
     private void onHdrInfoChanged(float hdrLayerSize, float maxDesiredHdrSdrRatio) {
+        Mode oldMode = mMode;
+        float oldDesiredRatio = mMaxDesiredHdrRatio;
         mHdrLayerSize = hdrLayerSize;
         Mode newMode = recalculateMode(mHdrBrightnessData, mHdrBoostOverride);
         // mode changed, or mode was HDR  and maxDesiredHdrRatio changed
-        boolean needToNotifyChange = mMode != newMode
+        boolean needToNotifyChange = oldMode != newMode
                 || (isNbmOrHbmHdr()
-                && !BrightnessSynchronizer.floatEquals(mMaxDesiredHdrRatio, maxDesiredHdrSdrRatio));
+                && !BrightnessSynchronizer.floatEquals(oldDesiredRatio, maxDesiredHdrSdrRatio));
         mMode = newMode;
         mMaxDesiredHdrRatio = maxDesiredHdrSdrRatio;
         if (needToNotifyChange) {
-            mTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
+            float transitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
+            if (mHdrBrightnessData != null) {
+                boolean isIncreasing = newMode != Mode.NO_HDR
+                        && (oldMode == Mode.NO_HDR
+                        || (newMode == Mode.HBM_HDR && oldMode == Mode.NBM_HDR)
+                        || (oldMode == newMode && maxDesiredHdrSdrRatio > oldDesiredRatio));
+                float configuredRate = isIncreasing
+                        ? mHdrBrightnessData.screenBrightnessRampIncrease
+                        : mHdrBrightnessData.screenBrightnessRampDecrease;
+                if (configuredRate > 0) {
+                    transitionRate = configuredRate;
+                }
+            }
+            mTransitionRate = transitionRate;
             mClamperChangeListener.onChanged();
         }
     }

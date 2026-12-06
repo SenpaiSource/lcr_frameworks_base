@@ -101,6 +101,7 @@ import com.android.server.display.brightness.strategy.AutomaticBrightnessStrateg
 import com.android.server.display.brightness.strategy.DisplayBrightnessStrategy;
 import com.android.server.display.color.ColorDisplayService.ColorDisplayServiceInternal;
 import com.android.server.display.color.ColorDisplayService.ReduceBrightColorsListener;
+import com.android.server.display.config.HdrBrightnessData;
 import com.android.server.display.config.HighBrightnessModeData;
 import com.android.server.display.config.HysteresisLevels;
 import com.android.server.display.feature.DisplayManagerFlags;
@@ -1765,7 +1766,20 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                         || !isDisplayContentVisible || brightnessIsTemporary;
                 final boolean isHdrOnlyChange = BrightnessSynchronizer.floatEquals(
                         sdrAnimateValue, currentSdrBrightness);
-                if (mFlags.isFastHdrTransitionsEnabled() && !skipAnimation && isHdrOnlyChange) {
+                if (isHdrOnlyChange && !skipAnimation && customAnimationRate <= 0) {
+                    final HdrBrightnessData hdrData = mDisplayDeviceConfig != null
+                            ? mDisplayDeviceConfig.getHdrBrightnessData() : null;
+                    if (hdrData != null) {
+                        final float hdrRamp = (animateValue > currentBrightness)
+                                ? hdrData.screenBrightnessRampIncrease
+                                : hdrData.screenBrightnessRampDecrease;
+                        if (hdrRamp > 0) {
+                            customAnimationRate = hdrRamp;
+                        }
+                    }
+                }
+                if (mFlags.isFastHdrTransitionsEnabled() && !skipAnimation && isHdrOnlyChange
+                        && customAnimationRate <= 0) {
                     // SDR brightness is unchanged, so animate quickly as this is only impacting
                     // a likely minority amount of display content
                     // ie, the highlights of an HDR video or UltraHDR image
