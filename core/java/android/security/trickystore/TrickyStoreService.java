@@ -759,6 +759,18 @@ public class TrickyStoreService {
         return false;
     }
 
+    public boolean isAttestationTarget(int callingUid, String[] packages) {
+        if (packages == null) return false;
+        maybeRefreshTargets();
+        Map<String, Mode> modes = mPackageModes;
+        for (String pkg : packages) {
+            if (XPOSED_PACKAGES.contains(pkg)) continue;
+            Mode mode = modes.get(pkg);
+            if (mode != null && mode != Mode.SKIP) return true;
+        }
+        return false;
+    }
+
     private void maybeRefreshTargets() {
         long now = System.currentTimeMillis();
         if (now - mLastTargetsRefreshMs >= TARGETS_REFRESH_COOLDOWN_MS) {
