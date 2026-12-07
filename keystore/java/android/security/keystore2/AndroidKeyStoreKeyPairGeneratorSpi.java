@@ -718,6 +718,7 @@ public abstract class AndroidKeyStoreKeyPairGeneratorSpi extends KeyPairGenerato
             // Preserve native handling for ordinary keys, StrongBox, explicit
             // attestation signers and requests the software generator cannot represent.
             final boolean eligible = mSpec.getAttestationChallenge() != null
+                    && mSpec.getAttestationChallenge().length <= MAX_ATTESTATION_CHALLENGE_SIZE_BYTES
                     && !mSpec.isStrongBoxBacked()
                     && mAttestKeyDescriptor == null
                     && !isCurve25519(mEcCurveName)
