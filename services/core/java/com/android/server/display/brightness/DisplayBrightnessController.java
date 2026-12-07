@@ -41,6 +41,7 @@ import com.android.server.display.ScreenOffBrightnessSensorController;
 import com.android.server.display.brightness.strategy.AutoBrightnessFallbackStrategy;
 import com.android.server.display.brightness.strategy.AutomaticBrightnessStrategy;
 import com.android.server.display.brightness.strategy.DisplayBrightnessStrategy;
+import com.android.server.display.brightness.strategy.DozeBrightnessStrategy;
 import com.android.server.display.feature.DisplayManagerFlags;
 
 import java.io.PrintWriter;
@@ -180,6 +181,11 @@ public final class DisplayBrightnessController {
             boolean isChargingModeEnabled) {
         DisplayBrightnessState state;
         synchronized (mLock) {
+            DozeBrightnessStrategy dozeStrategy =
+                    mDisplayBrightnessStrategySelector.getDozeBrightnessStrategy();
+            if (dozeStrategy != null && mAutomaticBrightnessController != null) {
+                dozeStrategy.setAmbientLux(mAutomaticBrightnessController.getValidAmbientLux());
+            }
             mDisplayBrightnessStrategy = mDisplayBrightnessStrategySelector.selectStrategy(
                     constructStrategySelectionRequest(displayPowerRequest, targetDisplayState,
                             displayOffloadSession, isBedtimeModeWearEnabled,

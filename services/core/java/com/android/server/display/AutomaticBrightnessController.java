@@ -238,6 +238,21 @@ public class AutomaticBrightnessController {
     private static final int ACCELERATE_COUNT_MAX = 10;
     private static final long WEIGHT_LUX_HISTORY_WINDOW_MILLIS = 60000L;
     private static final long WEIGHT_LUX_SAMPLE_INTERVAL_MILLIS = 1000L;
+    private static final long ERRATIC_WINDOW_MILLIS = 5000L;
+    private static final int ERRATIC_MIN_SAMPLES = 3;
+    private static final long ERRATIC_BRIGHTEN_DEBOUNCE_MILLIS = 1500L;
+    private static final long ERRATIC_DARKEN_DEBOUNCE_MILLIS = 2000L;
+    private static final float ERRATIC_INERTIA_WEIGHT = 0.3f;
+    private static final float ERRATIC_STDDEV_MIN = 1.4142135f;
+    private static final long DARKEST_MODE_DURATION_MILLIS = 420000L;
+    private static final long INTERIM_MODE_DURATION_MILLIS = 45000L;
+    private static final long DAYLIGHT_LOW_LUX_HOLD_MILLIS = 60000L;
+    private static final float PROXIMITY_THRESHOLD_MAX_CM = 5.0f;
+
+    private final Sensor mProximitySensor;
+    private final float mProximityThreshold;
+    private volatile boolean mProximityNear;
+    private boolean mProximityRegistered;
     private long mScreenOnBoostEndTime;
     private boolean mIsLargeBrighten;
     private boolean mIsLargeDarken;
@@ -246,6 +261,9 @@ public class AutomaticBrightnessController {
     private final java.util.ArrayDeque<long[]> mWeightLuxTimestamps = new java.util.ArrayDeque<>();
     private final java.util.ArrayDeque<Float> mWeightLuxValues = new java.util.ArrayDeque<>();
     private long mLastTargetChangeTime;
+    private long mDarkestStartTime = -1L;
+    private boolean mDarkestModeActive;
+    private long mDayLowLuxStartTime = -1L;
     // The handler
     private AutomaticBrightnessHandler mHandler;
     // The screen brightness level that has been chosen by the auto-brightness
@@ -399,6 +417,10 @@ public class AutomaticBrightnessController {
         if (!DEBUG_PRETEND_LIGHT_SENSOR_ABSENT) {
             mLightSensor = lightSensor;
         }
+        mProximitySensor = mSensorManager != null
+                ? mSensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY) : null;
+        mProximityThreshold = mProximitySensor != null
+                ? Math.min(mProximitySensor.getMaximumRange(), PROXIMITY_THRESHOLD_MAX_CM) : 0.0f;
 
         mActivityTaskManager = ActivityTaskManager.getService();
         mPackageManager = mContext.getPackageManager();
@@ -505,6 +527,9 @@ public class AutomaticBrightnessController {
                 mWeightLuxTimestamps.clear();
                 mWeightLuxValues.clear();
                 mLastTargetChangeTime = 0L;
+                mDarkestStartTime = -1L;
+                mDarkestModeActive = false;
+                mDayLowLuxStartTime = -1L;
             }
         }
         mDisplayState = displayState;
@@ -564,8 +589,12 @@ public class AutomaticBrightnessController {
         mHandler.sendEmptyMessage(MSG_RUN_UPDATE);
     }
 
-    float getAmbientLux() {
+    public float getAmbientLux() {
         return mAmbientLux;
+    }
+
+    public float getValidAmbientLux() {
+        return mAmbientLuxValid ? mAmbientLux : INVALID_LUX;
     }
 
     /**
@@ -617,9 +646,11 @@ public class AutomaticBrightnessController {
         if (mAutoBrightnessOneShot && !autoBrightnessOneShot && mLightSensorEnabled) {
             mSensorManager.registerListener(mLightSensorListener, mLightSensor,
                     mCurrentLightSensorRate * 1000, mHandler);
+            registerProximityListenerLocked(true);
         } else if (!mAutoBrightnessOneShot && autoBrightnessOneShot && mLightSensorEnabled) {
             mOneShotBrightnessScheduled = true;
             mHandler.postDelayed(mStopOneShotLightSensor, ONE_SHOT_BRIGHTNESS_DELAY_MILLIS);
+            registerProximityListenerLocked(false);
         }
         mAutoBrightnessOneShot = autoBrightnessOneShot;
     }
@@ -812,6 +843,7 @@ public class AutomaticBrightnessController {
                 registerForegroundAppUpdater();
                 mSensorManager.registerListener(mLightSensorListener, mLightSensor,
                         mCurrentLightSensorRate * 1000, mHandler);
+                registerProximityListenerLocked(!mAutoBrightnessOneShot);
                 return true;
             }
         } else if (mLightSensorEnabled) {
@@ -826,6 +858,10 @@ public class AutomaticBrightnessController {
             mWeightLuxTimestamps.clear();
             mWeightLuxValues.clear();
             mLastTargetChangeTime = 0L;
+            mDarkestStartTime = -1L;
+            mDarkestModeActive = false;
+            mDayLowLuxStartTime = -1L;
+            registerProximityListenerLocked(false);
             mAmbientLuxValid = !mResetAmbientLuxAfterWarmUpConfig;
             if (!mAmbientLuxValid) {
                 mPreThresholdLux = INVALID_LUX;
@@ -1228,6 +1264,147 @@ public class AutomaticBrightnessController {
      * returns the 4s arithmetic mean if non-empty and every entry is out of the small-change bound,
      * or Float.NaN otherwise.
      */
+    private void registerProximityListenerLocked(boolean enable) {
+        if (mSensorManager == null || mProximitySensor == null) {
+            return;
+        }
+        if (enable && !mProximityRegistered) {
+            mProximityRegistered = mSensorManager.registerListener(mProximityListener,
+                    mProximitySensor, SensorManager.SENSOR_DELAY_NORMAL, mHandler);
+        } else if (!enable && mProximityRegistered) {
+            mSensorManager.unregisterListener(mProximityListener, mProximitySensor);
+            mProximityRegistered = false;
+            mProximityNear = false;
+        }
+    }
+
+    private final SensorEventListener mProximityListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            if (event.values != null && event.values.length > 0) {
+                final float distance = event.values[0];
+                mProximityNear = distance >= 0.0f && distance < mProximityThreshold;
+            }
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {
+            // Not used.
+        }
+    };
+
+    private float computeRecentStdDev(long now, long windowMs) {
+        final int n = mAmbientLightRingBuffer.size();
+        final long start = now - windowMs;
+        int count = 0;
+        double sum = 0.0;
+        for (int i = n - 1; i >= 0; i--) {
+            if (mAmbientLightRingBuffer.getTime(i) < start) {
+                break;
+            }
+            sum += mAmbientLightRingBuffer.getLux(i);
+            count++;
+        }
+        if (count < 2) {
+            return 0.0f;
+        }
+        final double mean = sum / count;
+        double sq = 0.0;
+        for (int i = n - 1; i >= 0; i--) {
+            if (mAmbientLightRingBuffer.getTime(i) < start) {
+                break;
+            }
+            final double d = mAmbientLightRingBuffer.getLux(i) - mean;
+            sq += d * d;
+        }
+        return (float) Math.sqrt(sq / count);
+    }
+
+    /**
+     * Stock ErraticScene detector: identifies flickering lighting (walking under trees /
+     * streetlights) via 5s standard deviation + direction flips relative to large-change span.
+     */
+    private boolean isErraticAmbient(long now, float largeLeft, float largeRight) {
+        final int n = mAmbientLightRingBuffer.size();
+        final long start = now - ERRATIC_WINDOW_MILLIS;
+        int count = 0;
+        int flips = 0;
+        float prevDelta = 0.0f;
+        float lastLux = Float.NaN;
+        double sum = 0.0;
+        for (int i = 0; i < n; i++) {
+            if (mAmbientLightRingBuffer.getTime(i) < start) {
+                continue;
+            }
+            final float lux = mAmbientLightRingBuffer.getLux(i);
+            if (!Float.isNaN(lastLux)) {
+                final float delta = lux - lastLux;
+                if (Math.abs(delta) > 0.5f) {
+                    if (prevDelta != 0.0f && (delta * prevDelta) < 0.0f) {
+                        flips++;
+                    }
+                    prevDelta = delta;
+                }
+            }
+            lastLux = lux;
+            sum += lux;
+            count++;
+        }
+        if (count < ERRATIC_MIN_SAMPLES || flips < 2) {
+            return false;
+        }
+        final double mean = sum / count;
+        double sq = 0.0;
+        for (int i = 0; i < n; i++) {
+            if (mAmbientLightRingBuffer.getTime(i) < start) {
+                continue;
+            }
+            final double d = mAmbientLightRingBuffer.getLux(i) - mean;
+            sq += d * d;
+        }
+        final float stddev = (float) Math.sqrt(sq / count);
+        return stddev >= ERRATIC_STDDEV_MIN && stddev > 0.25f * (largeRight - largeLeft);
+    }
+
+    private float applyPostProcessDarkenRules(long time, float targetLux, boolean isLargeDarken) {
+        if (isLargeDarken) {
+            mDayLowLuxStartTime = -1L;
+            return targetLux;
+        }
+        // Stock InterimMode: hold minimum 1.5 lux on unstable dips within 45s of wake.
+        if (targetLux < 1.5f && mAmbientLux >= 2.0f
+                && (time - mLightSensorEnableTime) <= INTERIM_MODE_DURATION_MILLIS
+                && computeRecentStdDev(time, INTERIM_MODE_DURATION_MILLIS) > 0.01f) {
+            return 1.5f;
+        }
+        // Stock DayNightMode: during daytime (07:00-20:00), hold brief drops below 2 lux up to 60s.
+        final int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        if (hour >= 7 && hour < 20 && targetLux < 2.0f && mAmbientLux >= 4.0f) {
+            if (mDayLowLuxStartTime < 0L) {
+                mDayLowLuxStartTime = time;
+            }
+            if ((time - mDayLowLuxStartTime) < DAYLIGHT_LOW_LUX_HOLD_MILLIS) {
+                return 2.0f;
+            }
+        } else {
+            mDayLowLuxStartTime = -1L;
+        }
+        return targetLux;
+    }
+
+    private void updateDarkestModeState(long time) {
+        if (mAmbientLux <= 0.5f && mFastAmbientLux <= 0.5f) {
+            if (mDarkestStartTime < 0L) {
+                mDarkestStartTime = time;
+            } else if ((time - mDarkestStartTime) >= DARKEST_MODE_DURATION_MILLIS) {
+                mDarkestModeActive = true;
+            }
+        } else if (mFastAmbientLux > 2.0f) {
+            mDarkestStartTime = -1L;
+            mDarkestModeActive = false;
+        }
+    }
+
     private float evaluateSmallChangeAverage(long now, float currentWeightLux, float bound,
             boolean checkUpper) {
         final long cutoff = Math.max(now - SMALL_CHANGE_FORCE_WINDOW_MILLIS,
@@ -1350,6 +1527,24 @@ public class AutomaticBrightnessController {
         mIsLargeBrighten = isLargeBrighten;
         mIsLargeDarken = isLargeDarken;
 
+        final boolean isErratic = !isLargeBrighten && !isLargeDarken
+                && isErraticAmbient(time, largeLeft, largeRight);
+        if (isErratic) {
+            final float scaleDiv = Math.max(1.0f, accelerateScale);
+            final long baseBright = isInIdleMode()
+                    ? mBrighteningLightDebounceConfigIdle : mBrighteningLightDebounceConfig;
+            final long baseDark = isInIdleMode()
+                    ? mDarkeningLightDebounceConfigIdle : mDarkeningLightDebounceConfig;
+            nextBrightenTransition += Math.max(0L,
+                    (long) ((ERRATIC_BRIGHTEN_DEBOUNCE_MILLIS - baseBright) / scaleDiv));
+            nextDarkenTransition += Math.max(0L,
+                    (long) ((ERRATIC_DARKEN_DEBOUNCE_MILLIS - baseDark) / scaleDiv));
+        }
+        updateDarkestModeState(time);
+        if (mFastAmbientLux > 2.0f) {
+            mDayLowLuxStartTime = -1L;
+        }
+
         final boolean isScreenOnBoost = isInScreenOnBoost();
         final long brightenTrendWindow = Math.max(200L, (long) (800L / accelerateScale));
         final long darkenTrendWindow = Math.max(400L, (long) (1200L / accelerateScale));
@@ -1391,13 +1586,19 @@ public class AutomaticBrightnessController {
                 && nextBrightenTransition <= time
                 && brightenTrend;
 
-        final boolean isDarkening = shouldFastDarken || isStableDarken || isStandardDarken;
-        final boolean isBrightening = shouldFastBrighten || isStableBrighten || isStandardBrighten;
+        boolean isDarkening = (shouldFastDarken || isStableDarken || isStandardDarken)
+                && !mProximityNear;
+        boolean isBrightening = shouldFastBrighten || isStableBrighten || isStandardBrighten;
 
         if (isDarkening) {
             mPreThresholdLux = mAmbientLux;
             float targetLux = (shouldFastDarken || !isStableDarken)
                     ? mFastAmbientLux : stableDarkenAvg;
+            if (isErratic && !isLargeDarken) {
+                targetLux = Math.round((ERRATIC_INERTIA_WEIGHT * targetLux
+                        + (1.0f - ERRATIC_INERTIA_WEIGHT) * mAmbientLux) * 100.0f) / 100.0f;
+            }
+            targetLux = applyPostProcessDarkenRules(time, targetLux, isLargeDarken);
             setAmbientLux(targetLux);
             recordWeightLux(time, targetLux, true);
             if (mLoggingEnabled) {
@@ -1411,21 +1612,30 @@ public class AutomaticBrightnessController {
             nextBrightenTransition = nextAmbientLightBrighteningTransition(time, accelerateScale);
             nextDarkenTransition = nextAmbientLightDarkeningTransition(time, accelerateScale);
         } else if (isBrightening) {
-            mPreThresholdLux = mAmbientLux;
             float targetLux = (shouldFastBrighten || !isStableBrighten)
                     ? mFastAmbientLux : stableBrightenAvg;
-            setAmbientLux(targetLux);
-            recordWeightLux(time, targetLux, true);
-            if (mLoggingEnabled) {
-                Slog.d(TAG, "updateAmbientLux: Brightened: "
-                        + "mAmbientBrighteningThreshold=" + mAmbientBrighteningThreshold + ", "
-                        + "mAmbientDarkeningThreshold=" + mAmbientDarkeningThreshold + ", "
-                        + "mAmbientLightRingBuffer=" + mAmbientLightRingBuffer + ", "
-                        + "mAmbientLux=" + mAmbientLux);
+            if (isErratic && !isLargeBrighten) {
+                targetLux = Math.round((ERRATIC_INERTIA_WEIGHT * targetLux
+                        + (1.0f - ERRATIC_INERTIA_WEIGHT) * mAmbientLux) * 100.0f) / 100.0f;
             }
-            updateAutoBrightness(true /* sendUpdate */, false /* isManuallySet */);
-            nextBrightenTransition = nextAmbientLightBrighteningTransition(time, accelerateScale);
-            nextDarkenTransition = nextAmbientLightDarkeningTransition(time, accelerateScale);
+            if (mDarkestModeActive && !isLargeBrighten && targetLux <= 2.5f) {
+                isBrightening = false;
+            }
+            if (isBrightening) {
+                mPreThresholdLux = mAmbientLux;
+                setAmbientLux(targetLux);
+                recordWeightLux(time, targetLux, true);
+                if (mLoggingEnabled) {
+                    Slog.d(TAG, "updateAmbientLux: Brightened: "
+                            + "mAmbientBrighteningThreshold=" + mAmbientBrighteningThreshold + ", "
+                            + "mAmbientDarkeningThreshold=" + mAmbientDarkeningThreshold + ", "
+                            + "mAmbientLightRingBuffer=" + mAmbientLightRingBuffer + ", "
+                            + "mAmbientLux=" + mAmbientLux);
+                }
+                updateAutoBrightness(true /* sendUpdate */, false /* isManuallySet */);
+                nextBrightenTransition = nextAmbientLightBrighteningTransition(time, accelerateScale);
+                nextDarkenTransition = nextAmbientLightDarkeningTransition(time, accelerateScale);
+            }
         } else if (brightenTrend || darkenTrend) {
             recordWeightLux(time, mFastAmbientLux, false);
         }

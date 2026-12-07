@@ -18,6 +18,7 @@ package com.android.server.display.brightness.strategy;
 
 import android.content.Context;
 import android.service.dreams.DreamService;
+import android.util.MathUtils;
 
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
@@ -29,7 +30,12 @@ import com.android.server.display.brightness.StrategyExecutionRequest;
 import com.android.server.display.brightness.StrategySelectionNotifyRequest;
 import com.android.server.display.feature.DisplayManagerFlags;
 
+import org.json.JSONObject;
+
+import java.io.File;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 /**
  * Manages the brightness of the display when the system is in the doze state. There are different
@@ -40,10 +46,21 @@ import java.io.PrintWriter;
  * - the default doze brightness
  */
 public class DozeBrightnessStrategy implements DisplayBrightnessStrategy {
+    private static final String[] LUX_AOD_CONFIG_PATHS = {
+            "/odm/etc/sensor/config/lux_aod.json",
+            "/vendor/etc/sensor/config/lux_aod.json"
+    };
+    private static final float DEFAULT_THRD_LOW = 12.0f;
+    private static final float DEFAULT_THRD_HIGH = 50.0f;
+
     private final DisplayManagerFlags mFlags;
     private final float mDozeScaleFactor;
     private float mDefaultDozeBrightness;
     private final Injector mInjector;
+    private final float mThrdLow;
+    private final float mThrdHigh;
+    private final boolean mDeployMultiAod;
+    private volatile float mAmbientLux = Float.NaN;
 
     // The DisplayId of the associated logical display
     private final int mDisplayId;
@@ -63,6 +80,68 @@ public class DozeBrightnessStrategy implements DisplayBrightnessStrategy {
                 1, 1);
         mDefaultDozeBrightness = defaultDozeBrightness;
         mInjector = (injector == null) ? new Injector() : injector;
+        float thrdLow = DEFAULT_THRD_LOW;
+        float thrdHigh = DEFAULT_THRD_HIGH;
+        boolean deployMultiAod = true;
+        for (String path : LUX_AOD_CONFIG_PATHS) {
+            File file = new File(path);
+            if (!file.isFile()) {
+                continue;
+            }
+            try {
+                String content = new String(Files.readAllBytes(file.toPath()),
+                        StandardCharsets.UTF_8);
+                JSONObject root = new JSONObject(content);
+                JSONObject luxAod = root.optJSONObject("lux_aod");
+                if (luxAod != null) {
+                    thrdLow = parseLuxAodFloat(luxAod, "thrd-low", thrdLow);
+                    thrdHigh = parseLuxAodFloat(luxAod, "thrd-high", thrdHigh);
+                    deployMultiAod = parseLuxAodFloat(luxAod, "deploy-multi-aod", 1.0f) != 0.0f;
+                }
+                break;
+            } catch (Exception ignored) {
+                // Fall back to defaults when config cannot be read.
+            }
+        }
+        mThrdLow = thrdLow;
+        mThrdHigh = Math.max(thrdLow, thrdHigh);
+        mDeployMultiAod = deployMultiAod;
+    }
+
+    private static float parseLuxAodFloat(JSONObject luxAod, String key, float fallback) {
+        JSONObject entry = luxAod.optJSONObject(key);
+        if (entry == null) {
+            return fallback;
+        }
+        String data = entry.optString("data", "");
+        if (data.isEmpty()) {
+            return fallback;
+        }
+        try {
+            return Float.parseFloat(data.trim());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    public void setAmbientLux(float ambientLux) {
+        mAmbientLux = ambientLux;
+    }
+
+    public float getTieredDozeBrightness(float defaultDozeBrightness) {
+        if (!mDeployMultiAod || !Float.isFinite(mAmbientLux) || mAmbientLux < 0.0f
+                || !BrightnessUtils.isValidBrightnessValue(defaultDozeBrightness)) {
+            return defaultDozeBrightness;
+        }
+        if (mAmbientLux < mThrdLow) {
+            return MathUtils.constrain(defaultDozeBrightness * 0.5f, 0.015f,
+                    defaultDozeBrightness);
+        }
+        if (mAmbientLux < mThrdHigh) {
+            return defaultDozeBrightness;
+        }
+        return MathUtils.constrain(Math.max(defaultDozeBrightness * 2.5f, 0.14f),
+                defaultDozeBrightness, 0.35f);
     }
 
     @Override
@@ -100,9 +179,10 @@ public class DozeBrightnessStrategy implements DisplayBrightnessStrategy {
                     .build();
         }
 
-        // Use default brightness when dozing unless overridden.
+        // Use ambient-lux tiered brightness when dozing unless overridden.
         return BrightnessUtils.constructDisplayBrightnessState(BrightnessReason.REASON_DOZE_DEFAULT,
-                mDefaultDozeBrightness, getName(), /* slowChange= */ false);
+                getTieredDozeBrightness(mDefaultDozeBrightness), getName(),
+                /* slowChange= */ false);
     }
 
     @Override
