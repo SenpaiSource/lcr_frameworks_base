@@ -47,6 +47,7 @@ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSectionsMod
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSectionsModule.Companion.KEYGUARD_BATTERY_CHARGING_SECTION
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSliceViewSection
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWidgetViewSection
+import com.android.systemui.keyguard.ui.view.layout.sections.DepthWallpaperSection
 import com.android.systemui.keyguard.ui.view.layout.sections.InfoWidgetsSection
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardClockStyleSection
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSectionsModule.Companion.KEYGUARD_AMBIENT_INDICATION_AREA_SECTION
@@ -92,6 +93,7 @@ constructor(
     keyguardSliceViewSection: KeyguardSliceViewSection,
     keyguardWidgetViewSection: KeyguardWidgetViewSection,
     infoWidgetsSection: InfoWidgetsSection,
+    depthWallpaperSection: DepthWallpaperSection,
     keyguardClockStyleSection: KeyguardClockStyleSection,
     aodStyleSection: AODStyleSection,
     axDynamicBarKeyguardChipSection: AxDynamicBarKeyguardChipSection,
@@ -123,6 +125,7 @@ constructor(
             infoWidgetsSection,
             keyguardClockStyleSection,
             aodStyleSection,
+            depthWallpaperSection,
             keyguardWidgetViewSection,
             defaultDeviceEntrySection,
             defaultEmergencyButtonSection,
