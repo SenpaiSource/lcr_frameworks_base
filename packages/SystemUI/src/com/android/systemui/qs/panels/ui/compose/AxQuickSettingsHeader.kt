@@ -70,7 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -744,6 +744,7 @@ private fun AxPrivacyChip(
     onClick: (AbstractOngoingPrivacyChip) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentOnClick by rememberUpdatedState(onClick)
     AndroidView(
         factory = { context ->
             ComposeOngoingPrivacyChip(context, null).also { chip ->
@@ -753,10 +754,14 @@ private fun AxPrivacyChip(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                     )
                 chip.privacyList = privacyList
-                chip.setOnClickListener { onClick(chip) }
+                chip.setOnClickListener { currentOnClick(chip) }
             }
         },
-        update = { it.privacyList = privacyList },
+        update = {
+            if (it.privacyList != privacyList) {
+                it.privacyList = privacyList
+            }
+        },
         modifier = modifier.miuiQsHeaderMotion(),
     )
 }
@@ -1251,12 +1256,17 @@ private fun AxBatteryIconLegacy(
     NewStatusBarIcons.assertInLegacyMode()
 
     val localContext = LocalContext.current
-    val themedContext =
-        ContextThemeWrapper(localContext, R.style.Theme_SystemUI_QuickSettings_Header)
-    val primaryColor =
-        Utils.getColorAttrDefaultColor(themedContext, android.R.attr.textColorPrimary)
-    val inverseColor =
-        Utils.getColorAttrDefaultColor(themedContext, android.R.attr.textColorPrimaryInverse)
+    val configuration = LocalConfiguration.current
+    val (primaryColor, inverseColor) =
+        remember(localContext, configuration) {
+            val themedContext =
+                ContextThemeWrapper(localContext, R.style.Theme_SystemUI_QuickSettings_Header)
+            Utils.getColorAttrDefaultColor(themedContext, android.R.attr.textColorPrimary) to
+                Utils.getColorAttrDefaultColor(
+                    themedContext,
+                    android.R.attr.textColorPrimaryInverse,
+                )
+        }
     val foregroundColorArgb = foregroundColor?.toArgb() ?: primaryColor
     val backgroundColorArgb = backgroundColor?.toArgb() ?: inverseColor
     val singleToneColorArgb =
