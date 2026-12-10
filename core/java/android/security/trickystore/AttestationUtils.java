@@ -411,10 +411,8 @@ public final class AttestationUtils {
 
     public static int getAttestVersion() {
         final int halVersion = getKeyMintAidlVersion();
-        if (halVersion > 0) {
-            return halVersion * 100;
-        }
-        return Math.max(100, Math.min(getSdkAttestVersion(), 400));
+        int version = halVersion > 0 ? halVersion * 100 : getSdkAttestVersion();
+        return Math.max(100, Math.min(version, 300));
     }
 
     public static int getKeymasterVersion() {
