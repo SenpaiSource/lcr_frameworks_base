@@ -212,7 +212,7 @@ fun ContentScope.Tile(
 
         if (tile.spec.spec == "sound" && !iconOnly) {
             if (classicStyle) return@trace
-            QSTileRingerSlider()
+            QSTileRingerSlider(squishiness = squishiness)
             return@trace
         }
 
@@ -290,6 +290,7 @@ fun ContentScope.Tile(
                 color = outerColor,
                 shape = outerShape,
                 squishiness = squishiness,
+                tileHeight = tileHeight,
                 hapticsViewModel = hapticsViewModel,
                 classicStyle = classicStyle,
                 modifier =
@@ -303,7 +304,6 @@ fun ContentScope.Tile(
                         }
                         .sysuiResTag("tile_expandable")
                         .fillMaxWidth()
-                        .height(tileHeight)
                         .tileToggleAnimation(animationStyle, uiState.visualState)
                         .bounceable(
                             currentBounceableInfo.bounceable,
@@ -516,6 +516,7 @@ private fun TileExpandable(
     color: () -> Color,
     shape: Shape,
     squishiness: () -> Float,
+    tileHeight: Dp,
     hapticsViewModel: TileHapticsViewModel?,
     classicStyle: Boolean,
     modifier: Modifier = Modifier,
@@ -527,9 +528,10 @@ private fun TileExpandable(
         modifier =
             modifier
                 .motionTestValues { squishiness() exportAs TileMotionTestKeys.Squishness }
+                .thenIf(classicStyle) { Modifier.height(tileHeight) }
                 .verticalSquish(squishiness)
                 .thenIf(!classicStyle) {
-                    Modifier.graphicsLayer {
+                    Modifier.height(tileHeight).graphicsLayer {
                         clip = true
                         this.shape = shape
                     }
