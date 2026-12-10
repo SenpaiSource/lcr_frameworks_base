@@ -817,6 +817,12 @@ public final class PlayIntegritySpoofService {
         return mConfigLoaded;
     }
 
+    public String getSpoofedBuildField(String key) {
+        ensureLoaded();
+        if (!mConfigLoaded || !mSpoofBuild || key == null) return null;
+        return mBuildFields.get(key);
+    }
+
     /**
      * Whether DroidGuard-facing Build field spoofing (FINGERPRINT, BRAND,
      * DEVICE, PRODUCT, MANUFACTURER, MODEL, ...) is currently enabled for

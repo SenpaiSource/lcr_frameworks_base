@@ -29,6 +29,7 @@ import android.os.HandlerThread;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.security.pif.PlayIntegritySpoofService;
+import android.security.trickystore.CertProcessorService;
 import android.security.trickystore.KeyBoxManager;
 import android.security.trickystore.TrickyStoreService;
 import android.util.Base64;
@@ -199,6 +200,9 @@ public class AxSpoofManager implements IAxSpoofManager {
 
         if (mActivated) scheduleFirstRefresh();
 
+        if (!mReady) {
+            CertProcessorService.register();
+        }
         mReady = true;
         Log.i(TAG, "AxSpoofManager ready");
     }
@@ -287,6 +291,9 @@ public class AxSpoofManager implements IAxSpoofManager {
      */
     private void onPifConfigChanged() {
         final String config = getCached(Settings.Secure.SPOOF_PIF_CONFIG);
+        if (mActivated) {
+            PlayIntegritySpoofService.getInstance().loadConfig();
+        }
         if (config != null && !config.trim().isEmpty()) {
             if (mActivated) stagePifPropOverrides(config);
             return;

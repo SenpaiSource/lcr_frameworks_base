@@ -44,14 +44,15 @@ public final class AttestationUtils {
     // call back into TrickyStoreService while that service replaces its keybox.
     private static volatile Object sKeyboxVersion = new Object();
     private static Object sBootKeyVersion;
-    private static Object sBootHashVersion;
+    private static volatile Object sBootHashVersion;
     private static boolean sBootKeyFallback;
-    private static boolean sBootHashFallback;
+    private static volatile boolean sBootHashFallback;
     private static byte[] sBootKey;
-    private static byte[] sBootHash;
+    private static volatile byte[] sBootHash;
     private static volatile byte[] sModuleHash;
     private static volatile boolean sTeeBroken = false;
     private static volatile int sKeyMintAidlVersion;
+    private static volatile boolean sBootHashExtractionInProgress = false;
 
     private AttestationUtils() {}
 
@@ -210,25 +211,35 @@ public final class AttestationUtils {
         }
     }
 
-    public static synchronized byte[] getBootHash() {
+    public static byte[] getBootHash() {
         Object version = sKeyboxVersion;
-        if (sBootHash == null || (sBootHashFallback && sBootHashVersion != version)) {
-            sBootHashVersion = version;
-            sBootHash = getBootHashFromProp();
-            if (sBootHash == null && !sTeeBroken) {
-                sBootHash = extractBootHashFromTee();
-            }
-            sBootHashFallback = sBootHash == null;
-            if (sBootHash == null) {
-                sBootHash = deriveBootHashFromKeybox();
-            }
-            if (sBootHash == null) {
-                // Persisted values have no measurement provenance and may predate
-                // an OTA. Use them only after current hardware/keybox sources.
-                sBootHash = loadOrCreatePersisted(HBK_FILE);
-            }
+        byte[] hash = sBootHash;
+        if (hash != null && (!sBootHashFallback || sBootHashVersion == version)) {
+            return hash;
         }
-        return sBootHash;
+        if (sBootHashExtractionInProgress) {
+            byte[] fallback = deriveBootHashFromKeybox();
+            if (fallback != null) return fallback;
+            return generateRandomBytes(32);
+        }
+        synchronized (AttestationUtils.class) {
+            version = sKeyboxVersion;
+            if (sBootHash == null || (sBootHashFallback && sBootHashVersion != version)) {
+                sBootHashVersion = version;
+                sBootHash = getBootHashFromProp();
+                if (sBootHash == null && !sTeeBroken) {
+                    sBootHash = extractBootHashFromTee();
+                }
+                sBootHashFallback = sBootHash == null;
+                if (sBootHash == null) {
+                    sBootHash = deriveBootHashFromKeybox();
+                }
+                if (sBootHash == null) {
+                    sBootHash = loadOrCreatePersisted(HBK_FILE);
+                }
+            }
+            return sBootHash;
+        }
     }
 
     public static synchronized void initBootHash() {
@@ -263,6 +274,10 @@ public final class AttestationUtils {
     }
 
     private static byte[] extractBootHashFromTee() {
+        if (sBootHashExtractionInProgress) {
+            return null;
+        }
+        sBootHashExtractionInProgress = true;
         final String alias = "trickystore_attestation_key";
         KeyStore ks = null;
         try {
@@ -365,6 +380,7 @@ public final class AttestationUtils {
                     Log.w(TAG, "Failed to remove temporary TEE probe key", e);
                 }
             }
+            sBootHashExtractionInProgress = false;
         }
     }
 
@@ -386,7 +402,8 @@ public final class AttestationUtils {
             java.util.regex.Pattern.compile("^(\\d{1,2})(?:\\.(\\d{1,2}))?");
 
     public static int getOsVersion() {
-        Integer fromRelease = osVersionFromRelease(Build.VERSION.RELEASE);
+        Integer fromRelease = osVersionFromRelease(
+                spoofedBuildField("RELEASE", Build.VERSION.RELEASE));
         if (fromRelease != null) return fromRelease;
         switch (Build.VERSION.SDK_INT) {
             case Build.VERSION_CODES.Q: return 100000;
@@ -407,6 +424,16 @@ public final class AttestationUtils {
         int major = Integer.parseInt(m.group(1));
         int minor = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
         return major < 1 || major > 99 ? null : major * 10000 + minor * 100;
+    }
+
+    private static String spoofedBuildField(String key, String fallback) {
+        try {
+            String spoofed = android.security.pif.PlayIntegritySpoofService
+                    .getInstance().getSpoofedBuildField(key);
+            if (spoofed != null && !spoofed.isEmpty()) return spoofed;
+        } catch (Throwable ignored) {
+        }
+        return fallback;
     }
 
     public static int getAttestVersion() {
@@ -726,8 +753,9 @@ public final class AttestationUtils {
     }
 
     private static int getFallbackPatchLevel(boolean isLong) {
-        String patch = SystemProperties.get("ro.build.version.security_patch", "");
-        if (!patch.isEmpty()) {
+        String patch = spoofedBuildField("SECURITY_PATCH",
+                SystemProperties.get("ro.build.version.security_patch", ""));
+        if (patch != null && !patch.isEmpty()) {
             Integer parsed = parsePatchLevel(patch, isLong);
             if (parsed != null) return parsed;
         }
