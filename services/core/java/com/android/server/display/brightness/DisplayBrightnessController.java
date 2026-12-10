@@ -184,7 +184,7 @@ public final class DisplayBrightnessController {
             DozeBrightnessStrategy dozeStrategy =
                     mDisplayBrightnessStrategySelector.getDozeBrightnessStrategy();
             if (dozeStrategy != null && mAutomaticBrightnessController != null) {
-                dozeStrategy.setAmbientLux(mAutomaticBrightnessController.getValidAmbientLux());
+                dozeStrategy.setAmbientLux(mAutomaticBrightnessController.getDozeAmbientLux());
             }
             mDisplayBrightnessStrategy = mDisplayBrightnessStrategySelector.selectStrategy(
                     constructStrategySelectionRequest(displayPowerRequest, targetDisplayState,

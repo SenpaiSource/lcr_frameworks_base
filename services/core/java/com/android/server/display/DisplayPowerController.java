@@ -1748,13 +1748,21 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                 slowChange = false;
             }
 
-            // Ensure fallback doze brightness never drops below calibrated doze floor when no
-            // explicit ambient doze brightness override is active.
+            // Preserve tiered ambient AOD dimming for REASON_DOZE_DEFAULT while still ensuring
+            // fallback doze brightness never stays invalid or below the calibrated doze floor.
             if ((Display.isDozeState(state) || mPowerRequest.policy == POLICY_DOZE)
-                    && !BrightnessUtils.isValidBrightnessValue(mPowerRequest.dozeScreenBrightness)) {
-                brightnessState = Math.max(brightnessState, mScreenBrightnessDozeConfig);
-                animateValue = Math.max(animateValue, mScreenBrightnessDozeConfig);
-                sdrAnimateValue = Math.max(sdrAnimateValue, mScreenBrightnessDozeConfig);
+                    && !BrightnessUtils.isValidBrightnessValue(mPowerRequest.dozeScreenBrightness)
+                    && (mBrightnessReasonTemp.getReason() != BrightnessReason.REASON_DOZE_DEFAULT
+                            || !BrightnessUtils.isValidBrightnessValue(brightnessState))) {
+                brightnessState = Float.isNaN(brightnessState)
+                        ? mScreenBrightnessDozeConfig
+                        : Math.max(brightnessState, mScreenBrightnessDozeConfig);
+                animateValue = Float.isNaN(animateValue)
+                        ? mScreenBrightnessDozeConfig
+                        : Math.max(animateValue, mScreenBrightnessDozeConfig);
+                sdrAnimateValue = Float.isNaN(sdrAnimateValue)
+                        ? mScreenBrightnessDozeConfig
+                        : Math.max(sdrAnimateValue, mScreenBrightnessDozeConfig);
             }
             final float currentBrightness = mPowerState.getScreenBrightness();
             final float currentSdrBrightness = mPowerState.getSdrScreenBrightness();
@@ -1788,10 +1796,20 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                     // display configuration. For now just do the fast animation
                     slowChange = false;
                 }
-                final boolean useAutoStepper = slowChange && !brightnessIsTemporary
-                        && !skipAnimation && customAnimationRate <= 0
-                        && (mAutomaticBrightnessStrategy.isAutoBrightnessEnabled()
-                                || isAmbientDozeUpdate);
+                final boolean isFastDozeTransition = !isAmbientDozeUpdate
+                        && mPowerRequest.policy == POLICY_DOZE
+                        && (mPowerRequest.dozeScreenState == Display.STATE_UNKNOWN
+                        || mPowerRequest.dozeScreenState == Display.STATE_DOZE_SUSPEND
+                        || mPowerRequest.dozeScreenState == Display.STATE_ON_SUSPEND);
+                final boolean useAutoStepperForAuto =
+                        mAutomaticBrightnessStrategy.isAutoBrightnessEnabled()
+                        && mBrightnessReasonTemp.getReason() == BrightnessReason.REASON_AUTOMATIC
+                        && (slowChange || (mAutomaticBrightnessController != null
+                                && mAutomaticBrightnessController.hasFastRampRate()
+                                && mAutomaticBrightnessStrategy.hasAppliedAutoBrightness()));
+                final boolean useAutoStepper = !brightnessIsTemporary && !skipAnimation
+                        && customAnimationRate <= 0 && !isHdrOnlyChange && !isFastDozeTransition
+                        && (useAutoStepperForAuto || isAmbientDozeUpdate);
                 final float accelerateScale = (mAutomaticBrightnessController != null)
                         ? mAutomaticBrightnessController.getAccelerateScale() : 1.0f;
                 mScreenBrightnessRampAnimator.setAutoStepperParams(useAutoStepper, accelerateScale);

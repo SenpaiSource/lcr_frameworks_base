@@ -144,7 +144,8 @@ class RampAnimator<T> {
 
     void setAutoStepperParams(boolean useAutoStepper, float accelerateScale) {
         mUseAutoStepper = useAutoStepper;
-        mAccelerateScale = Math.max(1.0f, accelerateScale);
+        mAccelerateScale = (accelerateScale > 0.0f && Float.isFinite(accelerateScale))
+                ? MathUtils.constrain(accelerateScale, 0.5f, 2.0f) : 1.0f;
     }
 
     boolean setAnimationTarget(float targetLinear, float rate, boolean ignoreAnimationLimits,
@@ -166,19 +167,32 @@ class RampAnimator<T> {
         return setAnimationTarget(targetLinear, rate, maxIncreaseTimeSecs, maxDecreaseTimeSecs);
     }
 
+    private float linearToHlg(float linearVal) {
+        final float safeLinear = Math.max(0.0f, linearVal);
+        if (!Float.isNaN(mCurrentRampGamma) && mCurrentRampGamma > 0.0f) {
+            return BrightnessUtils.convertLinearToGamma(
+                    (float) Math.pow(safeLinear, 1.0f / mCurrentRampGamma));
+        }
+        return BrightnessUtils.convertLinearToGamma(safeLinear);
+    }
+
+    private float hlgToLinear(float hlgVal) {
+        float linear = Math.max(0.0f, BrightnessUtils.convertGammaToLinear(hlgVal));
+        if (!Float.isNaN(mCurrentRampGamma) && mCurrentRampGamma > 0.0f) {
+            linear = (float) Math.pow(linear, mCurrentRampGamma);
+        }
+        return linear;
+    }
+
     private boolean setAnimationTarget(float targetLinear, float rate,
             float maxIncreaseTimeSecs, float maxDecreaseTimeSecs) {
-        mCurrentRampGamma = targetLinear > BrightnessUtils.convertGammaToLinear(mCurrentValue)
+        mCurrentRampGamma = targetLinear > hlgToLinear(mCurrentValue)
                 ? mBrighteningRampGamma : mDarkeningRampGamma;
-        final float target;
         // Convert the target from the linear into the HLG space.
-        if (!Float.isNaN(mCurrentRampGamma)) {
-            target = BrightnessUtils.convertLinearToGamma(
-                    (float) Math.pow(targetLinear, 1.0f / mCurrentRampGamma));
-        } else {
+        if (Float.isNaN(mCurrentRampGamma) || mCurrentRampGamma <= 0.0f) {
             mCurrentRampGamma = 1.0f;
-            target = BrightnessUtils.convertLinearToGamma(targetLinear);
         }
+        final float target = linearToHlg(targetLinear);
 
         // Immediately jump to the target the first time.
         if (mFirstTime || rate <= 0 || (mCurrentValue == 0 && !mUseAutoStepper)) {
@@ -190,6 +204,8 @@ class RampAnimator<T> {
                 mCurrentValue = target;
                 setPropertyValue(target);
                 mAnimating = false;
+                mParameterSeqForAnimation = -1;
+                mStopForAnimation = 0.0f;
                 return true;
             }
             return false;
@@ -223,7 +239,7 @@ class RampAnimator<T> {
         mTargetLinearValue = targetLinear;
 
         if (changed && mUseAutoStepper && mNitConverter != null) {
-            float currLinear = BrightnessUtils.convertGammaToLinear(mCurrentValue);
+            float currLinear = hlgToLinear(mCurrentValue);
             float currNit = mNitConverter.convertToNits(currLinear);
             float targetNit = mNitConverter.convertToNits(targetLinear);
             if (currNit > 0.0f && targetNit > 0.0f) {
@@ -253,14 +269,9 @@ class RampAnimator<T> {
      * into linear space.
      */
     private void setPropertyValue(float val) {
-        float newValue = BrightnessUtils.convertGammaToLinear(val);
-        if (!Float.isNaN(mCurrentRampGamma)) {
-            newValue = (float) Math.pow(newValue, mCurrentRampGamma);
-        }
-
         // To avoid linearVal inconsistency when converting to HLG and back to linear space
         // used original target linear value for final animation step
-        float linearVal = val == mTargetHlgValue ? mTargetLinearValue : newValue;
+        float linearVal = val == mTargetHlgValue ? mTargetLinearValue : hlgToLinear(val);
         mProperty.setValue(mObject, linearVal);
     }
 
@@ -291,9 +302,15 @@ class RampAnimator<T> {
     }
 
     private void updateAutoAnimationParameter(float targetNit, float currentNit) {
-        if (Math.abs(targetNit - mStopForAnimation) > UPDATE_AUTO_ANI_GAP_NITS) {
+        final boolean directionResult = targetNit > currentNit;
+        final boolean directionFlipped = (mParameterSeqForAnimation >= 0)
+                && (directionResult != mIsUpForAnimation);
+        final boolean stopPassed = (mStopForAnimation > 0.0f)
+                && (directionResult ? (mStopForAnimation <= currentNit)
+                        : (mStopForAnimation >= currentNit));
+        if (!mAnimating || mParameterSeqForAnimation < 0 || directionFlipped || stopPassed
+                || Math.abs(targetNit - mStopForAnimation) > UPDATE_AUTO_ANI_GAP_NITS) {
             long now = SystemClock.uptimeMillis();
-            boolean directionResult = targetNit > currentNit;
             float currentResult = currentNit;
             float accelerateScaleResult = mAccelerateScale;
             if (mAnimating && Math.abs(currentNit - mStopForAnimation) > 1e-6f
@@ -355,24 +372,20 @@ class RampAnimator<T> {
         if (currY <= 0.0f || targetY <= 0.0f || Float.isNaN(currY) || Float.isNaN(targetY)) {
             return Float.NaN;
         }
-        if (mParameterSeqForAnimation < 0) {
+        final boolean isUpNow = targetY > currY;
+        if (mParameterSeqForAnimation < 0 || (isUpNow != mIsUpForAnimation)
+                || (isUpNow ? (mStopForAnimation <= currY) : (mStopForAnimation >= currY))) {
             updateAutoAnimationParameter(targetY, currY);
         }
         float adjfreq = MathUtils.constrain(1.0f / timeDelta, 10.0f, 240.0f);
-        float accel = Math.max(1.0f, mStepperAccelerateScale);
+        float accel = (mStepperAccelerateScale > 0.0f && Float.isFinite(mStepperAccelerateScale))
+                ? MathUtils.constrain(mStepperAccelerateScale, 0.5f, 2.0f) : 1.0f;
         float startY = mStartForAnimation > 0.0f ? mStartForAnimation : currY;
         float stopY = mStopForAnimation > 0.0f ? mStopForAnimation : targetY;
         int seq = mParameterSeqForAnimation;
         float deltaNit = -1.0f;
 
-        if (targetY < currY && currY < 3.0f && targetY < 3.0f) {
-            float slope = (float) Math.pow(0.98f, 1.0f / (adjfreq / accel));
-            deltaNit = calculateChangeGapNit(false, currY, startY, stopY, slope, adjfreq, 1, accel);
-        } else if (targetY < currY && currY < 10.0f && targetY < 3.0f) {
-            float slope = (float) Math.pow(0.95f, 1.0f / (adjfreq / accel));
-            deltaNit = calculateChangeGapNit(false, currY, startY, stopY, slope, adjfreq, 1, accel);
-        } else {
-            switch (seq) {
+        switch (seq) {
                 case 0:
                     deltaNit = calculateChangeGapNit(true, currY, startY, stopY,
                             BRIGHTNESS_REGION_SLOPE[7], adjfreq, 1, accel);
@@ -490,14 +503,12 @@ class RampAnimator<T> {
                 }
                 default:
                     break;
-            }
         }
         if (deltaNit <= 0.0f || Float.isNaN(deltaNit)) {
             return Float.NaN;
         }
-        // Ensure convergence near target without stalling on sub-step rounding.
-        float minStepNit = Math.max(0.001f, Math.abs(targetY - currY) * timeDelta * 0.5f);
-        deltaNit = Math.max(deltaNit, minStepNit);
+        // Guard against zero-delta stalls in float precision while preserving exact stock curves.
+        deltaNit = Math.max(deltaNit, 0.001f);
         float nextNit = (targetY > currY)
                 ? Math.min(currY + deltaNit, targetY)
                 : Math.max(currY - deltaNit, targetY);
@@ -523,11 +534,11 @@ class RampAnimator<T> {
         } else {
             float nextHlg = Float.NaN;
             if (mUseAutoStepper && mNitConverter != null && mRate > 0.0f) {
-                float currLinear = BrightnessUtils.convertGammaToLinear(mAnimatedValue);
+                float currLinear = hlgToLinear(mAnimatedValue);
                 float nextLinear = calcStockAutoStepperNextLinear(
                         currLinear, mTargetLinearValue, timeDelta / scale);
                 if (!Float.isNaN(nextLinear)) {
-                    nextHlg = BrightnessUtils.convertLinearToGamma(nextLinear);
+                    nextHlg = linearToHlg(nextLinear);
                 }
             }
             if (!Float.isNaN(nextHlg)) {
@@ -554,6 +565,8 @@ class RampAnimator<T> {
         }
         if (mTargetHlgValue == mCurrentValue) {
             mAnimating = false;
+            mParameterSeqForAnimation = -1;
+            mStopForAnimation = 0.0f;
         }
     }
 
