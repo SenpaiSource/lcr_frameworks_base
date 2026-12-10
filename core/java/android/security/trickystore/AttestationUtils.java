@@ -382,7 +382,12 @@ public final class AttestationUtils {
         }
     }
 
+    private static final java.util.regex.Pattern OS_VERSION_PATTERN =
+            java.util.regex.Pattern.compile("^(\\d{1,2})(?:\\.(\\d{1,2}))?");
+
     public static int getOsVersion() {
+        Integer fromRelease = osVersionFromRelease(Build.VERSION.RELEASE);
+        if (fromRelease != null) return fromRelease;
         switch (Build.VERSION.SDK_INT) {
             case Build.VERSION_CODES.Q: return 100000;
             case Build.VERSION_CODES.R: return 110000;
@@ -393,6 +398,15 @@ public final class AttestationUtils {
             case Build.VERSION_CODES.VANILLA_ICE_CREAM: return 150000;
             default: return (Build.VERSION.SDK_INT - 20) * 10000;
         }
+    }
+
+    private static Integer osVersionFromRelease(String release) {
+        if (release == null) return null;
+        java.util.regex.Matcher m = OS_VERSION_PATTERN.matcher(release.trim());
+        if (!m.find()) return null;
+        int major = Integer.parseInt(m.group(1));
+        int minor = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
+        return major < 1 || major > 99 ? null : major * 10000 + minor * 100;
     }
 
     public static int getAttestVersion() {
@@ -714,6 +728,11 @@ public final class AttestationUtils {
     }
 
     private static int getFallbackPatchLevel(boolean isLong) {
+        String patch = SystemProperties.get("ro.build.version.security_patch", "");
+        if (!patch.isEmpty()) {
+            Integer parsed = parsePatchLevel(patch, isLong);
+            if (parsed != null) return parsed;
+        }
         java.time.YearMonth now = java.time.YearMonth.now(java.time.ZoneOffset.UTC);
         int year = now.getYear();
         int month = now.getMonthValue();
