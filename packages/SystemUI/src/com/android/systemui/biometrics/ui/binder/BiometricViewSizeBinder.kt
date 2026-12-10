@@ -234,8 +234,8 @@ object BiometricViewSizeBinder {
                             flow.referencedIds =
                                 intArrayOf(
                                     R.id.scrollView,
-                                    R.id.biometric_icon,
                                     R.id.indicator,
+                                    R.id.biometric_icon,
                                     R.id.button_bar,
                                 )
                         }
