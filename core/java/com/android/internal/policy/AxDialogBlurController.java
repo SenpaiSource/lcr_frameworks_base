@@ -365,8 +365,10 @@ public final class AxDialogBlurController {
 
         public void draw(Canvas canvas, Drawable background) {
             final ViewRootImpl root = mView.getViewRootImpl();
+            final boolean hasLiquidGlass = mBlurEnabled && mCustomizationState.rim.isLiquidGlass();
             final boolean drawBlur = mRadius > 0
-                    || (mBlurEnabled && mCustomizationState.tintEnabled);
+                    || (mBlurEnabled && mCustomizationState.tintEnabled)
+                    || hasLiquidGlass;
             final boolean drawRim = mBlurEnabled && mCustomizationState.rim.enabled;
             if ((!drawBlur && !drawRim)
                     || !canvas.isHardwareAccelerated() || root == null
@@ -407,6 +409,16 @@ public final class AxDialogBlurController {
                 }
                 mBlur.setBounds(surfaceBounds);
                 mBlur.setBlurRadius(mRadius);
+                final float density = mView.getResources().getDisplayMetrics().density;
+                if (hasLiquidGlass) {
+                    mBlur.setLiquidGlass(
+                            mCustomizationState.rim.resolveLiquidRefractionPx(density),
+                            mCustomizationState.rim.resolveLiquidBevelWidthPx(density),
+                            mCustomizationState.rim.resolveLiquidChroma(),
+                            mCustomizationState.rim.resolveLiquidEdgePower());
+                } else {
+                    mBlur.setLiquidGlass(0f, 0f, 0f, 0f);
+                }
                 final int tint = mCustomizationState.resolveTint(mContext, Color.TRANSPARENT);
                 mBlur.setColor((tint & 0x00ffffff)
                         | (Math.round(Color.alpha(tint) * background.getAlpha() / 255f) << 24));
@@ -460,6 +472,7 @@ public final class AxDialogBlurController {
 
         private void clearBlur() {
             if (mBlur != null) {
+                mBlur.setLiquidGlass(0f, 0f, 0f, 0f);
                 mBlur.setBlurRadius(0);
                 mBlur = null;
             }
