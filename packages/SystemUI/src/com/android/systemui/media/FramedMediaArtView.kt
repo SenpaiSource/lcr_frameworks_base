@@ -20,19 +20,33 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.android.systemui.media.remedia.motionart.LunarisMotionArtPlayer
 import com.android.systemui.media.remedia.motionart.LunarisMotionArtTextureView
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal class FramedMediaArtView(context: Context) : FrameLayout(context) {
     private val artwork = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private var source: Drawable? = null
+    private var pendingArtwork: Drawable? = null
+    private var activeTransition: TransitionDrawable? = null
     private var motionView: LunarisMotionArtTextureView? = null
     private var motionFile: File? = null
+
+    private val finalizeTransition = Runnable {
+        val next = pendingArtwork
+        val transition = activeTransition
+        pendingArtwork = null
+        activeTransition = null
+        if (next != null && artwork.drawable === transition) {
+            artwork.setImageDrawable(next)
+        }
+    }
 
     init {
         val density = resources.displayMetrics.density
@@ -60,9 +74,39 @@ internal class FramedMediaArtView(context: Context) : FrameLayout(context) {
     fun setArtwork(drawable: Drawable) {
         if (source === drawable) return
         source = drawable
-        artwork.setImageDrawable(
-            drawable.constantState?.newDrawable(resources)?.mutate() ?: drawable
-        )
+        removeCallbacks(finalizeTransition)
+        pendingArtwork = null
+        activeTransition = null
+
+        val next = drawable.constantState?.newDrawable(resources)?.mutate() ?: drawable
+        val previous = (artwork.drawable as? TransitionDrawable)?.getDrawable(1) ?: artwork.drawable
+        if (
+            previous != null &&
+                isAttachedToWindow &&
+                visibility == VISIBLE &&
+                sameAspectRatio(previous, next)
+        ) {
+            val transition =
+                TransitionDrawable(arrayOf(previous, next)).apply {
+                    isCrossFadeEnabled = false
+                }
+            pendingArtwork = next
+            activeTransition = transition
+            artwork.setImageDrawable(transition)
+            transition.startTransition(CROSSFADE_DURATION_MS)
+            postDelayed(finalizeTransition, CROSSFADE_DURATION_MS.toLong())
+        } else {
+            artwork.setImageDrawable(next)
+        }
+    }
+
+    private fun sameAspectRatio(a: Drawable, b: Drawable): Boolean {
+        val aw = a.intrinsicWidth
+        val ah = a.intrinsicHeight
+        val bw = b.intrinsicWidth
+        val bh = b.intrinsicHeight
+        if (aw <= 0 || ah <= 0 || bw <= 0 || bh <= 0) return false
+        return abs(aw.toFloat() / ah - bw.toFloat() / bh) < 0.05f
     }
 
     fun setMotionArt(file: File?) {
@@ -103,6 +147,9 @@ internal class FramedMediaArtView(context: Context) : FrameLayout(context) {
     }
 
     fun clear() {
+        removeCallbacks(finalizeTransition)
+        pendingArtwork = null
+        activeTransition = null
         clearMotionArt()
         artwork.setImageDrawable(null)
         source = null
@@ -110,7 +157,14 @@ internal class FramedMediaArtView(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(finalizeTransition)
+        pendingArtwork = null
+        activeTransition = null
         clearMotionArt()
         super.onDetachedFromWindow()
+    }
+
+    companion object {
+        private const val CROSSFADE_DURATION_MS = 220
     }
 }

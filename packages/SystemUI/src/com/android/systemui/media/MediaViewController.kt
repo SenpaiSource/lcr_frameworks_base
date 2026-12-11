@@ -26,6 +26,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
@@ -82,6 +83,8 @@ class MediaViewController @VisibleForTesting internal constructor(
     private var featureEnabled = false
     private var aodEnabled = false
     private var artworkDrawable: Drawable? = null
+    private var highResArtworkDrawable: Drawable? = null
+    private var artworkSource: MediaSessionManager.ArtworkSource? = null
     private var isMediaPlaying = false
     private var bouncerShowing = false
     private var keyguardGoingAway = false
@@ -158,6 +161,12 @@ class MediaViewController @VisibleForTesting internal constructor(
     }
 
     private var mediaArtJob: Job? = null
+    private var backgroundCrossfadeJob: Job? = null
+    private var highResArtworkJob: Job? = null
+    private var highResArtworkRequestId = 0L
+    private var highResResolvedDrawable: Drawable? = null
+    private var highResResolvedSource: MediaSessionManager.ArtworkSource? = null
+    private var highResResolvedWithNetwork = false
     private var motionArtJob: Job? = null
     private var motionArtKey: Pair<String, String>? = null
     private var motionArtFile: File? = null
@@ -285,6 +294,9 @@ class MediaViewController @VisibleForTesting internal constructor(
             UserHandle.USER_CURRENT
         ).coerceIn(0, 100)
 
+        if (!featureEnabled) {
+            resetHighResArtwork()
+        }
         if (!featureEnabled && !expandedMusicOpen) {
             cleanupResources(false)
         }
@@ -309,6 +321,9 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     private fun isDozing(): Boolean = scrimUtils.isDozing()
     private fun isPulsing(): Boolean = scrimUtils.isPulsing()
+
+    private val effectiveArtworkDrawable: Drawable?
+        get() = highResArtworkDrawable ?: artworkDrawable
 
     private val effectiveMediaFilter: Int
         get() = if (expandedMusicOpen) EXPANDED_MUSIC_FILTER else mediaFilter
@@ -455,17 +470,21 @@ class MediaViewController @VisibleForTesting internal constructor(
         setupMediaFilter()
         updateFramedAlbum()
         updateBlurSource()
-        mediaScrim.animate()
-            .alpha(targetAlpha)
-            .setDuration(300)
-            .setListener(null)
-            .start()
+        if (abs(mediaScrim.alpha - targetAlpha) > 0.005f) {
+            mediaScrim.animate()
+                .alpha(targetAlpha)
+                .setDuration(300)
+                .setListener(null)
+                .start()
+        } else {
+            mediaScrim.alpha = targetAlpha
+        }
     }
 
     private fun updateMediaArt() {
         cancelArtworkUpdate()
         if (!shouldShowMediaArt()) return
-        val source = artworkDrawable ?: return
+        val source = effectiveArtworkDrawable ?: return
         val requestId = artworkRequestId
         val filter = effectiveMediaFilter
         val blockSize = pixelSize
@@ -489,7 +508,11 @@ class MediaViewController @VisibleForTesting internal constructor(
                 null
             }
             // A lock/unlock, settings change or newer track can invalidate an in-flight render.
-            if (requestId != artworkRequestId || source !== artworkDrawable || !shouldShowMediaArt()) {
+            if (
+                requestId != artworkRequestId ||
+                    source !== effectiveArtworkDrawable ||
+                    !shouldShowMediaArt()
+            ) {
                 return@launch
             }
             if (drawable == null) {
@@ -497,10 +520,14 @@ class MediaViewController @VisibleForTesting internal constructor(
                 return@launch
             }
 
+            val shouldCrossfade =
+                isAlbumArtVisible &&
+                    mediaScrim.visibility == View.VISIBLE &&
+                    mediaBackground.drawable != null
             cancelScrimAnim()
             setupMediaFilter()
             if (!isAlbumArtVisible) mediaScrim.alpha = 0f
-            mediaBackground.setImageDrawable(drawable)
+            applyBackgroundDrawable(drawable, shouldCrossfade)
             mediaScrim.visibility = View.VISIBLE
             scrimState = STATE_SCRIM_VISIBLE
             // Depth wallpaper and notification blur must only react to successfully applied art.
@@ -510,10 +537,125 @@ class MediaViewController @VisibleForTesting internal constructor(
         }
     }
 
+    private fun applyBackgroundDrawable(drawable: Drawable, animate: Boolean) {
+        backgroundCrossfadeJob?.cancel()
+        backgroundCrossfadeJob = null
+        val previous =
+            (mediaBackground.drawable as? TransitionDrawable)?.getDrawable(1)
+                ?: mediaBackground.drawable
+        if (animate && previous != null && previous !== drawable) {
+            val transition =
+                TransitionDrawable(arrayOf(previous, drawable)).apply {
+                    isCrossFadeEnabled = false
+                }
+            mediaBackground.setImageDrawable(transition)
+            transition.startTransition(ARTWORK_CROSSFADE_MS)
+            backgroundCrossfadeJob =
+                coroutineScope.launch {
+                    delay(ARTWORK_CROSSFADE_MS.toLong())
+                    if (mediaBackground.drawable === transition) {
+                        mediaBackground.setImageDrawable(drawable)
+                    }
+                }
+        } else {
+            mediaBackground.setImageDrawable(drawable)
+        }
+    }
+
     private fun cancelArtworkUpdate() {
         artworkRequestId++
         mediaArtJob?.cancel()
         mediaArtJob = null
+    }
+
+    private fun cancelHighResArtworkJob() {
+        highResArtworkRequestId++
+        highResArtworkJob?.cancel()
+        highResArtworkJob = null
+        if (highResArtworkDrawable == null) {
+            highResResolvedDrawable = null
+            highResResolvedSource = null
+            highResResolvedWithNetwork = false
+        }
+    }
+
+    private fun resetHighResArtwork() {
+        highResArtworkRequestId++
+        highResArtworkJob?.cancel()
+        highResArtworkJob = null
+        highResArtworkDrawable = null
+        highResResolvedDrawable = null
+        highResResolvedSource = null
+        highResResolvedWithNetwork = false
+    }
+
+    private fun maybeLoadHighResArtwork() {
+        if (!featureEnabled || !shouldShowMediaArt()) return
+        val base = artworkDrawable ?: return
+        val resolvedSource =
+            artworkSource
+                ?: MediaSessionManager.ArtworkSource(title = trackTitle, artist = trackArtist)
+        val allowNetwork = screenInteractive && !isDozing() && !isPulsing()
+
+        val sameTarget =
+            highResResolvedDrawable === base && highResResolvedSource == resolvedSource
+        if (
+            sameTarget &&
+                (highResArtworkDrawable != null || highResResolvedWithNetwork || !allowNetwork)
+        ) {
+            return
+        }
+
+        highResArtworkJob?.cancel()
+        val requestId = ++highResArtworkRequestId
+        highResResolvedDrawable = base
+        highResResolvedSource = resolvedSource
+        highResResolvedWithNetwork = allowNetwork
+
+        val displayBounds =
+            context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+        val targetMaxDimension = max(displayBounds.width(), displayBounds.height())
+
+        highResArtworkJob =
+            coroutineScope.launch {
+                delay(40)
+                val bitmap =
+                    try {
+                        LockscreenHighResArtworkLoader.load(
+                            context = context,
+                            source = resolvedSource,
+                            baselineDrawable = base,
+                            targetMaxDimension = targetMaxDimension,
+                            allowNetwork = allowNetwork,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to load lockscreen HD artwork", e)
+                        null
+                    }
+                if (
+                    requestId != highResArtworkRequestId ||
+                        base !== artworkDrawable ||
+                        !featureEnabled
+                ) {
+                    if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+                    return@launch
+                }
+                if (bitmap == null) return@launch
+                if (!shouldShowMediaArt()) {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                    highResResolvedDrawable = null
+                    highResResolvedSource = null
+                    highResResolvedWithNetwork = false
+                    return@launch
+                }
+                highResArtworkDrawable = BitmapDrawable(context.resources, bitmap)
+                if (scrimState == STATE_SCRIM_VISIBLE) {
+                    updateMediaArt()
+                    updateFramedAlbum()
+                }
+            }
     }
 
     private fun updateFramedAlbum() {
@@ -524,7 +666,7 @@ class MediaViewController @VisibleForTesting internal constructor(
             resetMotionArt()
             return
         }
-        artworkDrawable?.let(framedAlbum::setArtwork)
+        effectiveArtworkDrawable?.let(framedAlbum::setArtwork)
         framedAlbum.visibility = View.VISIBLE
 
         if (!mediaScrim.isAttachedToWindow || !screenInteractive || isDozing() || isPulsing()) {
@@ -585,9 +727,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         blockSize: Int,
         fadeLevel: Int
     ): LayerDrawable {
-        val bitmap = drawableToBitmap(drawable)
-        val resizedBitmap = getResizedBitmap(bitmap)
-        if (bitmap !== resizedBitmap && !bitmap.isRecycled) bitmap.recycle()
+        val resizedBitmap = renderResizedBitmap(drawable)
 
         val processedBitmap = if (filter == 7) {
             applyPixelation(resizedBitmap, blockSize)
@@ -659,12 +799,63 @@ class MediaViewController @VisibleForTesting internal constructor(
         return pixelated
     }
 
-    private fun drawableToBitmap(drawable: Drawable): Bitmap {
+    private fun renderResizedBitmap(drawable: Drawable): Bitmap {
+        val displayBounds =
+            context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+        val targetWidth = displayBounds.width().coerceAtLeast(1)
+        val targetHeight = displayBounds.height().coerceAtLeast(1)
+
         if (drawable is BitmapDrawable) {
-            // Never resize/recycle a bitmap owned by the media panel or another listener.
-            return requireNotNull(drawable.bitmap?.copy(Bitmap.Config.ARGB_8888, false))
+            val raw = requireNotNull(drawable.bitmap?.takeUnless { it.isRecycled })
+            val swBitmap =
+                if (raw.config == Bitmap.Config.HARDWARE) {
+                    requireNotNull(raw.copy(Bitmap.Config.ARGB_8888, false))
+                } else {
+                    raw
+                }
+            return try {
+                centerCropBitmap(swBitmap, targetWidth, targetHeight)
+            } finally {
+                if (swBitmap !== raw && !swBitmap.isRecycled) {
+                    swBitmap.recycle()
+                }
+            }
         }
 
+        val bitmap = drawableToBitmap(drawable)
+        return try {
+            centerCropBitmap(bitmap, targetWidth, targetHeight)
+        } finally {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private fun centerCropBitmap(bitmap: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+        val srcWidth = bitmap.width.coerceAtLeast(1)
+        val srcHeight = bitmap.height.coerceAtLeast(1)
+        val scale = max(targetWidth.toFloat() / srcWidth, targetHeight.toFloat() / srcHeight)
+        val visibleSrcW = (targetWidth / scale).coerceAtMost(srcWidth.toFloat())
+        val visibleSrcH = (targetHeight / scale).coerceAtMost(srcHeight.toFloat())
+        val left = ((srcWidth - visibleSrcW) * 0.5f).roundToInt().coerceIn(0, srcWidth - 1)
+        val top = ((srcHeight - visibleSrcH) * 0.5f).roundToInt().coerceIn(0, srcHeight - 1)
+        val right = (left + visibleSrcW.roundToInt()).coerceIn(left + 1, srcWidth)
+        val bottom = (top + visibleSrcH.roundToInt()).coerceIn(top + 1, srcHeight)
+
+        val output = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(
+            bitmap,
+            Rect(left, top, right, bottom),
+            Rect(0, 0, targetWidth, targetHeight),
+            paint,
+        )
+        return output
+    }
+
+    private fun drawableToBitmap(drawable: Drawable): Bitmap {
         val source = drawable.constantState?.newDrawable(context.resources)?.mutate() ?: drawable
 
         val w = max(1, source.intrinsicWidth)
@@ -687,52 +878,16 @@ class MediaViewController @VisibleForTesting internal constructor(
         return bitmap
     }
 
-    private fun getResizedBitmap(bitmap: Bitmap): Bitmap {
-        val displayBounds = context.getSystemService(WindowManager::class.java)
-            .currentWindowMetrics.bounds
-
-        val ratioW = displayBounds.width() / bitmap.width.toFloat()
-        val ratioH = displayBounds.height() / bitmap.height.toFloat()
-        val ratio = max(ratioH, ratioW)
-
-        val desiredHeight = (ratio * bitmap.height).roundToInt().coerceAtLeast(1)
-        val desiredWidth = (ratio * bitmap.width).roundToInt().coerceAtLeast(1)
-
-        if (abs(desiredWidth - bitmap.width) <= 1 && abs(desiredHeight - bitmap.height) <= 1) {
-            val xPixelShift = max((bitmap.width - displayBounds.width()) / 2, 0)
-            val yPixelShift = max((bitmap.height - displayBounds.height()) / 2, 0)
-            val cropWidth = min(displayBounds.width(), bitmap.width - xPixelShift)
-            val cropHeight = min(displayBounds.height(), bitmap.height - yPixelShift)
-            return Bitmap.createBitmap(bitmap, xPixelShift, yPixelShift, cropWidth, cropHeight)
-        }
-
-        val scaledBitmap = Bitmap.createScaledBitmap(bitmap, desiredWidth, desiredHeight, true)
-
-        val xPixelShift = max((desiredWidth - displayBounds.width()) / 2, 0)
-        val yPixelShift = max((desiredHeight - displayBounds.height()) / 2, 0)
-        val cropWidth = min(displayBounds.width(), scaledBitmap.width - xPixelShift)
-        val cropHeight = min(displayBounds.height(), scaledBitmap.height - yPixelShift)
-
-        val cropped = Bitmap.createBitmap(
-            scaledBitmap,
-            xPixelShift,
-            yPixelShift,
-            cropWidth,
-            cropHeight
-        )
-        if (scaledBitmap != cropped && !scaledBitmap.isRecycled) {
-            scaledBitmap.recycle()
-        }
-        return cropped
-    }
-
     private fun clearResources() {
+        backgroundCrossfadeJob?.cancel()
+        backgroundCrossfadeJob = null
         framedAlbum.clear()
         framedAlbum.visibility = View.GONE
         mediaBackground.setImageDrawable(null)
         mediaBackground.setRenderEffect(null)
         mediaBackground.colorFilter = null
         mediaScrim.visibility = View.GONE
+        resetHighResArtwork()
         scrimState = STATE_SCRIM_HIDDEN
         isAlbumArtVisible = false
         dismissingKeyguard = false
@@ -757,7 +912,10 @@ class MediaViewController @VisibleForTesting internal constructor(
     fun cleanupResources(animate: Boolean) {
         showDelayJob?.cancel()
         hideDelayJob?.cancel()
+        backgroundCrossfadeJob?.cancel()
+        backgroundCrossfadeJob = null
         cancelArtworkUpdate()
+        cancelHighResArtworkJob()
         resetMotionArt()
         cancelScrimAnim()
         
@@ -783,11 +941,31 @@ class MediaViewController @VisibleForTesting internal constructor(
         coroutineScope.launch {
             if (artworkDrawable === drawable) return@launch
             artworkDrawable = drawable
+            resetHighResArtwork()
             cancelArtworkUpdate()
             if (scrimState == STATE_SCRIM_VISIBLE && shouldShowMediaArt()) {
                 updateMediaArt()
+                maybeLoadHighResArtwork()
             }
             updateMediaState()
+        }
+    }
+
+    override fun onArtworkSourceChanged(source: MediaSessionManager.ArtworkSource?) {
+        coroutineScope.launch {
+            if (artworkSource == source) return@launch
+            val hadHighRes = highResArtworkDrawable != null
+            artworkSource = source
+            resetHighResArtwork()
+            if (scrimState == STATE_SCRIM_VISIBLE && shouldShowMediaArt()) {
+                if (hadHighRes) {
+                    updateMediaArt()
+                    updateFramedAlbum()
+                }
+                maybeLoadHighResArtwork()
+            } else if (shouldShowMediaArt()) {
+                maybeLoadHighResArtwork()
+            }
         }
     }
 
@@ -807,6 +985,10 @@ class MediaViewController @VisibleForTesting internal constructor(
             trackArtist = artist
             resetMotionArt()
             updateFramedAlbum()
+            if (artworkSource == null && shouldShowMediaArt()) {
+                resetHighResArtwork()
+                maybeLoadHighResArtwork()
+            }
         }
     }
 
@@ -919,10 +1101,12 @@ class MediaViewController @VisibleForTesting internal constructor(
         hideDelayJob?.cancel()
         if (!shouldShow) {
             cancelArtworkUpdate()
+            cancelHighResArtworkJob()
             resetMotionArt()
         }
         
         if (shouldShow && scrimState == STATE_SCRIM_HIDDEN) {
+            maybeLoadHighResArtwork()
             showDelayJob = coroutineScope.launch {
                 delay(MEDIA_SHOW_DELAY_MS)
                 if (shouldShowMediaArt() && scrimState == STATE_SCRIM_HIDDEN) {
@@ -937,6 +1121,7 @@ class MediaViewController @VisibleForTesting internal constructor(
                 }
             }
         } else if (shouldShow && scrimState == STATE_SCRIM_VISIBLE) {
+            maybeLoadHighResArtwork()
             updateAodAlpha()
         }
     }
@@ -972,6 +1157,8 @@ class MediaViewController @VisibleForTesting internal constructor(
             listening = false
         }
         cleanupResources(false)
+        resetHighResArtwork()
+        artworkSource = null
         artworkDrawable = null
         expandedMusicOpen = false
         coroutineScope.cancel()
@@ -981,6 +1168,7 @@ class MediaViewController @VisibleForTesting internal constructor(
     companion object {
         private const val TAG = "MediaViewController"
         private const val FILTER_FRAMED_ALBUM = 8
+        private const val ARTWORK_CROSSFADE_MS = 240
 
         @Volatile
         private var INSTANCE: MediaViewController? = null
