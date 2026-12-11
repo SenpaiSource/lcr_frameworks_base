@@ -66,7 +66,8 @@ internal class FramedMediaArtView(context: Context) : FrameLayout(context) {
     private var fadeMaskHeight = -1
     private var topFadePx = 0
     private var bottomFadePx = 0
-    private var style = Style.FRAMED
+    var style = Style.FRAMED
+        private set
     private var source: Drawable? = null
     private var pendingArtwork: Drawable? = null
     private var activeTransition: TransitionDrawable? = null
@@ -91,7 +92,7 @@ internal class FramedMediaArtView(context: Context) : FrameLayout(context) {
         applyStyle()
     }
 
-    fun setStyle(newStyle: Style): Boolean {
+    fun updateStyle(newStyle: Style): Boolean {
         if (style == newStyle) return false
         style = newStyle
         applyStyle()

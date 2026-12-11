@@ -48,6 +48,7 @@ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSliceViewSe
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWidgetViewSection
 import com.android.systemui.keyguard.ui.view.layout.sections.DepthWallpaperSection
 import com.android.systemui.keyguard.ui.view.layout.sections.InfoWidgetsSection
+import com.android.systemui.keyguard.ui.view.layout.sections.MusicClockSection
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardClockStyleSection
 import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWeatherViewSection
 import com.android.systemui.keyguard.ui.view.layout.sections.SmartspaceExtrasSection
@@ -90,6 +91,7 @@ constructor(
     keyguardWidgetViewSection: KeyguardWidgetViewSection,
     infoWidgetsSection: InfoWidgetsSection,
     depthWallpaperSection: DepthWallpaperSection,
+    musicClockSection: MusicClockSection,
     keyguardClockStyleSection: KeyguardClockStyleSection,
     aodStyleSection: AODStyleSection,
     axDynamicBarKeyguardChipSection: AxDynamicBarKeyguardChipSection,
@@ -123,6 +125,7 @@ constructor(
             aodStyleSection,
             depthWallpaperSection,
             keyguardWidgetViewSection,
+            musicClockSection,
             defaultDeviceEntrySection,
             defaultEmergencyButtonSection,
             udfpsAccessibilityOverlaySection, // Add LAST: Intentionally has z-order above others

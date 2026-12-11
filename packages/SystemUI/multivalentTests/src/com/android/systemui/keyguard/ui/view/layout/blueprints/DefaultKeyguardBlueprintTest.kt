@@ -53,7 +53,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mock
-import org.mockito.Mockito.mock
+import org.mockito.kotlin.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.MockitoAnnotations
@@ -89,23 +89,33 @@ class DefaultKeyguardBlueprintTest : SysuiTestCase() {
         rootView = KeyguardRootView(context, null)
         underTest =
             DefaultKeyguardBlueprint(
-                accessibilityActionsSection,
-                defaultIndicationAreaSection,
-                mDefaultDeviceEntrySection,
-                defaultShortcutsSection,
-                defaultAmbientIndicationAreaSection,
-                defaultSettingsPopupMenuSection,
-                batteryChargingPopupMenuSection,
-                defaultStatusBarViewSection,
-                defaultNSSLSection,
-                aodPromotedNotificationSection,
-                aodNotificationIconsSection,
-                aodBurnInSection,
-                clockSection,
-                smartspaceSection,
-                keyguardSliceViewSection,
-                udfpsAccessibilityOverlaySection,
-                defaultEmergencyButtonSection,
+                accessibilityActionsSection = accessibilityActionsSection,
+                defaultIndicationAreaSection = defaultIndicationAreaSection,
+                defaultIndicationAreaTopSection = mock(),
+                defaultDeviceEntrySection = mDefaultDeviceEntrySection,
+                defaultShortcutsSection = defaultShortcutsSection,
+                defaultAmbientIndicationAreaSection = defaultAmbientIndicationAreaSection,
+                defaultSettingsPopupMenuSection = defaultSettingsPopupMenuSection,
+                batteryChargingPopupMenuSection = batteryChargingPopupMenuSection,
+                defaultStatusBarSection = defaultStatusBarViewSection,
+                defaultNotificationStackScrollLayoutSection = defaultNSSLSection,
+                aodPromotedNotificationSection = aodPromotedNotificationSection,
+                aodNotificationIconsSection = aodNotificationIconsSection,
+                aodBurnInSection = aodBurnInSection,
+                clockSection = clockSection,
+                smartspaceSection = smartspaceSection,
+                smartspaceExtrasSection = mock(),
+                keyguardWeatherViewSection = mock(),
+                keyguardSliceViewSection = keyguardSliceViewSection,
+                keyguardWidgetViewSection = mock(),
+                infoWidgetsSection = mock(),
+                depthWallpaperSection = mock(),
+                musicClockSection = mock(),
+                keyguardClockStyleSection = mock(),
+                aodStyleSection = mock(),
+                axDynamicBarKeyguardChipSection = mock(),
+                udfpsAccessibilityOverlaySection = udfpsAccessibilityOverlaySection,
+                defaultEmergencyButtonSection = defaultEmergencyButtonSection,
             )
     }
 
@@ -118,8 +128,8 @@ class DefaultKeyguardBlueprintTest : SysuiTestCase() {
 
     @Test
     fun replaceViews_withPrevBlueprint() {
-        val prevBlueprint = mock(KeyguardBlueprint::class.java)
-        val removedSection = mock(KeyguardSection::class.java)
+        val prevBlueprint = mock<KeyguardBlueprint>()
+        val removedSection = mock<KeyguardSection>()
         val addedSection = mDefaultDeviceEntrySection
         val rebuildSection = clockSection
         val prevSections = underTest.sections.minus(addedSection).plus(removedSection)
@@ -140,8 +150,8 @@ class DefaultKeyguardBlueprintTest : SysuiTestCase() {
 
     @Test
     fun replaceViews_withPrevBlueprint_withRebuildTargets() {
-        val prevBlueprint = mock(KeyguardBlueprint::class.java)
-        val removedSection = mock(KeyguardSection::class.java)
+        val prevBlueprint = mock<KeyguardBlueprint>()
+        val removedSection = mock<KeyguardSection>()
         val addedSection = mDefaultDeviceEntrySection
         val rebuildSection = clockSection
         val prevSections = underTest.sections.minus(addedSection).plus(removedSection)

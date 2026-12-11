@@ -8157,6 +8157,15 @@ public final class Settings {
          */
         public static final String LS_MEDIA_ART_FILTER = "ls_media_art_filter";
 
+        /** @hide */
+        public static final String LS_MEDIA_ART_MUSIC_CLOCK = "ls_media_art_music_clock";
+
+        /** @hide */
+        public static final String LS_MEDIA_ART_MUSIC_CLOCK_OFFSET = "ls_media_art_music_clock_offset";
+
+        /** @hide */
+        public static final String LS_MEDIA_ART_MUSIC_CLOCK_SIZE = "ls_media_art_music_clock_size";
+
         /**
          * @hide
          */
