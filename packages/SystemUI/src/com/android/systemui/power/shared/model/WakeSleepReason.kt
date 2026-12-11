@@ -65,7 +65,9 @@ enum class WakeSleepReason(
     /** Device goes to sleep because it timed out. */
     TIMEOUT(isTouch = false, PowerManager.GO_TO_SLEEP_REASON_TIMEOUT),
 
-    TOUCH_TO_SLEEP(isTouch = true, PowerManager.GO_TO_SLEEP_REASON_TOUCH);
+    TOUCH_TO_SLEEP(isTouch = true, PowerManager.GO_TO_SLEEP_REASON_TOUCH),
+
+    TOUCH_ANIMATION_COMPLETE(isTouch = true, PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE);
 
     companion object {
         fun fromPowerManagerWakeReason(reason: Int): WakeSleepReason {
@@ -91,6 +93,7 @@ enum class WakeSleepReason(
                 PowerManager.GO_TO_SLEEP_REASON_DEVICE_FOLD -> FOLD
                 PowerManager.GO_TO_SLEEP_REASON_LID_SWITCH -> LID_CLOSE
                 PowerManager.GO_TO_SLEEP_REASON_TOUCH -> TOUCH_TO_SLEEP
+                PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE -> TOUCH_ANIMATION_COMPLETE
                 else -> OTHER
             }
         }
