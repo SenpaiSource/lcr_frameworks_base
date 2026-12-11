@@ -29,6 +29,13 @@ import android.security.postprocessor.IKeystoreCertificatePostProcessor;
 import android.security.postprocessor.KeyMaterial;
 import android.util.Log;
 
+import com.android.internal.org.bouncycastle.asn1.ASN1Encodable;
+import com.android.internal.org.bouncycastle.asn1.ASN1InputStream;
+import com.android.internal.org.bouncycastle.asn1.ASN1OctetString;
+import com.android.internal.org.bouncycastle.asn1.ASN1Sequence;
+import com.android.internal.org.bouncycastle.asn1.ASN1Set;
+import com.android.internal.org.bouncycastle.asn1.ASN1TaggedObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -67,6 +74,42 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
         }
     }
 
+    private static String[] extractPackagesFromLeaf(X509Certificate leaf) {
+        byte[] extValue = leaf.getExtensionValue(CertificateGenerator.ATTESTATION_OID.getId());
+        if (extValue == null) return null;
+        try (ASN1InputStream extStream = new ASN1InputStream(extValue)) {
+            ASN1OctetString outer = ASN1OctetString.getInstance(extStream.readObject());
+            try (ASN1InputStream descStream = new ASN1InputStream(outer.getOctets())) {
+                ASN1Sequence desc = ASN1Sequence.getInstance(descStream.readObject());
+                if (desc == null || desc.size() < 7) return null;
+                ASN1Sequence sw = ASN1Sequence.getInstance(desc.getObjectAt(6));
+                for (ASN1Encodable entry : sw) {
+                    ASN1TaggedObject tagged = ASN1TaggedObject.getInstance(entry);
+                    if (tagged.getTagNo() != 709) continue;
+                    byte[] aaidBytes = ASN1OctetString.getInstance(
+                            tagged.getBaseObject()).getOctets();
+                    ASN1Sequence aaid = ASN1Sequence.getInstance(aaidBytes);
+                    if (aaid == null || aaid.size() < 1) return null;
+                    ASN1Set pkgInfos = ASN1Set.getInstance(aaid.getObjectAt(0));
+                    List<String> packages = new ArrayList<>(pkgInfos.size());
+                    for (ASN1Encodable pkgEntry : pkgInfos) {
+                        ASN1Sequence pkgSeq = ASN1Sequence.getInstance(pkgEntry);
+                        if (pkgSeq == null || pkgSeq.size() < 1) continue;
+                        byte[] nameBytes = ASN1OctetString.getInstance(
+                                pkgSeq.getObjectAt(0)).getOctets();
+                        if (nameBytes.length > 0) {
+                            packages.add(new String(nameBytes, StandardCharsets.UTF_8));
+                        }
+                    }
+                    return packages.isEmpty() ? null : packages.toArray(new String[0]);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to extract packages from attestation leaf: " + e);
+        }
+        return null;
+    }
+
     @Override
     public CertificateChain processKeystoreCertificates(CertificateChain in) {
         enforceTrustedCaller();
@@ -75,9 +118,19 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
         }
         final long token = Binder.clearCallingIdentity();
         try {
+            TrickyStoreService service = TrickyStoreService.getInstance();
+            if (!service.hasKeyboxes()) {
+                return in;
+            }
+
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
             X509Certificate leaf = (X509Certificate) factory.generateCertificate(
                     new ByteArrayInputStream(in.leafCertificate));
+            String[] packages = extractPackagesFromLeaf(leaf);
+            if (packages == null || !service.isAttestationTarget(0, packages)) {
+                return in;
+            }
+
             Collection<? extends Certificate> rest = (in.remainingChain == null
                     || in.remainingChain.length == 0)
                     ? Collections.emptyList()
@@ -88,7 +141,7 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
             chain.addAll(rest);
             Certificate[] original = chain.toArray(new Certificate[0]);
 
-            Certificate[] hacked = CertificateHacker.hackCertificateChain(original, null);
+            Certificate[] hacked = CertificateHacker.hackCertificateChain(original, packages);
             if (hacked == null || hacked == original || hacked.length == 0) {
                 return in;
             }
@@ -117,15 +170,25 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
         enforceTrustedCaller();
         final long token = Binder.clearCallingIdentity();
         try {
-            CertificateGenerator.KeyGenParameters kpParams =
-                    new CertificateGenerator.KeyGenParameters();
+            TrickyStoreService service = TrickyStoreService.getInstance();
+            if (!service.hasKeyboxes()) {
+                throw new IllegalStateException("No keybox available for software attestation");
+            }
+            String[] packages = null;
             try {
                 if (ActivityThread.getPackageManager() != null) {
-                    kpParams.packages = ActivityThread.getPackageManager()
+                    packages = ActivityThread.getPackageManager()
                             .getPackagesForUid(callerUid);
                 }
             } catch (Exception ignored) {
             }
+            if (packages == null || !service.isAttestationTarget(callerUid, packages)) {
+                throw new IllegalStateException("Caller UID " + callerUid + " is not targeted");
+            }
+
+            CertificateGenerator.KeyGenParameters kpParams =
+                    new CertificateGenerator.KeyGenParameters();
+            kpParams.packages = packages;
             if (params != null) {
                 for (KeyParameter p : params) {
                     int tag = p.tag;
