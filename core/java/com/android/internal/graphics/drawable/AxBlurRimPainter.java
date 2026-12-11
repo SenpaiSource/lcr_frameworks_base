@@ -42,6 +42,7 @@ public final class AxBlurRimPainter {
             + "uniform float uDirectionalLightIntensity;\n"
             + "uniform float uDirectionalLightOppositeIntensity;\n"
             + "uniform float uDirectionalLightAngleRange;\n"
+            + "uniform float uChromaStrength;\n"
             + "\n"
             + "float smooth5Map(float t) {\n"
             + "    t = mix(0.5, 1.0, t);\n"
@@ -133,7 +134,16 @@ public final class AxBlurRimPainter {
             + "    half outerAa = smoothstep(half(0.0), half(1.2), half(-rawD));\n"
             + "    half outAlpha = clamp(rimLight * outerAa * half(uRimColor.a) * half(uAlpha),\n"
             + "            half(0.0), half(1.0));\n"
-            + "    return half4(half3(uRimColor.rgb) * outAlpha, outAlpha);\n"
+            + "    half3 rimRgb = half3(uRimColor.rgb);\n"
+            + "    if (uChromaStrength > 0.001) {\n"
+            + "        half phase = nlmXY.x * half(0.75) - nlmXY.y * half(0.75);\n"
+            + "        half3 prism = half3(half(1.0) + phase * half(0.28),\n"
+            + "                half(1.0) + (half(1.0) - abs(phase)) * half(0.08),\n"
+            + "                half(1.0) - phase * half(0.28));\n"
+            + "        rimRgb = clamp(mix(rimRgb, rimRgb * prism,\n"
+            + "                half(uChromaStrength) * half(0.55)), half3(0.0), half3(1.0));\n"
+            + "    }\n"
+            + "    return half4(rimRgb * outAlpha, outAlpha);\n"
             + "}\n";
 
     private static final ThreadLocal<RuntimeShader> sDirectionalShader =
@@ -204,7 +214,8 @@ public final class AxBlurRimPainter {
         final float[] radii = (cornerRadii != null && cornerRadii.length >= 8) ? cornerRadii : null;
         final float radius = Float.isFinite(cornerRadius) ? Math.max(0f, cornerRadius) : 0f;
         final int clampedAlpha = Math.max(0, Math.min(255, alpha));
-        if (style.style == AxBlurCustomization.RIM_STYLE_DIRECTIONAL_GLASS
+        if ((style.style == AxBlurCustomization.RIM_STYLE_DIRECTIONAL_GLASS
+                || style.style == AxBlurCustomization.RIM_STYLE_LIQUID_GLASS)
                 && clipPath == null
                 && canvas.isHardwareAccelerated()
                 && drawDirectionalGlass(canvas, style, density, left, top, right, bottom,
@@ -315,8 +326,13 @@ public final class AxBlurRimPainter {
         final double rad = Math.toRadians(style.lightAngleDeg);
         final float dirX = (float) Math.cos(rad);
         final float dirY = (float) Math.sin(rad);
-        final float edgePx = Math.max(1f, style.glassEdgeWidthDp * density);
-        final float edgePow = Math.max(0.5f, style.glassEdgePower);
+        final boolean isLiquid = style.style == AxBlurCustomization.RIM_STYLE_LIQUID_GLASS;
+        final float edgePx = isLiquid
+                ? Math.max(1.5f, Math.min(style.glassEdgeWidthDp * 0.45f, 4.5f) * density)
+                : Math.max(1f, style.glassEdgeWidthDp * density);
+        final float edgePow = isLiquid
+                ? Math.max(1.2f, style.glassEdgePower * 1.15f)
+                : Math.max(0.5f, style.glassEdgePower);
         final float totalAlpha = (Color.alpha(style.color) / 255f)
                 * style.strength
                 * (clampedAlpha / 255f);
@@ -340,6 +356,8 @@ public final class AxBlurRimPainter {
                 Math.max(0f, style.oppositeLightIntensity));
         shader.setFloatUniform("uDirectionalLightAngleRange",
                 Math.max(0.05f, style.lightAngleRange));
+        shader.setFloatUniform("uChromaStrength",
+                isLiquid ? Math.max(0f, Math.min(1f, style.liquidChroma)) : 0f);
 
         mShaderPaint.setShader(shader);
         mShaderPaint.setColorFilter(colorFilter);
@@ -421,7 +439,8 @@ public final class AxBlurRimPainter {
             if (inwardVotes < 0 || (inwardVotes == 0 && signedArea < 0f)) {
                 for (int i = 0; i < normals.length; i++) normals[i] = -normals[i];
             }
-            if (style.style == AxBlurCustomization.RIM_STYLE_DIRECTIONAL_GLASS) {
+            if (style.style == AxBlurCustomization.RIM_STYLE_DIRECTIONAL_GLASS
+                    || style.style == AxBlurCustomization.RIM_STYLE_LIQUID_GLASS) {
                 final float bevelPx = Math.min(Math.max(1f, style.glassEdgeWidthDp * density),
                         maxDepth);
                 result.add(buildDirectionalFallbackMesh(points, normals, style, bevelPx));
