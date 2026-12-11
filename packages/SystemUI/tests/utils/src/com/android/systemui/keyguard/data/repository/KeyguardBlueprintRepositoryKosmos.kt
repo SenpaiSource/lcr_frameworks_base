@@ -94,6 +94,16 @@ val Kosmos.defaultKeyguardBlueprint by
             defaultEmergencyButtonSection = mock(),
 // QTI_END: 2025-02-09: Data: SystemUI: Refactor Emergency button on keyguard
             batteryChargingPopupMenuSection = mock(),
+            defaultIndicationAreaTopSection = mock(),
+            smartspaceExtrasSection = mock(),
+            keyguardWeatherViewSection = mock(),
+            keyguardWidgetViewSection = mock(),
+            infoWidgetsSection = mock(),
+            depthWallpaperSection = mock(),
+            musicClockSection = mock(),
+            keyguardClockStyleSection = mock(),
+            aodStyleSection = mock(),
+            axDynamicBarKeyguardChipSection = mock(),
         )
     }
 
@@ -118,6 +128,16 @@ val Kosmos.splitShadeBlueprint by
             keyguardSliceViewSection = mock(),
             accessibilityActionsSection = mock(),
             batteryChargingPopupMenuSection = mock(),
+            defaultIndicationAreaTopSection = mock(),
+            smartspaceExtrasSection = mock(),
+            infoWidgetsSection = mock(),
+            depthWallpaperSection = mock(),
+            keyguardWidgetViewSection = mock(),
+            musicClockSection = mock(),
+            keyguardClockStyleSection = mock(),
+            aodStyleSection = mock(),
+            keyguardWeatherViewSection = mock(),
+            axDynamicBarKeyguardChipSection = mock(),
         )
     }
 

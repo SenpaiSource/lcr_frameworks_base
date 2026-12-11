@@ -28,11 +28,14 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.TransitionDrawable
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.UserHandle
 import android.provider.Settings
+import android.transition.ChangeBounds
+import android.transition.TransitionManager
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -53,6 +56,8 @@ import com.android.systemui.util.ScrimUtils
 
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.*
 import javax.inject.Inject
 
@@ -81,6 +86,16 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     private var listening = false
     private var featureEnabled = false
+    data class MusicClockLayout(val offsetDp: Int = 0, val sizeSp: Int = 18)
+
+    private val _musicClockLayout = MutableStateFlow(MusicClockLayout())
+    val musicClockLayout = _musicClockLayout.asStateFlow()
+    private var musicClockBottom = 0
+    private var scrimAlphaTarget: Float? = null
+    private var musicClockEnabled = false
+    private val _musicClockVisible = MutableStateFlow(false)
+    val musicClockVisible = _musicClockVisible.asStateFlow()
+    private var framedAlbumShowing = false
     private var aodEnabled = false
     private var artworkDrawable: Drawable? = null
     private var highResArtworkDrawable: Drawable? = null
@@ -104,8 +119,13 @@ class MediaViewController @VisibleForTesting internal constructor(
     private val EXPANDED_MUSIC_FILTER = 1
 
     private val settingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            updateSettings()
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            when (uri?.lastPathSegment) {
+                Settings.System.LS_MEDIA_ART_MUSIC_CLOCK,
+                Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_OFFSET,
+                Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_SIZE -> updateMusicClockSettings()
+                else -> updateSettings()
+            }
         }
     }
 
@@ -119,7 +139,7 @@ class MediaViewController @VisibleForTesting internal constructor(
             val parentWidth = View.MeasureSpec.getSize(widthMeasureSpec)
             val parentHeight = View.MeasureSpec.getSize(heightMeasureSpec)
             val lp = framedAlbum.layoutParams as FrameLayout.LayoutParams
-            if (effectiveMediaFilter == FILTER_FADE_BLUR) {
+            if (framedAlbum.style == FramedMediaArtView.Style.FADE_BLUR) {
                 val size = minOf(
                     parentWidth,
                     (parentHeight * FADE_BLUR_MAX_HEIGHT_FRACTION).roundToInt()
@@ -140,6 +160,15 @@ class MediaViewController @VisibleForTesting internal constructor(
                 lp.gravity = Gravity.CENTER
                 lp.topMargin = 0
             }
+            if (musicClockBottom > 0) {
+                val clockBottom = musicClockBottom.coerceAtMost((parentHeight - 1).coerceAtLeast(0))
+                val top = if (lp.gravity == Gravity.CENTER) (parentHeight - lp.height) / 2 else lp.topMargin
+                val size = minOf(lp.width, (parentHeight - clockBottom).coerceAtLeast(1))
+                lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                lp.topMargin = maxOf(top, clockBottom)
+                lp.width = size
+                lp.height = size
+            }
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
 
@@ -158,6 +187,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         }
 
         override fun onDetachedFromWindow() {
+            _musicClockVisible.value = false
             clearBlurSource()
             stopMotionArt()
             super.onDetachedFromWindow()
@@ -225,6 +255,15 @@ class MediaViewController @VisibleForTesting internal constructor(
             settingsObserver,
             UserHandle.USER_ALL
         )
+        for (key in listOf(
+            Settings.System.LS_MEDIA_ART_MUSIC_CLOCK,
+            Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_OFFSET,
+            Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_SIZE,
+        )) {
+            context.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(key), false, settingsObserver, UserHandle.USER_ALL
+            )
+        }
         context.contentResolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.LS_MEDIA_ART_FILTER),
             false,
@@ -283,6 +322,8 @@ class MediaViewController @VisibleForTesting internal constructor(
             UserHandle.USER_CURRENT
         )
 
+        updateMusicClockSettings()
+
         mediaFadeLevel = Settings.System.getIntForUser(
             context.contentResolver,
             Settings.System.LS_MEDIA_ART_FADE_LEVEL,
@@ -315,7 +356,9 @@ class MediaViewController @VisibleForTesting internal constructor(
             resetHighResArtwork()
         }
         if (!featureEnabled && !expandedMusicOpen) {
-            cleanupResources(false)
+            refreshListening()
+            cleanupResources(isAlbumArtVisible)
+            return
         }
 
         refreshListening()
@@ -461,6 +504,7 @@ class MediaViewController @VisibleForTesting internal constructor(
     }
 
     private fun cancelScrimAnim() {
+        scrimAlphaTarget = null
         mediaScrim.animate().setListener(null).cancel()
     }
 
@@ -486,10 +530,12 @@ class MediaViewController @VisibleForTesting internal constructor(
         val targetAlpha = getTargetAlpha()
         
         dismissingKeyguard = false
-        cancelScrimAnim()
         setupMediaFilter()
         updateFramedAlbum()
         updateBlurSource()
+        if (scrimAlphaTarget == targetAlpha) return
+        cancelScrimAnim()
+        scrimAlphaTarget = targetAlpha
         if (abs(mediaScrim.alpha - targetAlpha) > 0.005f) {
             mediaScrim.animate()
                 .alpha(targetAlpha)
@@ -536,7 +582,7 @@ class MediaViewController @VisibleForTesting internal constructor(
                 return@launch
             }
             if (drawable == null) {
-                cleanupResources(false)
+                cleanupResources(isAlbumArtVisible)
                 return@launch
             }
 
@@ -544,8 +590,6 @@ class MediaViewController @VisibleForTesting internal constructor(
                 isAlbumArtVisible &&
                     mediaScrim.visibility == View.VISIBLE &&
                     mediaBackground.drawable != null
-            cancelScrimAnim()
-            setupMediaFilter()
             if (!isAlbumArtVisible) mediaScrim.alpha = 0f
             applyBackgroundDrawable(drawable, shouldCrossfade)
             mediaScrim.visibility = View.VISIBLE
@@ -678,7 +722,42 @@ class MediaViewController @VisibleForTesting internal constructor(
             }
     }
 
+    private fun animateAlbumBounds() {
+        if (framedAlbumShowing && mediaScrim.isLaidOut && mediaScrim.isAttachedToWindow) {
+            TransitionManager.beginDelayedTransition(mediaScrim, ChangeBounds().apply {
+                addTarget(framedAlbum)
+                duration = ARTWORK_CROSSFADE_MS.toLong()
+            })
+        }
+    }
+
+    fun setMusicClockBottom(bottom: Int) {
+        if (musicClockBottom == bottom) return
+        animateAlbumBounds()
+        musicClockBottom = bottom
+        mediaScrim.requestLayout()
+    }
+
+    private fun updateMusicClockSettings() {
+        fun read(key: String, default: Int) = Settings.System.getIntForUser(
+            context.contentResolver, key, default, UserHandle.USER_CURRENT
+        )
+        musicClockEnabled = read(Settings.System.LS_MEDIA_ART_MUSIC_CLOCK, 0) == 1
+        _musicClockLayout.value = MusicClockLayout(
+            offsetDp = read(Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_OFFSET, 0).coerceIn(0, 96),
+            sizeSp = read(Settings.System.LS_MEDIA_ART_MUSIC_CLOCK_SIZE, 18).coerceIn(12, 32),
+        )
+        updateMusicClock()
+    }
+
+    private fun updateMusicClock() {
+        _musicClockVisible.value = musicClockEnabled && isAlbumArtVisible && !dismissingKeyguard &&
+            mediaScrim.isAttachedToWindow && screenInteractive && !isDozing() && !isPulsing() &&
+            isLayeredMediaArtFilter(effectiveMediaFilter) && shouldShowMediaArt()
+    }
+
     private fun updateFramedAlbum() {
+        updateMusicClock()
         val style = when (effectiveMediaFilter) {
             FILTER_FRAMED_ALBUM -> FramedMediaArtView.Style.FRAMED
             FILTER_FADE_BLUR -> FramedMediaArtView.Style.FADE_BLUR
@@ -686,16 +765,31 @@ class MediaViewController @VisibleForTesting internal constructor(
         }
         if (style == null || !isAlbumArtVisible ||
             !shouldShowMediaArt() || dismissingKeyguard) {
-            framedAlbum.visibility = View.GONE
-            framedAlbum.clear()
-            resetMotionArt()
+            if (framedAlbumShowing) {
+                framedAlbumShowing = false
+                framedAlbum.animate().alpha(0f).setDuration(ARTWORK_CROSSFADE_MS.toLong())
+                    .withEndAction {
+                        framedAlbum.visibility = View.GONE
+                        framedAlbum.clear()
+                        resetMotionArt()
+                    }.start()
+            }
             return
         }
-        val wasGone = framedAlbum.visibility != View.VISIBLE
-        val styleChanged = framedAlbum.setStyle(style)
+        val entering = !framedAlbumShowing
+        if (entering) {
+            framedAlbum.animate().cancel()
+            if (framedAlbum.visibility != View.VISIBLE) framedAlbum.alpha = 0f
+            framedAlbumShowing = true
+        }
+        if (!entering && framedAlbum.style != style) animateAlbumBounds()
+        val styleChanged = framedAlbum.updateStyle(style)
         effectiveArtworkDrawable?.let(framedAlbum::setArtwork)
         framedAlbum.visibility = View.VISIBLE
-        if (styleChanged || wasGone) {
+        if (entering) {
+            framedAlbum.animate().alpha(1f).setDuration(ARTWORK_CROSSFADE_MS.toLong()).start()
+        }
+        if (styleChanged || entering) {
             mediaScrim.requestLayout()
         }
 
@@ -911,12 +1005,16 @@ class MediaViewController @VisibleForTesting internal constructor(
     private fun clearResources() {
         backgroundCrossfadeJob?.cancel()
         backgroundCrossfadeJob = null
+        _musicClockVisible.value = false
+        framedAlbum.animate().cancel()
+        framedAlbumShowing = false
         framedAlbum.clear()
         framedAlbum.visibility = View.GONE
         mediaBackground.setImageDrawable(null)
         mediaBackground.setRenderEffect(null)
         mediaBackground.colorFilter = null
         mediaScrim.visibility = View.GONE
+        resetMotionArt()
         resetHighResArtwork()
         scrimState = STATE_SCRIM_HIDDEN
         isAlbumArtVisible = false
@@ -946,7 +1044,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         backgroundCrossfadeJob = null
         cancelArtworkUpdate()
         cancelHighResArtworkJob()
-        resetMotionArt()
+        _musicClockVisible.value = false
         cancelScrimAnim()
         
         if (!animate) {
@@ -958,7 +1056,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         dismissingKeyguard = true
         mediaScrim.animate()
             .alpha(0f)
-            .setDuration(100)
+            .setDuration(ARTWORK_CROSSFADE_MS.toLong())
             .setListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     clearResources()
@@ -1035,6 +1133,8 @@ class MediaViewController @VisibleForTesting internal constructor(
             showDelayJob?.cancel()
             hideDelayJob?.cancel()
             cleanupResources(true)
+        } else {
+            updateMediaState()
         }
     }
 
@@ -1044,6 +1144,8 @@ class MediaViewController @VisibleForTesting internal constructor(
             showDelayJob?.cancel()
             hideDelayJob?.cancel()
             cleanupResources(true)
+        } else {
+            updateMediaState()
         }
     }
 
@@ -1053,6 +1155,8 @@ class MediaViewController @VisibleForTesting internal constructor(
             showDelayJob?.cancel()
             hideDelayJob?.cancel()
             cleanupResources(true)
+        } else {
+            updateMediaState()
         }
     }
 
@@ -1126,16 +1230,22 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     private fun updateMediaState() {
         val shouldShow = shouldShowMediaArt()
+        if (!shouldShow && musicClockVisible.value) {
+            cleanupResources(true)
+            return
+        }
+        updateMusicClock()
         
-        showDelayJob?.cancel()
-        hideDelayJob?.cancel()
-        if (!shouldShow) {
+        if (shouldShow) {
+            hideDelayJob?.cancel()
+        } else {
+            showDelayJob?.cancel()
             cancelArtworkUpdate()
             cancelHighResArtworkJob()
-            resetMotionArt()
         }
-        
+
         if (shouldShow && scrimState == STATE_SCRIM_HIDDEN) {
+            if (showDelayJob?.isActive == true) return
             maybeLoadHighResArtwork()
             showDelayJob = coroutineScope.launch {
                 delay(MEDIA_SHOW_DELAY_MS)
@@ -1144,6 +1254,7 @@ class MediaViewController @VisibleForTesting internal constructor(
                 }
             }
         } else if (!shouldShow && scrimState == STATE_SCRIM_VISIBLE) {
+            if (dismissingKeyguard || hideDelayJob?.isActive == true) return
             hideDelayJob = coroutineScope.launch {
                 delay(MEDIA_HIDE_DELAY_MS)
                 if (!shouldShowMediaArt() && scrimState == STATE_SCRIM_VISIBLE) {
@@ -1162,6 +1273,7 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     fun setSubjectAlpha(alpha: Float) {
         mediaScrim.post {
+            cancelScrimAnim()
             mediaScrim.alpha = alpha.coerceIn(0f, 1f)
         }
     }

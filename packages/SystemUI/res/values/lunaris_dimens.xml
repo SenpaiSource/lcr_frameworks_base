@@ -107,4 +107,5 @@
     <dimen name="notification_compact_landscape_min_width">280dp</dimen>
     <dimen name="notification_side_clear_all_size">56dp</dimen>
     <dimen name="notification_side_clear_all_gap">24dp</dimen>
+    <dimen name="music_clock_spacing">6dp</dimen>
 </resources>
