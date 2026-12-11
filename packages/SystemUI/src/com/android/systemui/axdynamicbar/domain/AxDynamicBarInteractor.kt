@@ -4,6 +4,7 @@ import android.app.Notification
 import android.media.AudioManager
 import android.net.Uri
 import android.os.UserHandle
+import android.service.notification.StatusBarNotification
 import com.android.systemui.axdynamicbar.data.IslandEventRepository
 import com.android.systemui.islandevents.data.ForegroundApp
 import com.android.systemui.islandevents.data.observeForegroundApp
@@ -25,9 +26,12 @@ import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
+import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import com.android.systemui.statusbar.notification.interruption.KeyguardNotificationVisibilityProvider
+import com.android.systemui.statusbar.notification.shared.ActiveNotificationModel
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.statusbar.policy.ZenModeController
 import com.android.systemui.util.settings.GlobalSettings
@@ -72,6 +76,7 @@ constructor(
     private val audioManager: AudioManager,
     private val lockscreenUserManager: NotificationLockscreenUserManager,
     private val notifCollection: CommonNotifCollection,
+    private val activeNotificationsInteractor: ActiveNotificationsInteractor,
     private val keyguardNotificationVisibilityProvider: KeyguardNotificationVisibilityProvider,
 ) : IslandActions {
     private val _uiState = MutableStateFlow(IslandUiState())
@@ -99,6 +104,7 @@ constructor(
     @Volatile private var notifAlertJob: Job? = null
 
     private val dismissedEventIds = MutableStateFlow<Set<String>>(emptySet())
+    private val keyguardFallbackNotifCache = HashMap<String, IslandEvent.Notification>()
     private val _closeTargetOwners = MutableStateFlow<Map<IslandEventOwner, Boolean>>(emptyMap())
     internal val closeTargetOwners = _closeTargetOwners.asStateFlow()
 
@@ -330,6 +336,24 @@ constructor(
         }
 
         applicationScope.launch {
+            val keyguardActiveNotifs =
+                combine(
+                    _isOnKeyguard,
+                    settings.isKeyguardEnabled,
+                    settings.keyguardDisabledEventTypes,
+                ) { kg, kgEnabled, kgDisabled ->
+                    kg && kgEnabled && "notification" !in kgDisabled
+                }
+                    .distinctUntilChanged()
+                    .flatMapLatest { active ->
+                        if (active) {
+                            activeNotificationsInteractor.allRepresentativeNotifications
+                                .distinctUntilChanged()
+                        } else {
+                            flowOf(emptyMap())
+                        }
+                    }
+
             combine(
                 repository.events,
                 combine(settings.disabledEventTypes, settings.keyguardDisabledEventTypes) { a, b ->
@@ -338,48 +362,89 @@ constructor(
                 combine(settings.isEnabled, settings.isKeyguardEnabled) { enabled, kgEnabled ->
                     enabled to kgEnabled
                 },
-                combine(settings.isKeyguardMusicPillEnabled, _lockscreenPrivacyTick) { pill, tick ->
-                    pill to tick
+                combine(
+                    settings.isKeyguardMusicPillEnabled,
+                    _lockscreenPrivacyTick,
+                    keyguardActiveNotifs,
+                ) { pill, tick, activeNotifs ->
+                    Triple(pill, tick, activeNotifs)
                 },
                 combine(_isOnKeyguard, foregroundApp, dismissedEventIds) { kg, app, dismissed ->
                     Triple(kg, app, dismissed)
                 },
-            ) { raw, _, (enabled, kgEnabled), (pillEnabled, _), (kg, app, dismissed) ->
+            ) { raw, (_, kgDisabled), (enabled, kgEnabled), (pillEnabled, _, activeNotifs), (kg, app, dismissed) ->
+                EventsSnapshot(
+                    raw = raw,
+                    activeNotifs = activeNotifs,
+                    enabled = enabled,
+                    kgEnabled = kgEnabled,
+                    kgNotifsEnabled = kg && kgEnabled && "notification" !in kgDisabled,
+                    pillEnabled = pillEnabled,
+                    onKeyguard = kg,
+                    foregroundApp = app,
+                    dismissed = dismissed,
+                )
+            }.collect { snapshot ->
+                val onKeyguard = snapshot.onKeyguard
+                val app = snapshot.foregroundApp
+                val dismissed = snapshot.dismissed
+                val keyguardNotifsEnabled = snapshot.kgNotifsEnabled
+
                 if (dismissed.isNotEmpty()) {
-                    val liveIds = raw.mapTo(HashSet()) { it.id }
+                    val liveIds = snapshot.raw.mapTo(HashSet()) { it.id }
+                    if (keyguardNotifsEnabled) {
+                        for (key in snapshot.activeNotifs.keys) {
+                            liveIds.add("notification_$key")
+                        }
+                    }
                     dismissedEventIds.update { ids -> ids.intersect(liveIds) }
                 }
-                val enabledEvents = raw.filter { event ->
-                    event.id !in dismissed &&
-                        (if (kg && event is IslandEvent.Media) pillEnabled
-                        else (if (kg) kgEnabled else enabled) && settings.isEventEnabled(event, kg))
+
+                val enabledNonNotif = snapshot.raw.filter { event ->
+                    event !is IslandEvent.Notification &&
+                        event.id !in dismissed &&
+                        (if (onKeyguard && event is IslandEvent.Media) snapshot.pillEnabled
+                        else (if (onKeyguard) snapshot.kgEnabled else snapshot.enabled) &&
+                            settings.isEventEnabled(event, onKeyguard))
                 }
-                Triple(enabledEvents, kg, app)
-            }.collect { (rawEvents, onKeyguard, app) ->
+
                 _closeTargetOwners.value =
                     if (onKeyguard) emptyMap()
                     else buildMap {
-                        for (event in rawEvents) {
+                        for (event in enabledNonNotif) {
                             val owner = event.owner ?: continue
-                            if (event !is IslandEvent.Notification && !event.staysVisibleInOwnerApp()) {
+                            if (!event.staysVisibleInOwnerApp()) {
                                 putIfAbsent(owner, event.supportsCircularChip())
                             }
                         }
                     }
-                val events = rawEvents.mapNotNull { e ->
-                    if (!onKeyguard && e is IslandEvent.Notification) return@mapNotNull null
+
+                val nonNotifEvents = enabledNonNotif.mapNotNull { e ->
                     if (!onKeyguard && !e.staysVisibleInOwnerApp() && e.isOwnedBy(app)) {
                         return@mapNotNull null
                     }
                     if (onKeyguard && e is IslandEvent.Charging) return@mapNotNull null
                     if (onKeyguard && e is IslandEvent.AppSwitch) return@mapNotNull null
                     if (!onKeyguard && e is IslandEvent.KeyguardIndication) return@mapNotNull null
-                    if (onKeyguard && e is IslandEvent.Notification) {
-                        applyKeyguardNotificationPrivacy(e)
-                    } else {
-                        e
-                    }
+                    e
                 }
+
+                val keyguardNotifications =
+                    if (keyguardNotifsEnabled) {
+                        buildKeyguardNotifications(
+                            raw = snapshot.raw,
+                            activeNotifs = snapshot.activeNotifs,
+                            enabledNonNotif = nonNotifEvents,
+                            dismissed = dismissed,
+                        )
+                    } else {
+                        keyguardFallbackNotifCache.clear()
+                        emptyList()
+                    }
+
+                val events =
+                    if (keyguardNotifications.isEmpty()) nonNotifEvents
+                    else (nonNotifEvents + keyguardNotifications).sorted()
 
                 val current = _uiState.value
 
@@ -721,29 +786,131 @@ constructor(
             }
     }
 
-    private fun applyKeyguardNotificationPrivacy(
-        event: IslandEvent.Notification,
-    ): IslandEvent.Notification? {
-        if (!lockscreenUserManager.shouldShowLockscreenNotifications()) return null
-        val entry = notifCollection.getEntry(event.sbn.key)
-        if (entry != null && keyguardNotificationVisibilityProvider.shouldHideNotification(entry)) {
-            return null
+    private data class EventsSnapshot(
+        val raw: List<IslandEvent>,
+        val activeNotifs: Map<String, ActiveNotificationModel>,
+        val enabled: Boolean,
+        val kgEnabled: Boolean,
+        val kgNotifsEnabled: Boolean,
+        val pillEnabled: Boolean,
+        val onKeyguard: Boolean,
+        val foregroundApp: ForegroundApp?,
+        val dismissed: Set<String>,
+    )
+
+    private fun buildKeyguardNotifications(
+        raw: List<IslandEvent>,
+        activeNotifs: Map<String, ActiveNotificationModel>,
+        enabledNonNotif: List<IslandEvent>,
+        dismissed: Set<String>,
+    ): List<IslandEvent.Notification> {
+        if (activeNotifs.isEmpty() || !lockscreenUserManager.shouldShowLockscreenNotifications()) {
+            keyguardFallbackNotifCache.clear()
+            return emptyList()
         }
-        val notif = event.sbn.notification ?: return event
-        if (notif.visibility == Notification.VISIBILITY_SECRET) return null
-        val userId = event.sbn.user.identifier.let {
-            if (it == UserHandle.USER_ALL) lockscreenUserManager.currentUserId else it
+
+        val dedicatedNotifKeys = buildSet {
+            for (event in enabledNonNotif) {
+                when (event) {
+                    is IslandEvent.Call -> add(event.sbn.key)
+                    is IslandEvent.PromotedOngoing -> add(event.sbn.key)
+                    is IslandEvent.Sports -> {
+                        add(event.key)
+                        event.sbn?.key?.let(::add)
+                    }
+                    is IslandEvent.NowPlaying -> {
+                        add(event.key)
+                        event.sbn?.key?.let(::add)
+                    }
+                    is IslandEvent.Timer -> repository.notification.timerNotifKey?.let(::add)
+                    is IslandEvent.Stopwatch -> repository.notification.stopwatchNotifKey?.let(::add)
+                    is IslandEvent.Alarm -> repository.notification.alarmNotifKey?.let(::add)
+                    is IslandEvent.AudioRecording ->
+                        repository.notification.audioRecordingNotifKey?.let(::add)
+                    is IslandEvent.AospChip -> {
+                        if (event.active.key.startsWith("callChip-")) {
+                            add(event.active.key.removePrefix("callChip-"))
+                        }
+                    }
+                    else -> Unit
+                }
+            }
         }
+
+        val rawNotifsByKey = HashMap<String, IslandEvent.Notification>()
+        for (event in raw) {
+            if (event is IslandEvent.Notification) {
+                rawNotifsByKey[event.sbn.key] = event
+            }
+        }
+
         val isLocked =
             keyguardStateController.isMethodSecure && !keyguardStateController.canDismissLockScreen()
-        if (isLocked && !lockscreenUserManager.userAllowsNotificationsInPublic(userId)) {
-            return null
+        val currentUserId = lockscreenUserManager.currentUserId
+        val retainedCacheKeys = HashSet<String>()
+        val result = ArrayList<IslandEvent.Notification>(activeNotifs.size)
+        for ((key, model) in activeNotifs) {
+            if (model.isGroupSummary) continue
+            if (key in dedicatedNotifKeys) continue
+            if ("notification_$key" in dismissed) continue
+            val entry = notifCollection.getEntry(key) ?: continue
+            val sbn = entry.sbn
+            val notif = sbn.notification ?: continue
+            if (notif.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+            if (notif.category == Notification.CATEGORY_TRANSPORT ||
+                notif.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
+            ) {
+                continue
+            }
+            if (shouldHideOnKeyguard(entry, sbn, notif, isLocked, currentUserId)) continue
+
+            val baseEvent =
+                rawNotifsByKey[key]?.takeIf { it.sbn === sbn }
+                    ?: getOrBuildKeyguardNotification(key, sbn, retainedCacheKeys)
+                    ?: continue
+            val userId = resolveNotificationUserId(sbn, currentUserId)
+            val shouldRedact =
+                isLocked &&
+                    notif.visibility == Notification.VISIBILITY_PRIVATE &&
+                    !lockscreenUserManager.userAllowsPrivateNotificationsInPublic(userId)
+            result.add(if (shouldRedact) baseEvent.copy(isRedacted = true) else baseEvent)
         }
-        val shouldRedact =
-            isLocked &&
-                notif.visibility == Notification.VISIBILITY_PRIVATE &&
-                !lockscreenUserManager.userAllowsPrivateNotificationsInPublic(userId)
-        return if (shouldRedact) event.copy(isRedacted = true) else event
+        keyguardFallbackNotifCache.keys.retainAll(retainedCacheKeys)
+        return result
+    }
+
+    private fun getOrBuildKeyguardNotification(
+        key: String,
+        sbn: StatusBarNotification,
+        retainedCacheKeys: MutableSet<String>,
+    ): IslandEvent.Notification? {
+        val cached = keyguardFallbackNotifCache[key]
+        if (cached != null && cached.sbn === sbn) {
+            retainedCacheKeys.add(key)
+            return cached
+        }
+        val createdAt = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val built = repository.notification.buildNotificationEvent(sbn, createdAt = createdAt)
+            ?: return null
+        keyguardFallbackNotifCache[key] = built
+        retainedCacheKeys.add(key)
+        return built
+    }
+
+    private fun resolveNotificationUserId(sbn: StatusBarNotification, currentUserId: Int): Int =
+        sbn.user.identifier.let { if (it == UserHandle.USER_ALL) currentUserId else it }
+
+    private fun shouldHideOnKeyguard(
+        entry: NotificationEntry,
+        sbn: StatusBarNotification,
+        notif: Notification,
+        isLocked: Boolean,
+        currentUserId: Int,
+    ): Boolean {
+        if (keyguardNotificationVisibilityProvider.shouldHideNotification(entry)) return true
+        if (notif.visibility == Notification.VISIBILITY_SECRET) return true
+        val userId = resolveNotificationUserId(sbn, currentUserId)
+        return isLocked && !lockscreenUserManager.userAllowsNotificationsInPublic(userId)
     }
 
     private fun resolveByIdOrFallback(
