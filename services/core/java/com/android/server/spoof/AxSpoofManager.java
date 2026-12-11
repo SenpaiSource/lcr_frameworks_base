@@ -139,6 +139,8 @@ public class AxSpoofManager implements IAxSpoofManager {
     // the config getters below return null, the refresh never starts and GMS is
     // left alone. Set once by enableSpoofing() and persisted in ACTIVATED_KEY.
     private volatile boolean mActivated;
+    private volatile boolean mPifEnabled = true;
+    private volatile boolean mTrickyStoreEnabled = true;
     private TaskStackListener mTaskListener;
     private final Runnable mRefreshAfterClear = this::refreshNow;
 
@@ -169,6 +171,8 @@ public class AxSpoofManager implements IAxSpoofManager {
         for (String key : WATCHED_KEYS) {
             refreshKey(key);
         }
+        mPifEnabled = readSystemToggle(PIF_ENABLED_KEY);
+        mTrickyStoreEnabled = readSystemToggle(TRICKYSTORE_ENABLED_KEY);
 
         mObserver = new ContentObserver(mHandler) {
             @Override
@@ -176,9 +180,25 @@ public class AxSpoofManager implements IAxSpoofManager {
                 if (uri == null) return;
                 final String last = uri.getLastPathSegment();
                 if (last == null) return;
+                if (PIF_ENABLED_KEY.equals(last)) {
+                    mPifEnabled = readSystemToggle(PIF_ENABLED_KEY);
+                    onPifEnabledChanged();
+                    Log.i(TAG, "PIF enabled changed: " + mPifEnabled);
+                    return;
+                }
+                if (TRICKYSTORE_ENABLED_KEY.equals(last)) {
+                    mTrickyStoreEnabled = readSystemToggle(TRICKYSTORE_ENABLED_KEY);
+                    onTrickyStoreEnabledChanged();
+                    Log.i(TAG, "TrickyStore enabled changed: " + mTrickyStoreEnabled);
+                    return;
+                }
                 refreshKey(last);
                 if (Settings.Secure.SPOOF_PIF_CONFIG.equals(last)) {
                     onPifConfigChanged();
+                } else if (Settings.Secure.SPOOF_TRICKYSTORE_PATCH.equals(last)) {
+                    if (mActivated) TrickyStoreService.getInstance().refreshPatchLevel();
+                } else if (Settings.Secure.SPOOF_TRICKYSTORE_TARGET.equals(last)) {
+                    if (mActivated) TrickyStoreService.getInstance().refreshTargets();
                 }
                 Log.i(TAG, "Spoof config refreshed: " + last);
             }
@@ -187,12 +207,21 @@ public class AxSpoofManager implements IAxSpoofManager {
             mResolver.registerContentObserver(
                     Settings.Secure.getUriFor(key), false, mObserver, UserHandle.USER_ALL);
         }
+        mResolver.registerContentObserver(
+                Settings.System.getUriFor(PIF_ENABLED_KEY), false, mObserver, UserHandle.USER_ALL);
+        mResolver.registerContentObserver(
+                Settings.System.getUriFor(TRICKYSTORE_ENABLED_KEY), false, mObserver,
+                UserHandle.USER_ALL);
 
         mActivated = Settings.Secure.getIntForUser(
                 mResolver, ACTIVATED_KEY, 0, UserHandle.USER_SYSTEM) != 0;
         if (mActivated) {
             seedDefaultTargetsIfUnset();
-            stagePifPropOverrides(getCached(Settings.Secure.SPOOF_PIF_CONFIG));
+            if (mPifEnabled) {
+                stagePifPropOverrides(getCached(Settings.Secure.SPOOF_PIF_CONFIG));
+            } else {
+                clearPifPropOverrides();
+            }
         } else {
             Log.i(TAG, "Spoofing off until Settings is opened for the first time");
             registerSettingsWatcher();
@@ -264,7 +293,11 @@ public class AxSpoofManager implements IAxSpoofManager {
         PlayIntegritySpoofService.getInstance().loadConfig();
         TrickyStoreService.getInstance().initialize();
         seedDefaultTargetsIfUnset();
-        stagePifPropOverrides(getCached(Settings.Secure.SPOOF_PIF_CONFIG));
+        if (mPifEnabled) {
+            stagePifPropOverrides(getCached(Settings.Secure.SPOOF_PIF_CONFIG));
+        } else {
+            clearPifPropOverrides();
+        }
         scheduleFirstRefresh();
         killGmsFamily();
     }
@@ -289,10 +322,43 @@ public class AxSpoofManager implements IAxSpoofManager {
      * the next hourly tick. A non-empty config is staged as it stands, so a
      * manual import or an Evolver edit reaches bionic the same way a refresh does.
      */
+    private boolean readSystemToggle(String key) {
+        if (mResolver == null) return true;
+        return Settings.System.getIntForUser(mResolver, key, 1, UserHandle.USER_SYSTEM) != 0;
+    }
+
+    private void onPifEnabledChanged() {
+        if (!mActivated) return;
+        PlayIntegritySpoofService.getInstance().loadConfig();
+        if (mPifEnabled) {
+            final String config = getCached(Settings.Secure.SPOOF_PIF_CONFIG);
+            if (config != null && !config.trim().isEmpty()) {
+                stagePifPropOverrides(config);
+            } else {
+                mHandler.removeCallbacks(mRefreshAfterClear);
+                mHandler.postDelayed(mRefreshAfterClear, REFRESH_AFTER_CLEAR_DELAY_MS);
+            }
+        } else {
+            mHandler.removeCallbacks(mRefreshAfterClear);
+            clearPifPropOverrides();
+        }
+        killGmsFamily();
+    }
+
+    private void onTrickyStoreEnabledChanged() {
+        if (!mActivated) return;
+        TrickyStoreService.getInstance().refreshKeyBox();
+        killGmsFamily();
+    }
+
     private void onPifConfigChanged() {
         final String config = getCached(Settings.Secure.SPOOF_PIF_CONFIG);
         if (mActivated) {
             PlayIntegritySpoofService.getInstance().loadConfig();
+        }
+        if (!mPifEnabled) {
+            clearPifPropOverrides();
+            return;
         }
         if (config != null && !config.trim().isEmpty()) {
             if (mActivated) stagePifPropOverrides(config);
@@ -368,8 +434,7 @@ public class AxSpoofManager implements IAxSpoofManager {
 
         boolean pifMissing = isEmpty(Settings.Secure.getStringForUser(
                         mResolver, Settings.Secure.SPOOF_PIF_CONFIG, UserHandle.USER_SYSTEM))
-                && Settings.System.getIntForUser(
-                        mResolver, PIF_ENABLED_KEY, 1, UserHandle.USER_SYSTEM) != 0;
+                && mPifEnabled;
 
         return pifMissing;
     }
@@ -405,11 +470,7 @@ public class AxSpoofManager implements IAxSpoofManager {
     }
 
     private void refreshPixelFingerprintIfStale() throws Exception {
-        if (mResolver == null) return;
-        if (Settings.System.getIntForUser(
-                mResolver, PIF_ENABLED_KEY, 1, UserHandle.USER_SYSTEM) == 0) {
-            return;
-        }
+        if (mResolver == null || !mPifEnabled) return;
 
         long lastFetch = Settings.Secure.getLongForUser(
                 mResolver, LAST_AUTO_FETCH_KEY, 0L, UserHandle.USER_SYSTEM);
@@ -728,7 +789,7 @@ public class AxSpoofManager implements IAxSpoofManager {
 
     @Override
     public String getPifConfig() {
-        if (!mActivated) return null;
+        if (!mActivated || !mPifEnabled) return null;
         return getCached(Settings.Secure.SPOOF_PIF_CONFIG);
     }
 
@@ -746,16 +807,7 @@ public class AxSpoofManager implements IAxSpoofManager {
 
     @Override
     public String getTrickyStoreKeyBox() {
-        if (!mActivated || !canReadTrickyStoreKeybox()) return null;
-        long token = Binder.clearCallingIdentity();
-        try {
-            if (Settings.System.getIntForUser(mResolver, TRICKYSTORE_ENABLED_KEY, 1,
-                    UserHandle.USER_SYSTEM) == 0) {
-                return null;
-            }
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
+        if (!mActivated || !mTrickyStoreEnabled || !canReadTrickyStoreKeybox()) return null;
         return getCached(Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX);
     }
 
