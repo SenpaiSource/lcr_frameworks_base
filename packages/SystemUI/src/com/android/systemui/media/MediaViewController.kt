@@ -116,13 +116,30 @@ class MediaViewController @VisibleForTesting internal constructor(
 
     private val mediaScrim = object : FrameLayout(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val size = minOf(
-                View.MeasureSpec.getSize(widthMeasureSpec) * 0.86f,
-                View.MeasureSpec.getSize(heightMeasureSpec) * 0.44f,
-                480f * resources.displayMetrics.density
-            ).roundToInt().coerceAtLeast(1)
-            framedAlbum.layoutParams.width = size
-            framedAlbum.layoutParams.height = size
+            val parentWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+            val parentHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+            val lp = framedAlbum.layoutParams as FrameLayout.LayoutParams
+            if (effectiveMediaFilter == FILTER_FADE_BLUR) {
+                val size = minOf(
+                    parentWidth,
+                    (parentHeight * FADE_BLUR_MAX_HEIGHT_FRACTION).roundToInt()
+                ).coerceAtLeast(1)
+                val remainingHeight = (parentHeight - size).coerceAtLeast(0)
+                lp.width = size
+                lp.height = size
+                lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                lp.topMargin = (remainingHeight * FADE_BLUR_TOP_SPACE_RATIO).roundToInt()
+            } else {
+                val size = minOf(
+                    parentWidth * 0.86f,
+                    parentHeight * 0.44f,
+                    480f * resources.displayMetrics.density
+                ).roundToInt().coerceAtLeast(1)
+                lp.width = size
+                lp.height = size
+                lp.gravity = Gravity.CENTER
+                lp.topMargin = 0
+            }
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
 
@@ -334,6 +351,9 @@ class MediaViewController @VisibleForTesting internal constructor(
     private val effectiveMediaFadeLevel: Int
         get() = if (expandedMusicOpen) EXPANDED_MUSIC_FADE_LEVEL else mediaFadeLevel
 
+    private fun isLayeredMediaArtFilter(filter: Int): Boolean =
+        filter == FILTER_FRAMED_ALBUM || filter == FILTER_FADE_BLUR
+
     private fun setupMediaFilter() {
         val ambient = (isDozing() || isPulsing()) && aodEnabled
         val grayscaleEffect = if (ambient) RenderEffect.createColorFilterEffect(
@@ -341,7 +361,7 @@ class MediaViewController @VisibleForTesting internal constructor(
         ) else null
         framedAlbum.setRenderEffect(grayscaleEffect)
 
-        if (effectiveMediaFilter == FILTER_FRAMED_ALBUM) {
+        if (isLayeredMediaArtFilter(effectiveMediaFilter)) {
             val blurEffect = if (effectiveMediaBlurLevel > 0) RenderEffect.createBlurEffect(
                 effectiveMediaBlurLevel.toFloat(),
                 effectiveMediaBlurLevel.toFloat(),
@@ -659,15 +679,25 @@ class MediaViewController @VisibleForTesting internal constructor(
     }
 
     private fun updateFramedAlbum() {
-        if (effectiveMediaFilter != FILTER_FRAMED_ALBUM || !isAlbumArtVisible ||
+        val style = when (effectiveMediaFilter) {
+            FILTER_FRAMED_ALBUM -> FramedMediaArtView.Style.FRAMED
+            FILTER_FADE_BLUR -> FramedMediaArtView.Style.FADE_BLUR
+            else -> null
+        }
+        if (style == null || !isAlbumArtVisible ||
             !shouldShowMediaArt() || dismissingKeyguard) {
             framedAlbum.visibility = View.GONE
             framedAlbum.clear()
             resetMotionArt()
             return
         }
+        val wasGone = framedAlbum.visibility != View.VISIBLE
+        val styleChanged = framedAlbum.setStyle(style)
         effectiveArtworkDrawable?.let(framedAlbum::setArtwork)
         framedAlbum.visibility = View.VISIBLE
+        if (styleChanged || wasGone) {
+            mediaScrim.requestLayout()
+        }
 
         if (!mediaScrim.isAttachedToWindow || !screenInteractive || isDozing() || isPulsing()) {
             stopMotionArt()
@@ -699,7 +729,7 @@ class MediaViewController @VisibleForTesting internal constructor(
                 null
             }
             ensureActive()
-            if (motionArtKey != key || effectiveMediaFilter != FILTER_FRAMED_ALBUM ||
+            if (motionArtKey != key || !isLayeredMediaArtFilter(effectiveMediaFilter) ||
                 !mediaScrim.isAttachedToWindow || !isAlbumArtVisible || dismissingKeyguard ||
                 !shouldShowMediaArt() || !screenInteractive || isDozing() || isPulsing()) return@launch
             motionArtFile = file
@@ -1168,6 +1198,9 @@ class MediaViewController @VisibleForTesting internal constructor(
     companion object {
         private const val TAG = "MediaViewController"
         private const val FILTER_FRAMED_ALBUM = 8
+        private const val FILTER_FADE_BLUR = 9
+        private const val FADE_BLUR_MAX_HEIGHT_FRACTION = 0.65f
+        private const val FADE_BLUR_TOP_SPACE_RATIO = 0.22f
         private const val ARTWORK_CROSSFADE_MS = 240
 
         @Volatile
