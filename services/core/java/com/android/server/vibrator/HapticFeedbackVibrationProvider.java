@@ -229,17 +229,20 @@ public final class HapticFeedbackVibrationProvider {
         if (waveforms != null) {
             int effect = switch (effectId) {
                 case HapticFeedbackConstants.CLOCK_TICK, HapticFeedbackConstants.CONTEXT_CLICK,
-                        HapticFeedbackConstants.TEXT_HANDLE_MOVE -> VibrationEffect.EFFECT_CLICK;
+                        HapticFeedbackConstants.TEXT_HANDLE_MOVE,
+                        HapticFeedbackConstants.SCROLL_TICK,
+                        HapticFeedbackConstants.SCROLL_ITEM_FOCUS,
+                        HapticFeedbackConstants.SCROLL_LIMIT -> VibrationEffect.EFFECT_CLICK;
                 case HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.VIRTUAL_KEY,
                         HapticFeedbackConstants.KEYBOARD_TAP,
                         HapticFeedbackConstants.KEYBOARD_RELEASE,
                         HapticFeedbackConstants.VIRTUAL_KEY_RELEASE,
                         HapticFeedbackConstants.DRAG_CROSSING, HapticFeedbackConstants.GESTURE_START,
                         HapticFeedbackConstants.GESTURE_END, HapticFeedbackConstants.EDGE_RELEASE,
+                        HapticFeedbackConstants.EDGE_SQUEEZE,
                         HapticFeedbackConstants.CONFIRM -> VibrationEffect.EFFECT_HEAVY_CLICK;
                 case HapticFeedbackConstants.CALENDAR_DATE -> VibrationEffect.EFFECT_THUD;
                 case HapticFeedbackConstants.REJECT -> VibrationEffect.EFFECT_DOUBLE_CLICK;
-                case HapticFeedbackConstants.EDGE_SQUEEZE -> VibrationEffect.EFFECT_TEXTURE_TICK;
                 default -> -1;
             };
             if (waveforms.get(LiveTapWaveforms.fromPrebaked(effect)) != null) {
