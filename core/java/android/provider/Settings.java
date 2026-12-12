@@ -8802,6 +8802,12 @@ public final class Settings {
         public static final String FLING_VELOCITY_MIN = "fling_velocity_min";
 
         /**
+         * Squeeze effect on power button long press
+         * @hide
+         */
+        public static final String POWER_LONG_PRESS_SQUEEZE = "power_long_press_squeeze";
+
+        /**
          * Keys we no longer back up under the current schema, but want to continue to
          * process when restoring historical backup datasets.
          *
