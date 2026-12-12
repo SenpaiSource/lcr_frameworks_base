@@ -23,6 +23,7 @@ import android.os.HapticPlayer;
 import android.os.RichTapVibrationEffect;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.os.vibrator.PrimitiveSegment;
 import android.os.vibrator.StepSegment;
 import android.util.Slog;
 import android.util.SparseArray;
@@ -56,15 +57,18 @@ final class LiveTapWaveforms {
     static final int KEYBOARD_MEDIUM = -3;
     static final int KEYBOARD_STRONG = -4;
     private static final int PRIMITIVE_CLICK = -5;
-    private static final int PRIMITIVE_TICK = -6;
+    static final int PRIMITIVE_TICK = -6;
     static final int MAX_SHORT_DURATION_MS = 102;
     // Stock lets short effects finish on a regular cancellation.
     static final int MAX_FINISH_ON_CANCEL_MS = 66;
 
-    private static final int MIN_MOTOR_LEVEL = 800;
-    private static final int STOCK_TOUCH_MOTOR_LEVEL = 2000;
+    private static final int MIN_MOTOR_LEVEL = 900;
+    static final int STOCK_TOUCH_MOTOR_LEVEL = 2100;
     private static final int MAX_MOTOR_LEVEL = 2400;
     private static final int MOTOR_LEVEL_STEP = 100;
+    private static final float AMPLITUDE_BOOST_GAMMA = 0.85f;
+    static final float MIN_PRIMITIVE_LOW_TICK_SCALE = 0.18f;
+    static final long LOW_TICK_RAMP_TRIGGER_DELAY_MS = 350L;
 
     record Waveform(int id, int durationMs, boolean rtp) {}
 
@@ -112,7 +116,8 @@ final class LiveTapWaveforms {
         return switch (effectId) {
             case VibrationEffect.EFFECT_CLICK -> CLICK;
             case VibrationEffect.EFFECT_DOUBLE_CLICK -> DOUBLE_CLICK;
-            case VibrationEffect.EFFECT_TICK, VibrationEffect.EFFECT_TEXTURE_TICK -> TICK;
+            case VibrationEffect.EFFECT_TICK -> TICK;
+            case VibrationEffect.EFFECT_TEXTURE_TICK -> CLICK;
             case VibrationEffect.EFFECT_HEAVY_CLICK -> HEAVY_CLICK;
             case VibrationEffect.EFFECT_THUD -> THUD;
             case VibrationEffect.EFFECT_POP -> POP;
@@ -127,7 +132,10 @@ final class LiveTapWaveforms {
                 Waveform click = get(PRIMITIVE_CLICK);
                 yield click != null ? click : get(CLICK);
             }
-            case CompositePrimitive.LIGHT_TICK -> get(PRIMITIVE_TICK);
+            case CompositePrimitive.LIGHT_TICK -> {
+                Waveform tick = get(PRIMITIVE_TICK);
+                yield tick != null ? tick : get(TICK);
+            }
             case CompositePrimitive.LOW_TICK -> get(TICK);
             case CompositePrimitive.THUD -> get(THUD);
             default -> null;
@@ -160,10 +168,10 @@ final class LiveTapWaveforms {
 
     static int fromDuration(long milliseconds, boolean keyboard) {
         if (milliseconds <= 12) {
-            return keyboard ? KEYBOARD_LIGHT : TICK;
+            return keyboard ? KEYBOARD_MEDIUM : PRIMITIVE_CLICK;
         }
         if (milliseconds <= 52) {
-            return keyboard ? KEYBOARD_MEDIUM : HEAVY_CLICK;
+            return keyboard ? KEYBOARD_STRONG : HEAVY_CLICK;
         }
         return keyboard ? KEYBOARD_STRONG : STRONG_GRANULAR;
     }
@@ -173,8 +181,28 @@ final class LiveTapWaveforms {
                 segment instanceof StepSegment && segment.getDuration() <= MAX_SHORT_DURATION_MS);
     }
 
+    static boolean isLowTickRamp(PrimitiveSegment[] primitives) {
+        if (primitives.length < 10) {
+            return false;
+        }
+        boolean hasLowTick = false;
+        for (PrimitiveSegment primitive : primitives) {
+            int id = primitive.getPrimitiveId();
+            if (id == CompositePrimitive.NOOP) {
+                continue;
+            }
+            if (id != CompositePrimitive.LOW_TICK) {
+                return false;
+            }
+            hasLowTick = true;
+        }
+        return hasLowTick;
+    }
+
     static int motorLevel(float amplitude) {
-        return quantizeMotorLevel(amplitude * MAX_MOTOR_LEVEL);
+        float clamped = Math.max(0f, Math.min(1f, amplitude));
+        float boosted = (float) Math.pow(clamped, AMPLITUDE_BOOST_GAMMA);
+        return quantizeMotorLevel(MIN_MOTOR_LEVEL + (MAX_MOTOR_LEVEL - MIN_MOTOR_LEVEL) * boosted);
     }
 
     private static int quantizeMotorLevel(float level) {
@@ -185,17 +213,16 @@ final class LiveTapWaveforms {
 
     static int prebakedMotorLevel(int strength, boolean feedback) {
         return switch (strength) {
-            case VibrationEffect.EFFECT_STRENGTH_LIGHT -> MIN_MOTOR_LEVEL;
-            // Stock defaults to VMAX level 2000 for touch feedback. Keep the original
-            // conversion for non-feedback usages.
-            case VibrationEffect.EFFECT_STRENGTH_MEDIUM -> feedback ? STOCK_TOUCH_MOTOR_LEVEL : 1600;
+            case VibrationEffect.EFFECT_STRENGTH_LIGHT -> 1200;
+            // Keep touch feedback punchy while preserving headroom up to MAX_MOTOR_LEVEL.
+            case VibrationEffect.EFFECT_STRENGTH_MEDIUM -> feedback ? STOCK_TOUCH_MOTOR_LEVEL : 1900;
             default -> MAX_MOTOR_LEVEL;
         };
     }
 
     static float limitFeedbackAmplitude(float amplitude, int intensity) {
         int limit = switch (intensity) {
-            case Vibrator.VIBRATION_INTENSITY_LOW -> MIN_MOTOR_LEVEL;
+            case Vibrator.VIBRATION_INTENSITY_LOW -> 1200;
             case Vibrator.VIBRATION_INTENSITY_MEDIUM -> STOCK_TOUCH_MOTOR_LEVEL;
             default -> MAX_MOTOR_LEVEL;
         };
@@ -204,7 +231,9 @@ final class LiveTapWaveforms {
 
     static int primitiveMotorLevel(float scale) {
         // CompositeEffect.scale spans the minimum feelable level through maximum intensity.
-        return quantizeMotorLevel(MIN_MOTOR_LEVEL + (MAX_MOTOR_LEVEL - MIN_MOTOR_LEVEL) * scale);
+        float clamped = Math.max(0f, Math.min(1f, scale));
+        float boosted = (float) Math.pow(clamped, AMPLITUDE_BOOST_GAMMA);
+        return quantizeMotorLevel(MIN_MOTOR_LEVEL + (MAX_MOTOR_LEVEL - MIN_MOTOR_LEVEL) * boosted);
     }
 
     private void read(File file) {
