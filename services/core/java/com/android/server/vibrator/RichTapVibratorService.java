@@ -367,7 +367,10 @@ public class RichTapVibratorService {
             if (service == null) {
                 throw new UnsupportedOperationException("LiveTap extension unavailable");
             }
-            service.performHe(1, 0, Math.max(1, Math.round(scale * 255)), 0, chirp.pattern(), null);
+            float clamped = Math.max(0f, Math.min(1f, scale));
+            int amplitude = Math.max(85, Math.min(255,
+                    Math.round((float) Math.pow(clamped, 0.82f) * 255.0f)));
+            service.performHe(1, 0, amplitude, 0, chirp.pattern(), null);
         });
     }
 
