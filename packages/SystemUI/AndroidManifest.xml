@@ -1324,6 +1324,7 @@
         </provider>
 
         <provider
+<<<<<<< HEAD
             android:name=".smartspace.SmartspaceBluetoothProvider"
             android:authorities="com.android.systemui.smartspace.bluetooth"
             android:permission="android.permission.MANAGE_SMARTSPACE"
@@ -1344,6 +1345,12 @@
             android:singleUser="true"
             android:exported="true"
             android:permission="android.permission.STATUS_BAR_SERVICE" />
+	
+	<provider
+	    android:name=".dump.HeapDumpProvider"
+            android:authorities="com.android.systemui.heapdump"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
 
         <provider android:name=".keyguard.KeyguardSliceProvider"
                   android:authorities="com.android.systemui.keyguard"
