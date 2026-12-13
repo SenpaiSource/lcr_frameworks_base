@@ -9,8 +9,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
-import android.graphics.Path as AndroidPath
-import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
@@ -89,9 +87,8 @@ internal fun lockscreenMediaCornerRadius(style: LockscreenMediaStyle): Dp =
 private class LockscreenMediaBlurHost(context: Context) : View(context) {
     private val blur =
         AxBlurBackgroundRenderer(this, AxBackdropBlurSettingsSpec.system(), false)
-    private val bounds = RectF()
-    private val clipPath = AndroidPath()
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var hasAppearance = false
     private var cornerRadiusPx = 0f
     private var overlayColor = 0
     private var fallbackColor = 0
@@ -109,17 +106,25 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
         blurFraction: Float,
     ) {
         val clamped = blurFraction.coerceIn(0f, 1f)
+        if (
+            hasAppearance &&
+                this.cornerRadiusPx == cornerRadiusPx &&
+                this.overlayColor == overlayColor &&
+                this.fallbackColor == fallbackColor &&
+                this.surfaceColor == surfaceColor &&
+                this.blurEnabled == enabled &&
+                this.blurFraction == clamped
+        ) {
+            return
+        }
+        hasAppearance = true
         val alphaInt = (clamped * 255f).roundToInt()
-        val radiusChanged = this.cornerRadiusPx != cornerRadiusPx
         this.cornerRadiusPx = cornerRadiusPx
         this.overlayColor = overlayColor
         this.fallbackColor = fallbackColor
         this.surfaceColor = surfaceColor
         this.blurEnabled = enabled
         this.blurFraction = clamped
-        if (radiusChanged) {
-            rebuildPath()
-        }
         blur.setSurfaceAlpha(alphaInt)
         blur.setEnabled(enabled)
         if (!enabled || alphaInt <= 1) {
@@ -128,22 +133,8 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun rebuildPath() {
-        clipPath.reset()
-        if (!bounds.isEmpty) {
-            clipPath.addRoundRect(
-                bounds,
-                cornerRadiusPx,
-                cornerRadiusPx,
-                AndroidPath.Direction.CW,
-            )
-        }
-    }
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        bounds.set(0f, 0f, w.toFloat(), h.toFloat())
-        rebuildPath()
         if (w <= 0 || h <= 0) blur.clear()
     }
 
@@ -173,17 +164,33 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
         if (!blurActive) {
             onSolidSurfaceChanged(true)
             fallbackPaint.color = surfaceColor
-            canvas.drawPath(clipPath, fallbackPaint)
+            canvas.drawRoundRect(
+                0f,
+                0f,
+                width.toFloat(),
+                height.toFloat(),
+                cornerRadiusPx,
+                cornerRadiusPx,
+                fallbackPaint,
+            )
             return
         }
         val drewBlur =
             alphaInt > 1 &&
-                blur.draw(canvas, bounds, clipPath, cornerRadiusPx, overlayColor, alphaInt)
+                blur.draw(canvas, 0, 0, width, height, cornerRadiusPx, overlayColor, alphaInt)
         val useSolidSurface = !drewBlur && alphaInt > 1
         onSolidSurfaceChanged(useSolidSurface)
         if (useSolidSurface) {
             fallbackPaint.color = surfaceColor
-            canvas.drawPath(clipPath, fallbackPaint)
+            canvas.drawRoundRect(
+                0f,
+                0f,
+                width.toFloat(),
+                height.toFloat(),
+                cornerRadiusPx,
+                cornerRadiusPx,
+                fallbackPaint,
+            )
         } else if (blurFraction < 1f) {
             val weight = if (drewBlur) (1f - blurFraction) * 0.72f else 0.72f
             val fallbackAlpha = (AndroidColor.alpha(fallbackColor) * weight).roundToInt()
@@ -195,7 +202,15 @@ private class LockscreenMediaBlurHost(context: Context) : View(context) {
                         AndroidColor.green(fallbackColor),
                         AndroidColor.blue(fallbackColor),
                     )
-                canvas.drawPath(clipPath, fallbackPaint)
+                canvas.drawRoundRect(
+                    0f,
+                    0f,
+                    width.toFloat(),
+                    height.toFloat(),
+                    cornerRadiusPx,
+                    cornerRadiusPx,
+                    fallbackPaint,
+                )
             }
         }
     }
