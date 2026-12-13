@@ -57,12 +57,17 @@ internal class PopupBlurHost(context: Context) : View(context) {
     private val blur = AxBlurBackgroundRenderer(this)
     private val bounds = RectF()
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var hasAppearance = false
     private var shape: Shape? = null
     private var shapeDensity = Density(context.resources.displayMetrics.density)
     private var shapeLayoutDirection = LayoutDirection.Ltr
+    private var outlineResolved = false
     private var clipPath: AndroidPath? = null
     private var cornerRadiusPx = 0f
+    private var uniformRoundedRect = false
     private var overlayColor = 0
+    private var fallbackColor = 0
+    private var blurEnabled = false
     private var blurAlpha = 255
 
     fun updateAppearance(
@@ -74,27 +79,45 @@ internal class PopupBlurHost(context: Context) : View(context) {
         enabled: Boolean,
         blurAlpha: Int,
     ) {
-        if (
+        val shapeChanged =
             this.shape != shape ||
                 shapeDensity != density ||
                 shapeLayoutDirection != layoutDirection
+        if (
+            hasAppearance &&
+                !shapeChanged &&
+                this.overlayColor == overlayColor &&
+                this.fallbackColor == fallbackColor &&
+                this.blurEnabled == enabled &&
+                this.blurAlpha == blurAlpha
         ) {
+            return
+        }
+        hasAppearance = true
+        if (shapeChanged) {
             this.shape = shape
             shapeDensity = density
             shapeLayoutDirection = layoutDirection
+            outlineResolved = false
             clipPath = null
         }
         this.overlayColor = overlayColor
+        this.fallbackColor = fallbackColor
+        this.blurEnabled = enabled
         this.blurAlpha = blurAlpha
         fallbackPaint.color = fallbackColor
         blur.setSurfaceAlpha(blurAlpha)
         blur.setEnabled(enabled)
+        if (!enabled || blurAlpha <= 0) {
+            blur.clear()
+        }
         invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         bounds.set(0f, 0f, w.toFloat(), h.toFloat())
+        outlineResolved = false
         clipPath = null
         if (w <= 0 || h <= 0) blur.clear()
     }
@@ -119,30 +142,52 @@ internal class PopupBlurHost(context: Context) : View(context) {
         blur.verifyDrawable(who) || super.verifyDrawable(who)
 
     override fun draw(canvas: Canvas) {
-        if (width <= 0 || height <= 0 || blurAlpha == 0) return
+        if (width <= 0 || height <= 0 || blurAlpha <= 0) return
         val currentShape = shape ?: return
-        val path =
-            clipPath
-                ?: run {
-                    val outline =
-                        currentShape.createOutline(
-                            Size(width.toFloat(), height.toFloat()),
-                            shapeLayoutDirection,
-                            shapeDensity,
-                        )
-                    cornerRadiusPx =
-                        when (outline) {
-                            is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
-                            is Outline.Generic ->
-                                if (currentShape is LunarisBarSquircle)
-                                    minOf(
-                                        with(shapeDensity) { currentShape.radius.toPx() },
-                                        width / 2f,
-                                        height / 2f,
-                                    )
-                                else 0f
-                            is Outline.Rectangle -> 0f
-                        }
+        if (!outlineResolved) {
+            val outline =
+                currentShape.createOutline(
+                    Size(width.toFloat(), height.toFloat()),
+                    shapeLayoutDirection,
+                    shapeDensity,
+                )
+            uniformRoundedRect =
+                when (outline) {
+                    is Outline.Rectangle ->
+                        outline.rect.left == 0f &&
+                            outline.rect.top == 0f &&
+                            outline.rect.right == width.toFloat() &&
+                            outline.rect.bottom == height.toFloat()
+                    is Outline.Rounded -> {
+                        val r = outline.roundRect
+                        r.left == 0f &&
+                            r.top == 0f &&
+                            r.right == width.toFloat() &&
+                            r.bottom == height.toFloat() &&
+                            r.topLeftCornerRadius.x == r.topLeftCornerRadius.y &&
+                            r.topLeftCornerRadius == r.topRightCornerRadius &&
+                            r.topLeftCornerRadius == r.bottomRightCornerRadius &&
+                            r.topLeftCornerRadius == r.bottomLeftCornerRadius
+                    }
+                    is Outline.Generic -> false
+                }
+            cornerRadiusPx =
+                when (outline) {
+                    is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
+                    is Outline.Generic ->
+                        if (currentShape is LunarisBarSquircle)
+                            minOf(
+                                with(shapeDensity) { currentShape.radius.toPx() },
+                                width / 2f,
+                                height / 2f,
+                            )
+                        else 0f
+                    is Outline.Rectangle -> 0f
+                }
+            clipPath =
+                if (uniformRoundedRect) {
+                    null
+                } else {
                     Path()
                         .apply {
                             when (outline) {
@@ -152,10 +197,26 @@ internal class PopupBlurHost(context: Context) : View(context) {
                             }
                         }
                         .asAndroidPath()
-                        .also { clipPath = it }
                 }
-        if (!blur.draw(canvas, bounds, path, cornerRadiusPx, overlayColor, blurAlpha)) {
-            canvas.drawPath(path, fallbackPaint)
+            outlineResolved = true
+        }
+        if (uniformRoundedRect) {
+            if (!blur.draw(canvas, 0, 0, width, height, cornerRadiusPx, overlayColor, blurAlpha)) {
+                canvas.drawRoundRect(
+                    0f,
+                    0f,
+                    width.toFloat(),
+                    height.toFloat(),
+                    cornerRadiusPx,
+                    cornerRadiusPx,
+                    fallbackPaint,
+                )
+            }
+        } else {
+            val path = clipPath ?: return
+            if (!blur.draw(canvas, bounds, path, cornerRadiusPx, overlayColor, blurAlpha)) {
+                canvas.drawPath(path, fallbackPaint)
+            }
         }
     }
 }
