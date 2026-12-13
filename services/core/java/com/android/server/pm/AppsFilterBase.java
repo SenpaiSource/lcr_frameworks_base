@@ -375,17 +375,28 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
             "lineageos.platform"
     );
 
+    private static final String[] ROM_PACKAGE_PREFIXES = {
+            "org.calyxos.",
+            "org.evolution.",
+            "org.lineageos.",
+            "org.lunaris.",
+            "org.omnirom.",
+            "org.protonaosp.",
+            "co.aospa.",
+            "com.android.axion.",
+            "com.axion.",
+            "com.crdroid.",
+            "com.libremobileos.",
+            "io.chaldeaprjkt."
+    };
+
     private static boolean isRomPackage(@NonNull String packageName) {
-        return packageName.startsWith("org.lineageos.")
-                || packageName.startsWith("com.libremobileos.")
-                || packageName.startsWith("com.crdroid.")
-                || packageName.startsWith("com.android.axion.")
-                || packageName.startsWith("co.aospa.")
-                || packageName.startsWith("io.chaldeaprjkt.")
-                || packageName.startsWith("org.evolution.")
-                || packageName.startsWith("org.lunaris.")
-                || packageName.startsWith("org.omnirom.")
-                || packageName.startsWith("org.protonaosp.");
+        for (String prefix : ROM_PACKAGE_PREFIXES) {
+            if (packageName.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean shouldHideFromUid(@NonNull Computer snapshot, int callingUid,
