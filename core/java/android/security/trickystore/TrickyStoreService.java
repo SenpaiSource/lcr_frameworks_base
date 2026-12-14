@@ -363,7 +363,7 @@ public class TrickyStoreService {
         return text.substring(index).trim();
     }
 
-    private String decodeKeybox(String payload) {
+    public static String decodeKeybox(String payload) {
         String trimmed = stripLeadingKeyboxMarkers(payload);
         if (trimmed.startsWith("<")) {
             return trimmed;
