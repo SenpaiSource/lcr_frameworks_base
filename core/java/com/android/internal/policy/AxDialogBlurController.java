@@ -61,6 +61,7 @@ public final class AxDialogBlurController {
     private final Window mWindow;
     private final View mRootView;
     private final WindowManager.LayoutParams mToastParams;
+    private final String mEnabledSettingKey;
     private final ContentResolver mResolver;
     private final WindowManager mWindowManager;
     private final ArrayMap<View, BackgroundRenderer> mBackgrounds = new ArrayMap<>();
@@ -93,6 +94,7 @@ public final class AxDialogBlurController {
     public static AxDialogBlurController create(Window window, DecorView decor, boolean isDialog) {
         if ((!isDialog && !window.isFloating()
                 && !(window.getCallback() instanceof AlertActivity))
+                || Boolean.TRUE.equals(decor.getTag(R.id.ax_dialog_blur_owned))
                 || !isSupported(window.getContext())) {
             return null;
         }
@@ -125,6 +127,9 @@ public final class AxDialogBlurController {
         mWindow = window;
         mRootView = rootView;
         mToastParams = toastParams;
+        mEnabledSettingKey = toastParams != null
+                ? Settings.System.TOAST_BLUR_ENABLED
+                : Settings.System.DIALOG_BLUR_ENABLED;
         mResolver = context.getContentResolver();
         mWindowManager = windowManager;
         mCustomization = AxBlurCustomization.getInstance(context);
@@ -147,7 +152,8 @@ public final class AxDialogBlurController {
 
     public void start() {
         final Handler handler = mRootView.getHandler();
-        if (mObservers != null || handler == null) return;
+        if (mObservers != null || handler == null
+                || Boolean.TRUE.equals(mRootView.getTag(R.id.ax_dialog_blur_owned))) return;
 
         final BlurObservers observers = new BlurObservers(handler);
         mObservers = observers;
@@ -159,7 +165,7 @@ public final class AxDialogBlurController {
         mResolver.registerContentObserver(Settings.Secure.getUriFor(BLUR_RADIUS), false,
                 observers.mSettingsObserver);
         mResolver.registerContentObserver(
-                Settings.System.getUriFor(Settings.System.DIALOG_BLUR_ENABLED), false,
+                Settings.System.getUriFor(mEnabledSettingKey), false,
                 observers.mSettingsObserver);
         mWindowManager.addCrossWindowBlurEnabledListener(handler::post, observers.mBlurListener);
         mRootView.getViewTreeObserver().addOnGlobalLayoutListener(mGlobalLayoutListener);
@@ -247,7 +253,7 @@ public final class AxDialogBlurController {
         final boolean enabled = mCrossWindowBlurEnabled
                 && Settings.Global.getInt(mResolver, Settings.Global.DISABLE_WINDOW_BLURS,
                         defaultDisabled) == 0
-                && Settings.System.getInt(mResolver, Settings.System.DIALOG_BLUR_ENABLED, 1) != 0;
+                && Settings.System.getInt(mResolver, mEnabledSettingKey, 1) != 0;
         mBlurEnabled = enabled;
         final float maxRadius = MAX_BLUR_RADIUS_DP
                 * mContext.getResources().getDisplayMetrics().density;

@@ -8759,12 +8759,28 @@ public final class Settings {
         public static final String HIDE_STATUS_BAR_IN_SCREENSHOT = "hide_status_bar_in_screenshot";
 
         /**
-         * Whether system dialogs and toasts should use background blur.
+         * Whether system dialogs should use background blur.
          *   0 = disabled
          *   1 = enabled (default)
          * @hide
          */
         public static final String DIALOG_BLUR_ENABLED = "dialog_blur_enabled";
+
+        /**
+         * Whether system toasts should use background blur.
+         *   0 = disabled
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String TOAST_BLUR_ENABLED = "toast_blur_enabled";
+
+        /**
+         * Whether the power menu should use background blur.
+         *   0 = disabled
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String POWER_MENU_BLUR_ENABLED = "power_menu_blur_enabled";
 
         /**
          * @hide
@@ -8963,6 +8979,8 @@ public final class Settings {
             PRIVATE_SETTINGS.add(EGG_MODE);
             PRIVATE_SETTINGS.add(SHOW_BATTERY_PERCENT);
             PRIVATE_SETTINGS.add(DIALOG_BLUR_ENABLED);
+            PRIVATE_SETTINGS.add(TOAST_BLUR_ENABLED);
+            PRIVATE_SETTINGS.add(POWER_MENU_BLUR_ENABLED);
             PRIVATE_SETTINGS.add(DISPLAY_COLOR_MODE);
             PRIVATE_SETTINGS.add(DISPLAY_COLOR_MODE_VENDOR_HINT);
             PRIVATE_SETTINGS.add(LOCALE_PREFERENCES);
