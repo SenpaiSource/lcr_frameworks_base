@@ -28,7 +28,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import com.android.axion.blur.AxBlurBackgroundRenderer
 import com.android.axion.blur.AxBlurColors
 import com.android.internal.util.lunaris.FontController
@@ -97,9 +96,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             glass.enabled = value.liquidGlass && !value.dozing
             glass.prepare(value.glassStyle.takeIf { value.liquidGlass })
             if (value.dozing) {
-                animate().cancel()
-                scaleX = 1f
-                scaleY = 1f
+                jelly.reset()
                 isPressed = false
                 tap = null
                 cancelRingerGesture()
@@ -166,8 +163,14 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
             )
             onAction?.invoke("RINGER_DND")
+            playJelly(InfoWidgetJellyAnimator.Impulse.RINGER_SNAP)
         }
     }
+    private var baseScaleX = 1f
+    private var baseScaleY = 1f
+    private var baseTranslationX = 0f
+    private var baseTranslationY = 0f
+    private val jelly = InfoWidgetJellyAnimator(this, ::applyComposedTransform)
     private val actions =
         layers.values.mapNotNull { it.optString("tile").takeIf(String::isNotEmpty) }.distinct()
     private val hits = mutableMapOf<String, RectF>()
@@ -228,6 +231,49 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
 
     fun setGlassPreview(material: ClockGlass?, space: View, offsetY: Float = 0f) = glass.setPreview(material, space, offsetY)
 
+    internal fun setBaseTransform(
+        scaleX: Float,
+        scaleY: Float,
+        translationX: Float,
+        translationY: Float,
+    ) {
+        if (
+            baseScaleX == scaleX &&
+                baseScaleY == scaleY &&
+                baseTranslationX == translationX &&
+                baseTranslationY == translationY
+        ) {
+            return
+        }
+        baseScaleX = scaleX
+        baseScaleY = scaleY
+        baseTranslationX = translationX
+        baseTranslationY = translationY
+        applyComposedTransform()
+    }
+
+    internal fun playJelly(impulse: InfoWidgetJellyAnimator.Impulse) {
+        if (appearance.dozing) return
+        jelly.play(impulse)
+    }
+
+    internal fun resetJelly() {
+        jelly.reset()
+    }
+
+    private fun applyComposedTransform() {
+        if (width > 0 && height > 0) {
+            val cx = width / 2f
+            val cy = height / 2f
+            if (pivotX != cx) pivotX = cx
+            if (pivotY != cy) pivotY = cy
+        }
+        scaleX = baseScaleX * jelly.scaleX
+        scaleY = baseScaleY * jelly.scaleY
+        translationX = baseTranslationX
+        translationY = baseTranslationY + jelly.translationY
+    }
+
     private fun configureSource(blur: AxBlurBackgroundRenderer) {
         blur.setSourceView(blurSource)
         blur.setPreferSourceBlur(blurSource != null)
@@ -253,9 +299,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        animate().cancel()
-        scaleX = 1f
-        scaleY = 1f
+        jelly.reset()
         isPressed = false
         tap = null
         cancelRingerGesture()
@@ -278,11 +322,13 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         super.onSizeChanged(w, h, oldw, oldh)
         rippleMask.cornerRadius =
             min(w, h) * (layers["bg"]?.optDouble("radius", 0.5)?.toFloat() ?: 0.5f)
+        applyComposedTransform()
     }
 
     override fun onVisibilityAggregated(visible: Boolean) {
         super.onVisibilityAggregated(visible)
         if (!visible) {
+            jelly.reset()
             cancelRingerGesture()
             gaugeAnims.clear()
         }
@@ -910,19 +956,20 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                 val slop = ViewConfiguration.get(context).scaledTouchSlop
                 if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) {
                     tap = null
-                    press(false)
+                    press(false, clicked = false)
                 }
             }
             MotionEvent.ACTION_UP -> {
                 val slop = ViewConfiguration.get(context).scaledTouchSlop
                 if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) tap = null
-                if (tap != null) performClick()
+                val clicked = tap != null
+                if (clicked) performClick()
                 tap = null
-                press(false)
+                press(false, clicked = clicked)
             }
             MotionEvent.ACTION_CANCEL -> {
                 tap = null
-                press(false)
+                press(false, clicked = false)
             }
         }
         return true
@@ -1094,6 +1141,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                     val targetIndex = ringerDragPos.roundToInt().coerceIn(0, ringerModes.lastIndex)
                     animateRingerTo(ringerDragPos, targetIndex.toFloat())
                     commitRingerMode(ringerModes[targetIndex])
+                    playJelly(InfoWidgetJellyAnimator.Impulse.RINGER_SNAP)
                 } else if (abs(event.x - downX) <= slop && abs(event.y - downY) <= slop) {
                     val sectionWidth = ringerBox.width() / ringerModes.size.toFloat()
                     val targetIndex =
@@ -1102,6 +1150,7 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
                             .coerceIn(0, ringerModes.lastIndex)
                     animateRingerTo(currentRingerPosition(), targetIndex.toFloat())
                     commitRingerMode(ringerModes[targetIndex])
+                    playJelly(InfoWidgetJellyAnimator.Impulse.RINGER_SNAP)
                 }
                 return true
             }
@@ -1119,15 +1168,14 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
         return true
     }
 
-    private fun press(down: Boolean) {
+    private fun press(down: Boolean, clicked: Boolean = false) {
+        val wasPressed = isPressed
         isPressed = down
-        animate().cancel()
-        animate()
-            .scaleX(if (down) 0.94f else 1f)
-            .scaleY(if (down) 0.94f else 1f)
-            .setDuration(if (down) 90 else 220)
-            .setInterpolator(if (down) DecelerateInterpolator() else OvershootInterpolator(1.2f))
-            .start()
+        if (down) {
+            jelly.pressDown()
+        } else if (wasPressed || clicked) {
+            jelly.release(clicked)
+        }
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {

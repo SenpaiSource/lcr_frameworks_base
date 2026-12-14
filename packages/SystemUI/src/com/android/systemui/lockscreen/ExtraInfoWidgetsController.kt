@@ -31,6 +31,7 @@ import com.android.systemui.statusbar.notification.collection.notifcollection.No
 import com.android.systemui.statusbar.policy.BluetoothController
 import com.android.systemui.statusbar.policy.FlashlightController
 import com.android.systemui.statusbar.policy.HotspotController
+import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.ProgressImageView
 import javax.inject.Inject
 import org.lunaris.extrainfowidgets.ExtraInfoCatalog
@@ -41,6 +42,7 @@ import org.lunaris.extrainfowidgets.ExtraInfoLayout
 import org.lunaris.extrainfowidgets.InfoAppearance
 import org.lunaris.extrainfowidgets.InfoBackground
 import org.lunaris.extrainfowidgets.InfoData
+import org.lunaris.extrainfowidgets.InfoWidgetJellyAnimator
 
 class ExtraInfoWidgetsController
 @Inject
@@ -54,9 +56,18 @@ constructor(
     private val flashlight: FlashlightController,
     private val hotspot: HotspotController,
     private val network: NetworkController,
+    private val keyguardStateController: KeyguardStateController,
 ) {
     fun createView(context: Context, freeform: ExtraInfoFreeformView): View =
         Container(context, freeform)
+
+    fun setClockSmallFraction(view: View?, fraction: Float, animate: Boolean) {
+        (view as? Container)?.setClockSmallFraction(fraction, animate)
+    }
+
+    fun setClockSmall(view: View?, small: Boolean, animate: Boolean) {
+        (view as? Container)?.setClockSmall(small, animate)
+    }
 
     private inner class Container(context: Context, private val freeform: ExtraInfoFreeformView) :
         FrameLayout(context) {
@@ -74,6 +85,17 @@ constructor(
         private var switchingUser = false
         private var tileKinds = emptySet<String>()
         private var showsNotifications = false
+        private var lastDozeAmount = 0f
+        private val keyguardCallback =
+            object : KeyguardStateController.Callback {
+                override fun onKeyguardFadingAwayChanged() {
+                    updateJellySuppression()
+                }
+
+                override fun onKeyguardGoingAwayChanged() {
+                    updateJellySuppression()
+                }
+            }
         private val settings =
             object : ContentObserver(main) {
                 override fun onChange(selfChange: Boolean) {
@@ -84,6 +106,8 @@ constructor(
             object : UserTracker.Callback {
                 override fun onBeforeUserSwitching(newUser: Int) {
                     switchingUser = true
+                    resetJelly()
+                    updateJellySuppression()
                     source?.stop()
                     source = null
                     sourceKey = null
@@ -110,14 +134,29 @@ constructor(
         private val statusCallback =
             object : StatusBarStateController.StateListener {
                 override fun onDozingChanged(dozing: Boolean) {
+                    if (dozing) resetJelly()
                     updateSettings()
                 }
 
                 override fun onDozeAmountChanged(linear: Float, eased: Float) {
-                    updateGlassBlur(eased)
+                    val amount = if (eased.isFinite()) eased.coerceIn(0f, 1f) else 0f
+                    val previous = lastDozeAmount
+                    lastDozeAmount = amount
+                    updateGlassBlur(amount)
+                    extra.dozeAmount = amount
+                    freeform.dozeAmount = amount
+                    if (status.isDozing || amount > previous) {
+                        resetJelly()
+                    } else if (
+                        previous > InfoWidgetJellyAnimator.AOD_WAKE_THRESHOLD &&
+                            amount <= InfoWidgetJellyAnimator.AOD_WAKE_THRESHOLD
+                    ) {
+                        playWakeJelly()
+                    }
                 }
 
                 override fun onStateChanged(newState: Int) {
+                    updateJellySuppression()
                     updateAwake()
                     render()
                 }
@@ -177,6 +216,8 @@ constructor(
         }
 
         init {
+            clipChildren = false
+            clipToPadding = false
             addView(legacy, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(
                 extra,
@@ -188,9 +229,47 @@ constructor(
             freeform.contentVisible = false
         }
 
+        fun setClockSmallFraction(fraction: Float, animate: Boolean) {
+            freeform.setClockSmallFraction(fraction, animate)
+            extra.setClockSmallFraction(fraction, animate)
+        }
+
+        fun setClockSmall(small: Boolean, animate: Boolean) {
+            freeform.setClockSmall(small, animate)
+            extra.setClockSmall(small, animate)
+        }
+
+        private fun isJellySuppressed(): Boolean =
+            !attached ||
+                !enabled ||
+                switchingUser ||
+                users.isUserSwitching ||
+                status.state != StatusBarState.KEYGUARD ||
+                keyguardStateController.isKeyguardFadingAway ||
+                keyguardStateController.isKeyguardGoingAway
+
+        private fun updateJellySuppression() {
+            val suppressed = isJellySuppressed()
+            extra.jellySuppressed = suppressed
+            freeform.jellySuppressed = suppressed
+        }
+
+        private fun resetJelly() {
+            extra.resetJelly()
+            freeform.resetJelly()
+        }
+
+        private fun playWakeJelly() {
+            if (isJellySuppressed() || status.isDozing) return
+            if (independent) freeform.playAodWakeJelly() else extra.playAodWakeJelly()
+        }
+
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             attached = true
+            lastDozeAmount = status.interpolatedDozeAmount.coerceIn(0f, 1f)
+            extra.dozeAmount = lastDozeAmount
+            freeform.dozeAmount = lastDozeAmount
             freeform.onAction = ::performAction
             freeform.onVisibilityChanged = { if (attached) updateAwake() }
             switchingUser = users.isUserSwitching
@@ -204,6 +283,7 @@ constructor(
             }
             users.addCallback(userCallback, context.mainExecutor)
             status.addCallback(statusCallback)
+            keyguardStateController.addCallback(keyguardCallback)
             notifications.addCollectionListener(notificationCallback)
             privacy.addNotificationStateChangedListener(privacyCallback)
             flashlight.addCallback(torchCallback)
@@ -222,6 +302,8 @@ constructor(
 
         override fun onDetachedFromWindow() {
             attached = false
+            resetJelly()
+            updateJellySuppression()
             freeform.contentVisible = false
             freeform.onAction = null
             freeform.onVisibilityChanged = null
@@ -231,6 +313,7 @@ constructor(
             context.contentResolver.unregisterContentObserver(settings)
             users.removeCallback(userCallback)
             status.removeCallback(statusCallback)
+            keyguardStateController.removeCallback(keyguardCallback)
             notifications.removeCollectionListener(notificationCallback)
             privacy.removeNotificationStateChangedListener(privacyCallback)
             flashlight.removeCallback(torchCallback)
@@ -359,6 +442,7 @@ constructor(
                             .also { it.start() }
                 }
             }
+            updateJellySuppression()
             updateAwake()
             render()
         }
