@@ -2331,4 +2331,7 @@
     <dimen name="usb_device_dialog_button_background_radius_full">360dp</dimen>
     <!-- Usb Device Dialog values end -->
 
+    <dimen name="toast_jelly_horizontal_padding">16dp</dimen>
+    <dimen name="toast_jelly_vertical_padding">12dp</dimen>
+
 </resources>

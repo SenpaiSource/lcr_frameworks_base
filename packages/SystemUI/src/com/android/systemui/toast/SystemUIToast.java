@@ -224,7 +224,12 @@ public class SystemUIToast implements ToastPlugin.Toast {
             mPluginToast.onOrientationChange(orientation);
         }
 
-        mDefaultY = mDisplayContext.getResources().getDimensionPixelSize(R.dimen.toast_y_offset);
+        final int verticalPadding =
+                mDisplayContext.getResources().getDimensionPixelSize(
+                        com.android.systemui.res.R.dimen.toast_jelly_vertical_padding);
+        mDefaultY = Math.max(0,
+                mDisplayContext.getResources().getDimensionPixelSize(R.dimen.toast_y_offset)
+                        - verticalPadding);
         mDefaultGravity =
                 mDisplayContext.getResources().getInteger(R.integer.config_toastDefaultGravity);
     }
