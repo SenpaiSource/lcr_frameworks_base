@@ -318,6 +318,7 @@ public class KeyguardPINView extends KeyguardPinBasedInputView {
 
     @Override
     public void startAppearAnimation() {
+        resetButtonJelly();
         setAlpha(1f);
         setTranslationY(0);
         if (mAppearAnimator.isRunning()) {
