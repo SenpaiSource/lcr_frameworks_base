@@ -70,9 +70,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -439,6 +441,7 @@ fun ContentScope.Tile(
                     classicStyle = classicStyle,
                     modifier = contentRevealModifier,
                     colors = colors,
+                    gradientShape = outerShape,
                 ) {
                     val iconProvider: Context.() -> Icon = { getTileIcon(icon = icon) }
                     if (iconOnly) {
@@ -553,6 +556,7 @@ fun TileContainer(
     interactionSource: MutableInteractionSource?,
     modifier: Modifier = Modifier,
     colors: TileColors,
+    gradientShape: Shape = RectangleShape,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
@@ -574,7 +578,10 @@ fun TileContainer(
                         .drawBehind {
                             val brush = colors.iconBackgroundGradient
                             if (brush != null) {
-                                drawRect(brush = brush)
+                                drawOutline(
+                                    gradientShape.createOutline(size, layoutDirection, this),
+                                    brush,
+                                )
                             }
                         }
                 },
