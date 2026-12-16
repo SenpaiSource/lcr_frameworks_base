@@ -12968,6 +12968,10 @@ public final class Settings {
         public static final String DOZE_ALWAYS_ON_WALLPAPER_BLUR_ENABLED =
                 "doze_always_on_wallpaper_blur_enabled";
 
+        /** @hide */
+        public static final String DOZE_WALLPAPER_LIQUID_GLASS_ENABLED =
+                "doze_wallpaper_liquid_glass_enabled";
+
         /**
          * Whether the device should pulse on pick up gesture.
          * @hide
