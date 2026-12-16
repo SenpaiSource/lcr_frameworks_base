@@ -64,6 +64,7 @@ import static android.view.WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW;
 import static android.view.WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON;
 import static android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
 import static android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+import static android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS;
 import static android.view.WindowManager.LayoutParams.INVALID_WINDOW_TYPE;
 import static android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_CONSUME_IME_INSETS;
@@ -1447,6 +1448,12 @@ public class DisplayPolicy {
                     }
                 }
                 break;
+        }
+        if (attrs.isFullscreen() && win.mActivityRecord != null
+                && win.mActivityRecord.shouldForceCutoutFullscreen()) {
+            attrs.layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            attrs.flags &= ~FLAG_TRANSLUCENT_STATUS;
+            attrs.flags |= FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
         }
         if ((attrs.insetsFlags.appearance & APPEARANCE_FORCE_LIGHT_NAVIGATION_BARS) != 0) {
             attrs.insetsFlags.appearance |= APPEARANCE_LIGHT_NAVIGATION_BARS;

@@ -1335,6 +1335,9 @@ public class DecorView extends FrameLayout implements RootViewSurfaceTaker, Wind
     }
 
     private int calculateStatusBarColor(@Appearance int appearance) {
+        if (mWindow.mForceCutoutFullscreen && !mWindow.mIsFloating) {
+            return Color.TRANSPARENT;
+        }
         return calculateBarColor(mWindow.getAttributes().flags, FLAG_TRANSLUCENT_STATUS,
                 mSemiTransparentBarColor, mWindow.mStatusBarColor,
                 appearance, APPEARANCE_LIGHT_STATUS_BARS,
