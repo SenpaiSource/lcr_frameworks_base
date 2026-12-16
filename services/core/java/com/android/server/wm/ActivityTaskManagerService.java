@@ -8638,6 +8638,7 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
     }
 
     public boolean shouldForceCutoutFullscreen(String packageName) {
-        return mCutoutFullscreenController.shouldForceCutoutFullscreen(packageName);
+        return mCutoutFullscreenController != null
+                && mCutoutFullscreenController.shouldForceCutoutFullscreen(packageName);
     }
 }
