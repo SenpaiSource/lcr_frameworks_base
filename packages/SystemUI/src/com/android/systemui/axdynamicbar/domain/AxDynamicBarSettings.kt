@@ -43,6 +43,7 @@ class AxDynamicBarSettings @Inject constructor(
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
+        private const val KEY_GAMING_MODE_ACTIVE = "ax_gaming_mode_active"
     }
 
     private val contentResolver = context.contentResolver
@@ -81,6 +82,10 @@ class AxDynamicBarSettings @Inject constructor(
     private val _keyguardDisabledEventTypes = MutableStateFlow<Set<String>>(emptySet())
     val keyguardDisabledEventTypes: StateFlow<Set<String>> =
         _keyguardDisabledEventTypes.asStateFlow()
+
+    /** Whether a game session is running, where GameSpace owns the in-game call UI. */
+    fun isGamingModeActive(): Boolean =
+        secureSettings.getIntForUser(KEY_GAMING_MODE_ACTIVE, 0, UserHandle.USER_CURRENT) == 1
 
     init {
         refresh()
