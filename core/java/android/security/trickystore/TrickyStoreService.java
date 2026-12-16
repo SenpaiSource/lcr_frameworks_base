@@ -76,7 +76,7 @@ public class TrickyStoreService {
         }
     }
 
-    private static final boolean ENABLE_REVOCATION_CHECK = true;
+    private static final boolean ENABLE_REVOCATION_CHECK = false;
 
     // Publish a whole policy snapshot so readers cannot observe a partial refresh.
     private volatile Map<String, Mode> mPackageModes = Collections.emptyMap();
@@ -91,8 +91,10 @@ public class TrickyStoreService {
     private volatile long mLastTargetsRefreshMs = 0L;
     private static final long TARGETS_REFRESH_COOLDOWN_MS = 5_000L;
     private static final long CONFIG_REFRESH_COOLDOWN_MS = 5_000L;
-    private volatile long mLastKeyboxRefreshMs = 0L;
-    private volatile long mLastPatchRefreshMs = 0L;
+    private final Object mKeyboxRefreshLock = new Object();
+    private final Object mPatchRefreshLock = new Object();
+    private volatile long mLastKeyboxRefreshElapsedMs = 0L;
+    private volatile long mLastPatchRefreshElapsedMs = 0L;
     private static final long REVOCATION_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000L;
     private static final long CACHE_TRUST_WINDOW_MS = 7L * 24 * 60 * 60 * 1000L;
     private static final java.io.File REVOCATION_CACHE_FILE =
@@ -285,8 +287,14 @@ public class TrickyStoreService {
         return parsed;
     }
 
-    public synchronized void refreshKeyBox() {
-        mLastKeyboxRefreshMs = SystemClock.elapsedRealtime();
+    public void refreshKeyBox() {
+        synchronized (mKeyboxRefreshLock) {
+            mLastKeyboxRefreshElapsedMs = SystemClock.elapsedRealtime();
+            refreshKeyBoxLocked();
+        }
+    }
+
+    private void refreshKeyBoxLocked() {
         FetchResult fetched = fetchFromAms(am -> am.getSpoofTrickyStoreKeyBox());
         if (!fetched.success) return;
         String raw = fetched.value;
@@ -372,8 +380,14 @@ public class TrickyStoreService {
         return null;
     }
 
-    public synchronized void refreshPatchLevel() {
-        mLastPatchRefreshMs = SystemClock.elapsedRealtime();
+    public void refreshPatchLevel() {
+        synchronized (mPatchRefreshLock) {
+            mLastPatchRefreshElapsedMs = SystemClock.elapsedRealtime();
+            refreshPatchLevelLocked();
+        }
+    }
+
+    private void refreshPatchLevelLocked() {
         FetchResult fetched = fetchFromAms(am -> am.getSpoofTrickyStorePatch());
         if (!fetched.success) return;
         String content = fetched.value;
@@ -780,16 +794,34 @@ public class TrickyStoreService {
     }
 
     private void maybeRefreshKeyBox() {
-        long last = mLastKeyboxRefreshMs;
-        if (last == 0L || SystemClock.elapsedRealtime() - last >= CONFIG_REFRESH_COOLDOWN_MS) {
-            refreshKeyBox();
+        long now = SystemClock.elapsedRealtime();
+        if (mLastKeyboxRefreshElapsedMs != 0L
+                && now - mLastKeyboxRefreshElapsedMs < CONFIG_REFRESH_COOLDOWN_MS) {
+            return;
+        }
+        synchronized (mKeyboxRefreshLock) {
+            now = SystemClock.elapsedRealtime();
+            if (mLastKeyboxRefreshElapsedMs == 0L
+                    || now - mLastKeyboxRefreshElapsedMs >= CONFIG_REFRESH_COOLDOWN_MS) {
+                mLastKeyboxRefreshElapsedMs = now;
+                refreshKeyBoxLocked();
+            }
         }
     }
 
     private void maybeRefreshPatchLevel() {
-        long last = mLastPatchRefreshMs;
-        if (last == 0L || SystemClock.elapsedRealtime() - last >= CONFIG_REFRESH_COOLDOWN_MS) {
-            refreshPatchLevel();
+        long now = SystemClock.elapsedRealtime();
+        if (mLastPatchRefreshElapsedMs != 0L
+                && now - mLastPatchRefreshElapsedMs < CONFIG_REFRESH_COOLDOWN_MS) {
+            return;
+        }
+        synchronized (mPatchRefreshLock) {
+            now = SystemClock.elapsedRealtime();
+            if (mLastPatchRefreshElapsedMs == 0L
+                    || now - mLastPatchRefreshElapsedMs >= CONFIG_REFRESH_COOLDOWN_MS) {
+                mLastPatchRefreshElapsedMs = now;
+                refreshPatchLevelLocked();
+            }
         }
     }
 

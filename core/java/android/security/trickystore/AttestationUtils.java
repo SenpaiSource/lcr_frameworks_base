@@ -43,11 +43,11 @@ public final class AttestationUtils {
     // Refreshed without acquiring this class's monitor: boot-value resolution can
     // call back into TrickyStoreService while that service replaces its keybox.
     private static volatile Object sKeyboxVersion = new Object();
-    private static Object sBootKeyVersion;
+    private static volatile Object sBootKeyVersion;
     private static volatile Object sBootHashVersion;
-    private static boolean sBootKeyFallback;
+    private static volatile boolean sBootKeyFallback;
     private static volatile boolean sBootHashFallback;
-    private static byte[] sBootKey;
+    private static volatile byte[] sBootKey;
     private static volatile byte[] sBootHash;
     private static volatile byte[] sModuleHash;
     private static volatile boolean sTeeBroken = false;
@@ -114,25 +114,34 @@ public final class AttestationUtils {
         return isNullOrZeroBootKey(hash);
     }
 
-    public static synchronized byte[] getBootKey() {
+    public static byte[] getBootKey() {
         Object version = sKeyboxVersion;
-        if (isNullOrZeroBootKey(sBootKey)
-                || (sBootKeyFallback && sBootKeyVersion != version)) {
-            sBootKeyVersion = version;
-            sBootKey = getBootKeyFromProp();
-            sBootKeyFallback = isNullOrZeroBootKey(sBootKey);
-            if (isNullOrZeroBootKey(sBootKey)) {
-                sBootKey = getBootKeyFromKeybox();
-            }
-            if (isNullOrZeroBootKey(sBootKey)) {
-                sBootKey = loadOrCreatePersisted(BOOT_KEY_FILE);
-                if (isNullOrZeroBootKey(sBootKey)) {
-                    sBootKey = generateRandomBytes(32);
-                    writePersisted(BOOT_KEY_FILE, sBootKey);
-                }
-            }
+        byte[] key = sBootKey;
+        if (!isNullOrZeroBootKey(key) && (!sBootKeyFallback || sBootKeyVersion == version)) {
+            return key;
         }
-        return sBootKey;
+        synchronized (AttestationUtils.class) {
+            version = sKeyboxVersion;
+            key = sBootKey;
+            if (isNullOrZeroBootKey(key)
+                    || (sBootKeyFallback && sBootKeyVersion != version)) {
+                sBootKeyVersion = version;
+                key = getBootKeyFromProp();
+                sBootKeyFallback = isNullOrZeroBootKey(key);
+                if (isNullOrZeroBootKey(key)) {
+                    key = getBootKeyFromKeybox();
+                }
+                if (isNullOrZeroBootKey(key)) {
+                    key = loadOrCreatePersisted(BOOT_KEY_FILE);
+                    if (isNullOrZeroBootKey(key)) {
+                        key = generateRandomBytes(32);
+                        writePersisted(BOOT_KEY_FILE, key);
+                    }
+                }
+                sBootKey = key;
+            }
+            return sBootKey;
+        }
     }
 
     /**

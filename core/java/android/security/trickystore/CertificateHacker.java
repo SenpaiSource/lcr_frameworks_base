@@ -77,13 +77,24 @@ public final class CertificateHacker {
         }
 
         try {
-            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-            X509Certificate leaf = (X509Certificate) certFactory.generateCertificate(
-                new ByteArrayInputStream(chain[0].getEncoded()));
+            if (!(chain[0] instanceof X509Certificate)) return chain;
+            X509Certificate leaf = (X509Certificate) chain[0];
 
             byte[] extensionBytes = leaf.getExtensionValue(
                 CertificateGenerator.ATTESTATION_OID.getId());
             if (extensionBytes == null) {
+                return chain;
+            }
+
+            String algorithm = leaf.getPublicKey().getAlgorithm();
+            KeyBoxManager keyboxManager = TrickyStoreService.getInstance().getKeyBoxManager();
+            KeyBoxManager.KeyBox keybox = keyboxManager.getSigningKeybox(algorithm);
+            if (keybox == null) {
+                Log.e(TAG, "No keybox for algorithm: " + algorithm);
+                return chain;
+            }
+
+            if (isSignedByKeybox(chain, leaf, keybox)) {
                 return chain;
             }
 
@@ -128,25 +139,10 @@ public final class CertificateHacker {
 
             attestationIdOverrides.keySet().retainAll(presentIdTags);
 
-            String algorithm = leaf.getPublicKey().getAlgorithm();
-            KeyBoxManager keyboxManager = TrickyStoreService.getInstance().getKeyBoxManager();
-            KeyBoxManager.KeyBox keybox = keyboxManager.getSigningKeybox(algorithm);
-
-            if (keybox == null) {
-                Log.e(TAG, "No keybox for algorithm: " + algorithm);
-                return chain;
-            }
-
-            if (isSignedByKeybox(chain, leaf, keybox)) {
-                return chain;
-            }
-
             List<Certificate> certificates = new ArrayList<>(keybox.certificates);
-            X509CertificateHolder issuerHolder = new X509CertificateHolder(
-                certificates.get(0).getEncoded());
 
             X509v3CertificateBuilder builder = new X509v3CertificateBuilder(
-                issuerHolder.getSubject(),
+                keybox.getIssuerSubject(),
                 leafHolder.getSerialNumber(),
                 leafHolder.getNotBefore(),
                 leafHolder.getNotAfter(),
@@ -154,8 +150,16 @@ public final class CertificateHacker {
                 leafHolder.getSubjectPublicKeyInfo()
             );
 
-            String signatureAlgorithm = "EC".equalsIgnoreCase(keybox.keyPair.getPrivate().getAlgorithm())
-                    ? "SHA256withECDSA" : "SHA256withRSA";
+            String issuerAlgorithm = keybox.keyPair.getPrivate().getAlgorithm();
+            String signatureAlgorithm;
+            if ("EC".equalsIgnoreCase(issuerAlgorithm)) {
+                signatureAlgorithm = "SHA256withECDSA";
+            } else if ("RSA".equalsIgnoreCase(issuerAlgorithm)) {
+                signatureAlgorithm = "SHA256withRSA";
+            } else {
+                Log.e(TAG, "Unsupported issuer signing algorithm: " + issuerAlgorithm);
+                return chain;
+            }
             ContentSigner signer = createBCSigner(signatureAlgorithm, keybox.keyPair.getPrivate());
 
             Extension hackedExtension = hackAttestExtension(
@@ -168,6 +172,8 @@ public final class CertificateHacker {
                 if (oidString.equals(CertificateGenerator.ATTESTATION_OID.getId())) {
                     builder.addExtension(hackedExtension);
                 } else if (oidString.equals(Extension.authorityKeyIdentifier.getId())) {
+                    X509CertificateHolder issuerHolder = new X509CertificateHolder(
+                            keybox.certificates.get(0).getEncoded());
                     Extension subjectKeyId = issuerHolder.getExtension(Extension.subjectKeyIdentifier);
                     byte[] issuerKeyId = subjectKeyId != null
                             ? SubjectKeyIdentifier.getInstance(subjectKeyId.getParsedValue()).getKeyIdentifier()
@@ -183,6 +189,7 @@ public final class CertificateHacker {
             }
 
             X509CertificateHolder builtHolder = builder.build(signer);
+            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
             X509Certificate hackedLeaf = (X509Certificate) certFactory.generateCertificate(
                 new ByteArrayInputStream(builtHolder.getEncoded()));
 

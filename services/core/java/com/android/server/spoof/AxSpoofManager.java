@@ -85,6 +85,7 @@ public class AxSpoofManager implements IAxSpoofManager {
     // rest of a multi-key reset a moment to land, then refresh straight away
     // rather than leaving the device without a fingerprint until the next tick.
     private static final long REFRESH_AFTER_CLEAR_DELAY_MS = TimeUnit.SECONDS.toMillis(5);
+    private static final long GMS_RESTART_DEBOUNCE_MS = 150L;
     // Spoofing stays off until the user opens Settings for the first time after
     // setup. The flag is persisted, so later boots start spoofing straight away;
     // a clean flash wipes /data and the flag with it.
@@ -143,6 +144,7 @@ public class AxSpoofManager implements IAxSpoofManager {
     private volatile boolean mTrickyStoreEnabled = true;
     private TaskStackListener mTaskListener;
     private final Runnable mRefreshAfterClear = this::refreshNow;
+    private final Runnable mRestartGms = this::killGmsFamily;
 
     private final Map<String, String> mCache = new ConcurrentHashMap<>();
     private final HandlerThread mHandlerThread;
@@ -195,6 +197,8 @@ public class AxSpoofManager implements IAxSpoofManager {
                 refreshKey(last);
                 if (Settings.Secure.SPOOF_PIF_CONFIG.equals(last)) {
                     onPifConfigChanged();
+                } else if (Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX.equals(last)) {
+                    onTrickyStoreKeyboxChanged();
                 } else if (Settings.Secure.SPOOF_TRICKYSTORE_PATCH.equals(last)) {
                     if (mActivated) TrickyStoreService.getInstance().refreshPatchLevel();
                 } else if (Settings.Secure.SPOOF_TRICKYSTORE_TARGET.equals(last)) {
@@ -342,13 +346,25 @@ public class AxSpoofManager implements IAxSpoofManager {
             mHandler.removeCallbacks(mRefreshAfterClear);
             clearPifPropOverrides();
         }
-        killGmsFamily();
+        scheduleGmsRestart();
     }
 
     private void onTrickyStoreEnabledChanged() {
         if (!mActivated) return;
         TrickyStoreService.getInstance().refreshKeyBox();
-        killGmsFamily();
+        scheduleGmsRestart();
+    }
+
+    private void onTrickyStoreKeyboxChanged() {
+        if (!mActivated) return;
+        final String keybox = getCached(Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX);
+        if (keybox != null && !keybox.trim().isEmpty()) {
+            seedDefaultTargetsIfUnset();
+        }
+        if (mTrickyStoreEnabled) {
+            TrickyStoreService.getInstance().refreshKeyBox();
+            scheduleGmsRestart();
+        }
     }
 
     private void onPifConfigChanged() {
@@ -361,12 +377,15 @@ public class AxSpoofManager implements IAxSpoofManager {
             return;
         }
         if (config != null && !config.trim().isEmpty()) {
-            if (mActivated) stagePifPropOverrides(config);
+            if (mActivated) {
+                stagePifPropOverrides(config);
+                scheduleGmsRestart();
+            }
             return;
         }
 
         clearPifPropOverrides();
-        killGmsFamily();
+        scheduleGmsRestart();
         Log.i(TAG, "PIF config cleared, dropped staged PIF props");
 
         mHandler.removeCallbacks(mRefreshAfterClear);
@@ -403,6 +422,7 @@ public class AxSpoofManager implements IAxSpoofManager {
         Settings.Secure.putStringForUser(
                 mResolver, Settings.Secure.SPOOF_TRICKYSTORE_TARGET,
                 TrickyStoreService.DEFAULT_TARGET_LIST, UserHandle.USER_SYSTEM);
+        refreshKey(Settings.Secure.SPOOF_TRICKYSTORE_TARGET);
         Log.i(TAG, "Seeded default TrickyStore targets");
     }
 
@@ -550,7 +570,7 @@ public class AxSpoofManager implements IAxSpoofManager {
         updatePatchIfSimple(matched.securityPatch);
 
         stagePifPropOverrides(toSave.toString(2));
-        killGmsFamily();
+        scheduleGmsRestart();
 
         Log.i(TAG, "Auto-refreshed Pixel fingerprint: " + matched.model);
     }
@@ -571,6 +591,12 @@ public class AxSpoofManager implements IAxSpoofManager {
         if (patch.equals(trimmed)) return;
         Settings.Secure.putStringForUser(
                 mResolver, Settings.Secure.SPOOF_TRICKYSTORE_PATCH, patch, UserHandle.USER_SYSTEM);
+    }
+
+    private void scheduleGmsRestart() {
+        if (!mActivated) return;
+        mHandler.removeCallbacks(mRestartGms);
+        mHandler.postDelayed(mRestartGms, GMS_RESTART_DEBOUNCE_MS);
     }
 
     private void killGmsFamily() {
@@ -843,8 +869,13 @@ public class AxSpoofManager implements IAxSpoofManager {
                 0, UserHandle.USER_SYSTEM);
         mHandler.post(() -> {
             refreshKey(Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX);
-            TrickyStoreService.getInstance().initialize();
-            killGmsFamily();
+            if (!payload.isEmpty()) {
+                seedDefaultTargetsIfUnset();
+            }
+            if (mActivated && mTrickyStoreEnabled) {
+                TrickyStoreService.getInstance().initialize();
+                scheduleGmsRestart();
+            }
         });
     }
 

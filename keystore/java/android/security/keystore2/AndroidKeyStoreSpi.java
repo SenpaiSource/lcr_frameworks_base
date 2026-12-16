@@ -320,14 +320,18 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
                         // Also persist replacements for keys created before this code
                         // ran or before a keybox change. Otherwise each read signs the
                         // original leaf again and returns different ECDSA bytes.
-                        ByteArrayOutputStream ca = new ByteArrayOutputStream();
-                        for (int i = 1; i < hackedChain.length; i++) {
-                            ca.write(hackedChain[i].getEncoded());
+                        try {
+                            ByteArrayOutputStream ca = new ByteArrayOutputStream();
+                            for (int i = 1; i < hackedChain.length; i++) {
+                                ca.write(hackedChain[i].getEncoded());
+                            }
+                            mKeyStore.updateSubcomponents(key, hackedChain[0].getEncoded(),
+                                    hackedChain.length > 1 ? ca.toByteArray() : null);
+                            Log.d(TAG, "TrickyStore: Updated certificate chain for uid="
+                                    + callingUid);
+                        } catch (Exception e) {
+                            Log.w(TAG, "TrickyStore: Failed to persist updated chain", e);
                         }
-                        mKeyStore.updateSubcomponents(key, hackedChain[0].getEncoded(),
-                                hackedChain.length > 1 ? ca.toByteArray() : null);
-                        Log.d(TAG, "TrickyStore: Updated certificate chain for uid="
-                                + callingUid);
                     }
                     return hackedChain;
                 }

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.os.Process;
 import android.util.Log;
 
 import com.android.internal.org.bouncycastle.asn1.ASN1Boolean;
@@ -152,9 +153,7 @@ public final class CertificateGenerator {
         }
 
         try {
-            X509CertificateHolder issuerHolder = new X509CertificateHolder(
-                keybox.certificates.get(0).getEncoded());
-            X500Name issuer = issuerHolder.getSubject();
+            X500Name issuer = keybox.getIssuerSubject();
 
             X509Certificate leaf = buildCertificate(keyPair, keybox, params, issuer, securityLevel, uid);
 
@@ -204,8 +203,16 @@ public final class CertificateGenerator {
         }
         builder.addExtension(buildAttestExtension(params, securityLevel, uid));
 
-        boolean ecSigner = "EC".equalsIgnoreCase(keybox.keyPair.getPrivate().getAlgorithm());
-        String sigAlg = ecSigner ? "SHA256withECDSA" : "SHA256withRSA";
+        String issuerAlgorithm = keybox.keyPair.getPrivate().getAlgorithm();
+        String sigAlg;
+        if ("EC".equalsIgnoreCase(issuerAlgorithm)) {
+            sigAlg = "SHA256withECDSA";
+        } else if ("RSA".equalsIgnoreCase(issuerAlgorithm)) {
+            sigAlg = "SHA256withRSA";
+        } else {
+            throw new java.security.InvalidKeyException(
+                    "Unsupported issuer signing key algorithm: " + issuerAlgorithm);
+        }
         ContentSigner signer = CertificateHacker.createBCSigner(sigAlg, keybox.keyPair.getPrivate());
 
         X509CertificateHolder holder = builder.build(signer);
@@ -299,7 +306,7 @@ public final class CertificateGenerator {
                 }
             }
             try {
-                sw.put(709, createApplicationId(uid));
+                sw.put(709, createApplicationId(uid, params.packages));
             } catch (Throwable e) {
                 Log.w(TAG, "Failed to create application ID", e);
             }
@@ -360,7 +367,8 @@ public final class CertificateGenerator {
         return bits;
     }
 
-    private static DEROctetString createApplicationId(int uid) throws Throwable {
+    private static DEROctetString createApplicationId(int uid, String[] knownPackages)
+            throws Throwable {
         Context context = ActivityThread.currentApplication();
         if (context == null && ActivityThread.currentActivityThread() != null) {
             context = ActivityThread.currentActivityThread().getSystemContext();
@@ -374,7 +382,10 @@ public final class CertificateGenerator {
             throw new IllegalStateException("createApplicationId: PackageManager not found!");
         }
 
-        String[] packages = pm.getPackagesForUid(uid);
+        String[] packages = uid == Process.myUid() ? knownPackages : null;
+        if (packages == null || packages.length == 0) {
+            packages = pm.getPackagesForUid(uid);
+        }
         if (packages == null || packages.length == 0) {
             throw new IllegalStateException("No packages found for UID: " + uid);
         }
