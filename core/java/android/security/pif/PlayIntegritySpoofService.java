@@ -116,7 +116,6 @@ public final class PlayIntegritySpoofService {
     public static synchronized PlayIntegritySpoofService getInstance() {
         if (sInstance == null) {
             sInstance = new PlayIntegritySpoofService();
-            sInstance.ensureLoaded();
         }
         return sInstance;
     }
@@ -149,6 +148,13 @@ public final class PlayIntegritySpoofService {
         mLastLoadAttempt = SystemClock.uptimeMillis();
         mBuildFields.clear();
         mConfigLoaded = false;
+        mVerboseLogs = 0;
+        mSpoofBuild = true;
+        mSpoofProvider = false;
+        mSpoofSignature = false;
+        mSpoofVendingFinger = "0";
+        mSpoofVendingSdk = 0;
+        mDebug = false;
 
         IActivityManager am = ActivityManager.getService();
         if (am == null) {
@@ -186,6 +192,15 @@ public final class PlayIntegritySpoofService {
                 parseProp(content);
             }
 
+            if (mBuildFields.isEmpty() && mSpoofVendingSdk == 0
+                    && (mSpoofVendingFinger == null || mSpoofVendingFinger.isEmpty()
+                            || "0".equals(mSpoofVendingFinger)
+                            || "false".equalsIgnoreCase(mSpoofVendingFinger))) {
+                mConfigLoaded = false;
+                Log.w(TAG, "PIF config contains no usable fields, ignoring");
+                return;
+            }
+
             deriveFieldsFromFingerprint();
             deriveSecurityPatchAndInitialSdk();
 
@@ -200,6 +215,7 @@ public final class PlayIntegritySpoofService {
             mConfigLoaded = true;
             Log.i(TAG, "PIF config loaded, fields=" + mBuildFields.size());
         } catch (Throwable e) {
+            mBuildFields.clear();
             Log.e(TAG, "Failed to load PIF config", e);
         }
     }
@@ -291,7 +307,7 @@ public final class PlayIntegritySpoofService {
         }
     }
 
-    private void parseJson(String content) {
+    private void parseJson(String content) throws IOException {
         try (JsonReader reader = new JsonReader(new StringReader(content))) {
             reader.beginObject();
             while (reader.hasNext()) {
@@ -307,6 +323,11 @@ public final class PlayIntegritySpoofService {
                     case NULL:
                         reader.nextNull();
                         continue;
+                    case BEGIN_OBJECT:
+                    case BEGIN_ARRAY:
+                        if (mVerboseLogs > 0) Log.d(TAG, "Skipping nested value for " + key);
+                        reader.skipValue();
+                        continue;
                     default:
                         value = reader.nextString();
                         break;
@@ -314,8 +335,6 @@ public final class PlayIntegritySpoofService {
                 processKeyValue(key, value);
             }
             reader.endObject();
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to parse JSON config", e);
         }
     }
 
@@ -379,8 +398,12 @@ public final class PlayIntegritySpoofService {
         }
     }
 
+    public static boolean isTargetProcess(String processName) {
+        return DROIDGUARD_PACKAGE.equals(processName) || VENDING_PACKAGE.equals(processName);
+    }
+
     public boolean shouldSpoof(String processName) {
-        if (!DROIDGUARD_PACKAGE.equals(processName) && !VENDING_PACKAGE.equals(processName)) {
+        if (!isTargetProcess(processName)) {
             return false;
         }
         ensureLoaded();
@@ -692,7 +715,7 @@ public final class PlayIntegritySpoofService {
             int oldValue = field.getInt(null);
             if (oldValue != targetSdk) {
                 setStaticField(field, targetSdk);
-                Log.d(TAG + "/Java:DG", "[SDK_INT]: " + oldValue + " -> " + targetSdk);
+                Log.d(TAG + "/Java:PS", "[SDK_INT]: " + oldValue + " -> " + targetSdk);
             }
         } catch (Exception e) {
             Log.e(TAG, "Failed to spoof SDK_INT", e);
@@ -707,18 +730,12 @@ public final class PlayIntegritySpoofService {
             return;
         }
 
-        Field field;
-        try {
-            if (hasField(Build.class, fieldName)) {
-                field = Build.class.getDeclaredField(fieldName);
-            } else if (hasField(Build.VERSION.class, fieldName)) {
-                field = Build.VERSION.class.getDeclaredField(fieldName);
-            } else {
-                if (mVerboseLogs > 1) Log.d(TAG, "Field not found: " + fieldName);
-                return;
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to locate field " + fieldName, e);
+        Field field = getDeclaredField(Build.class, fieldName);
+        if (field == null) {
+            field = getDeclaredField(Build.VERSION.class, fieldName);
+        }
+        if (field == null) {
+            if (mVerboseLogs > 1) Log.d(TAG, "Field not found: " + fieldName);
             return;
         }
 
@@ -748,7 +765,9 @@ public final class PlayIntegritySpoofService {
             }
 
             setStaticField(field, newValue);
-            Log.d(TAG + "/Java:" + logSuffix, "[" + fieldName + "]: " + oldValue + " -> " + value);
+            if (mVerboseLogs > 0 || mDebug) {
+                Log.d(TAG + "/Java:" + logSuffix, "[" + fieldName + "]: " + oldValue + " -> " + value);
+            }
 
         } catch (Exception e) {
             Log.e(TAG, "Failed to spoof " + fieldName, e);
@@ -757,11 +776,12 @@ public final class PlayIntegritySpoofService {
         }
     }
 
-    private boolean hasField(Class<?> clazz, String fieldName) {
-        for (Field f : clazz.getDeclaredFields()) {
-            if (f.getName().equals(fieldName)) return true;
+    private static Field getDeclaredField(Class<?> clazz, String fieldName) {
+        try {
+            return clazz.getDeclaredField(fieldName);
+        } catch (NoSuchFieldException e) {
+            return null;
         }
-        return false;
     }
 
     public boolean isSpoofSignatureEnabled() {
