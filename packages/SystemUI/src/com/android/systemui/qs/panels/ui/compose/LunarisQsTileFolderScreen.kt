@@ -178,7 +178,7 @@ internal fun ContentScope.LunarisFolderScreen(
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
             TextButton(onClick = { if (editing) stopEditing() else editing = true }) {
-                Text(stringResource(if (editing) R.string.quick_settings_done else R.string.qs_edit))
+                Text(stringResource(if (editing) R.string.quick_settings_done else R.string.qs_edit_edit_tab))
             }
         }
         if (editing) {

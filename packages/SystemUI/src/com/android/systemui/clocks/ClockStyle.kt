@@ -297,8 +297,8 @@ class ClockStyle @JvmOverloads constructor(
 
     private val keepAodClock: Boolean
         get() = dismissingAmbientClock || when (biometricUnlockController?.mode) {
-            BiometricUnlockController.MODE_WAKE_AND_UNLOCK,
-            BiometricUnlockController.MODE_WAKE_AND_UNLOCK_PULSING -> true
+            BiometricUnlockController.MODE_WAKE_AND_DISMISS,
+            BiometricUnlockController.MODE_WAKE_AND_DISMISS_PULSING -> true
             else -> false
         }
     private val clockDozeAmount: Float
@@ -1616,10 +1616,11 @@ class ClockStyle @JvmOverloads constructor(
                 put("ROND", if (profile.rounded) 100f else 0f)
             }
             val seedColor = if (profile.inheritStockSettings) baseSettings.seedColor else profile.color
-            val controller = DefaultClockProvider(LayoutInflater.from(context), resources,
-                com.android.systemui.shared.Flags.clockReactiveVariants(),
-                context.getSystemService(Vibrator::class.java))
-                .createClock(context, ClockSettings(DEFAULT_CLOCK_ID, seedColor, axes))
+            val controller = DefaultClockProvider(
+                LayoutInflater.from(context),
+                resources,
+                context.getSystemService(Vibrator::class.java),
+            ).createClock(context, ClockSettings(DEFAULT_CLOCK_ID, seedColor, axes))
             stockClockController = controller
             controller.initialize(true, 0f, 0f)
             val face = if (profile.small) controller.smallClock else controller.largeClock

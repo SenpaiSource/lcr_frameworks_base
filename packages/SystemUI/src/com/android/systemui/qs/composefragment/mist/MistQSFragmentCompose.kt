@@ -927,11 +927,7 @@ constructor(
         view?.viewRootImpl?.let(dialogTransitionAnimator::cancelExitAnimations)
     }
 
-    override fun setHeaderListening(listening: Boolean) {
-        // Not needed, header will start listening as soon as it's composed.
-    }
-
-    override fun notifyCustomizeChanged() {
+    fun notifyCustomizeChanged() {
         // Not needed, the Compose editor state is observed directly.
     }
 
@@ -943,11 +939,11 @@ constructor(
         viewModel.collapseExpandAccessibilityAction = action
     }
 
-    override fun getHeightDiff(): Int {
+    fun getHeightDiff(): Int {
         return viewModel.heightDiff
     }
 
-    override fun getHeader(): View? {
+    fun getHeader(): View? {
         return null
     }
 

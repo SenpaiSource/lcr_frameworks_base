@@ -69,43 +69,6 @@ import com.android.systemui.volume.ui.compose.slider.Slider
 import com.android.systemui.volume.ui.compose.slider.SliderIcon
 import com.google.common.annotations.VisibleForTesting
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun VolumeSlider(
-    state: SliderState,
-    onValueChange: (newValue: Float) -> Unit,
-    onIconTapped: () -> Unit,
-    sliderColors: PlatformSliderColors,
-    modifier: Modifier = Modifier,
-    hapticsViewModelFactory: SliderHapticsViewModel.Factory?,
-    onValueChangeFinished: (() -> Unit)? = null,
-    button: (@Composable RowScope.() -> Unit)? = null,
-    showLabel: Boolean = true,
-    dimensions: VolumeSliderDimensions = VolumeSliderDimensions.Defaults,
-    materialSliderColors: SliderColors = SystemUISliderColors.Defaults,
-) {
-    Column(
-        modifier =
-            modifier
-                .borderOnFocus(
-                    color = MaterialTheme.colorScheme.secondary,
-                    cornerSize = CornerSize(SliderTrackRoundedCorner),
-                )
-                .animateContentSize()
-    ) {
-        if (showLabel) {
-            Text(
-                text = state.label,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = dimensions.verticalPadding),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
 @Composable
 private fun ActiveSliderTrackBlur(
     valueFraction: Float,
@@ -151,6 +114,44 @@ private fun activeSliderBlurColor(isEnabled: Boolean): Color =
     } else {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun VolumeSlider(
+    state: SliderState,
+    onValueChange: (newValue: Float) -> Unit,
+    onIconTapped: () -> Unit,
+    sliderColors: PlatformSliderColors,
+    modifier: Modifier = Modifier,
+    hapticsViewModelFactory: SliderHapticsViewModel.Factory?,
+    onValueChangeFinished: (() -> Unit)? = null,
+    button: (@Composable RowScope.() -> Unit)? = null,
+    showLabel: Boolean = true,
+    dimensions: VolumeSliderDimensions = VolumeSliderDimensions.Defaults,
+    materialSliderColors: SliderColors = SystemUISliderColors.Defaults,
+) {
+    Column(
+        modifier =
+            modifier
+                .borderOnFocus(
+                    color = MaterialTheme.colorScheme.secondary,
+                    cornerSize = CornerSize(SliderTrackRoundedCorner),
+                )
+                .animateContentSize()
+    ) {
+        if (showLabel) {
+            Text(
+                text = state.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = dimensions.verticalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (state is SliderState.Empty) {
                 // reserve the space for the slider to avoid excess resizing
                 Spacer(modifier = Modifier.weight(1f).height(dimensions.thumbHeight))
@@ -278,51 +279,6 @@ private fun activeSliderBlurColor(isEnabled: Boolean): Color =
     }
 }
 
-@Composable
-private fun ActiveSliderTrackBlur(
-    valueFraction: Float,
-    isEnabled: Boolean,
-    trackHeight: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val fraction = valueFraction.coerceIn(0f, 1f)
-    if (fraction <= 0f) return
-    val alignment =
-        if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
-            Alignment.CenterEnd
-        } else {
-            Alignment.CenterStart
-        }
-    Box(
-        modifier = modifier,
-        contentAlignment = alignment,
-    ) {
-        AxBlurSurface(
-            modifier = Modifier
-                .fillMaxWidth(fraction)
-                .height(trackHeight),
-            shape = activeSliderTrackShape(SliderTrackRoundedCorner),
-            cornerRadius = 0.dp,
-            surfaceColor = activeSliderBlurColor(isEnabled),
-        )
-    }
-}
-
-private fun activeSliderTrackShape(radius: Dp): RoundedCornerShape =
-    RoundedCornerShape(
-        topStart = radius,
-        bottomStart = radius,
-        topEnd = 0.dp,
-        bottomEnd = 0.dp,
-    )
-
-@Composable
-private fun activeSliderBlurColor(isEnabled: Boolean): Color =
-    if (isEnabled) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-    }
 @VisibleForTesting
 object VolumeSlidersMotionTestKeys {
     const val ACTIVE_ICON_TAG = "Volume_Slider_activeStartIcon"

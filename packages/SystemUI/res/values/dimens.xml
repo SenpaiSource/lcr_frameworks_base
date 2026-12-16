@@ -147,6 +147,7 @@
 
     <!-- Height of the icon container views in the status bar -->
     <dimen name="status_bar_icon_container_height">@dimen/status_bar_icon_size_sp</dimen>
+    <dimen name="status_bar_system_icons_height">@dimen/status_bar_icon_size_sp</dimen>
 
     <!-- New sp height of notification icons in the status bar -->
     <dimen name="status_bar_icon_size_sp">@*android:dimen/status_bar_icon_size_sp</dimen>
@@ -576,6 +577,7 @@
     <dimen name="qs_footer_actions_top_padding">8dp</dimen>
     <dimen name="qs_footer_actions_bottom_padding">4dp</dimen>
     <dimen name="qs_footer_action_inset_negative">-4dp</dimen>
+    <dimen name="qs_footer_action_corner_radius">20dp</dimen>
 
     <!-- 3/4 of icon width 20dpx20dp -->
     <dimen name="qs_footer_tuner_icon_translation">15dp</dimen>
@@ -1132,7 +1134,6 @@
     <dimen name="global_actions_button_padding">38dp</dimen>
     <dimen name="global_actions_blur_radius">34dp</dimen>
     <dimen name="global_actions_corner_radius">28dp</dimen>
-    <dimen name="global_actions_blur_radius">34dp</dimen>
     <dimen name="global_actions_lite_padding">24dp</dimen>
     <dimen name="global_actions_info_margin">32dp</dimen>
 

@@ -73,6 +73,8 @@ import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.axdynamicbar.shared.*
 import androidx.compose.ui.graphics.graphicsLayer
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.chips.ui.viewmodel.rememberChronometerState
+import com.android.systemui.statusbar.chips.ui.viewmodel.toFormatter
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -263,16 +265,6 @@ private fun AospChipPillIcon(
                     tint = color,
                     modifier = Modifier.size(SizeBadge),
                 )
-            }
-            is OngoingActivityChipModel.ChipIcon.StatusBarView -> {
-                val drawable = renderIcon.impl.drawable
-                if (drawable != null) {
-                    Image(
-                        bitmap = drawable.toScaledBitmap(SizeBadge),
-                        contentDescription = null,
-                        modifier = Modifier.size(SizeBadge),
-                    )
-                }
             }
             is OngoingActivityChipModel.ChipIcon.StatusBarNotificationIcon -> {
                 val drawable = remember(event.active.managingPackageName) {
@@ -1254,30 +1246,23 @@ private fun AospChipText(event: IslandEvent.AospChip, modifier: Modifier, overri
                 style = PillMono,
                 modifier = modifier,
             )
+        is OngoingActivityChipModel.Content.TextVariants -> {
+            val text = c.textVariants.firstOrNull().orEmpty()
+            if (text.isNotBlank()) MarqueeLabel(text, color, modifier)
+        }
         is OngoingActivityChipModel.Content.IconOnly -> {}
     }
 }
 
 @Composable
 private fun AospChipTimerText(content: OngoingActivityChipModel.Content.Timer, color: Color, modifier: Modifier) {
-    var elapsedMs by remember(content.startTimeMs, content.isEventInFuture, content.timeSource) {
-        mutableLongStateOf(aospTimerElapsedMs(content))
-    }
-    LaunchedEffect(content.startTimeMs, content.isEventInFuture, content.timeSource) {
-        while (true) {
-            elapsedMs = aospTimerElapsedMs(content)
-            delay(1000L - abs(content.startTimeMs - content.timeSource.getCurrentTime()) % 1000L)
-        }
-    }
-    Text(formatCountdownLong(elapsedMs), color = color, style = PillMono, modifier = modifier)
-}
-
-private fun aospTimerElapsedMs(content: OngoingActivityChipModel.Content.Timer): Long {
-    val now = content.timeSource.getCurrentTime()
-    return if (content.isEventInFuture) {
-        (content.startTimeMs - now).coerceAtLeast(0L)
-    } else {
-        (now - content.startTimeMs).coerceAtLeast(0L)
+    val timerState = rememberChronometerState(
+        chronometer = content.value,
+        formatter = content.format.toFormatter(),
+        timeSource = content.timeSource,
+    )
+    timerState.currentTimeText?.let { text ->
+        Text(text, color = color, style = PillMono, modifier = modifier)
     }
 }
 

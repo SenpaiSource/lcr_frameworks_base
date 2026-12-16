@@ -158,7 +158,8 @@ constructor(
     override suspend fun loadImage(@DrawableRes resId: Int, context: Context): Icon.Loaded {
         return imageLoader
             .loadDrawable(
-                android.graphics.drawable.Icon.createWithResource(context, resId),
+                icon = android.graphics.drawable.Icon.createWithResource(context, resId),
+                context = context,
                 maxHeight = 200,
                 maxWidth = 200,
             )!!

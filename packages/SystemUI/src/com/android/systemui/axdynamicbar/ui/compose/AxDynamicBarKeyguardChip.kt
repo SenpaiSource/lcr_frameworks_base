@@ -3,6 +3,8 @@
 package com.android.systemui.axdynamicbar.ui.compose
 
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
+import com.android.systemui.statusbar.chips.ui.viewmodel.rememberChronometerState
+import com.android.systemui.statusbar.chips.ui.viewmodel.toFormatter
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.view.HapticFeedbackConstants
@@ -1357,6 +1359,10 @@ private fun AospKeyguardChipText(
             style = PillMono,
             modifier = modifier,
         )
+        is OngoingActivityChipModel.Content.TextVariants -> {
+            val text = content.textVariants.firstOrNull().orEmpty()
+            if (text.isNotBlank()) MarqueeText(text, color, modifier)
+        }
         is OngoingActivityChipModel.Content.IconOnly -> Unit
     }
 }
@@ -1367,24 +1373,13 @@ private fun AospKeyguardTimerText(
     color: Color,
     modifier: Modifier,
 ) {
-    var elapsedMs by remember(content.startTimeMs, content.isEventInFuture, content.timeSource) {
-        mutableLongStateOf(aospTimerElapsedMs(content))
-    }
-    LaunchedEffect(content.startTimeMs, content.isEventInFuture, content.timeSource) {
-        while (true) {
-            elapsedMs = aospTimerElapsedMs(content)
-            delay(1000L - abs(content.startTimeMs - content.timeSource.getCurrentTime()) % 1000L)
-        }
-    }
-    Text(formatCountdownLong(elapsedMs), color = color, style = PillMono, modifier = modifier)
-}
-
-private fun aospTimerElapsedMs(content: OngoingActivityChipModel.Content.Timer): Long {
-    val now = content.timeSource.getCurrentTime()
-    return if (content.isEventInFuture) {
-        (content.startTimeMs - now).coerceAtLeast(0L)
-    } else {
-        (now - content.startTimeMs).coerceAtLeast(0L)
+    val timerState = rememberChronometerState(
+        chronometer = content.value,
+        formatter = content.format.toFormatter(),
+        timeSource = content.timeSource,
+    )
+    timerState.currentTimeText?.let { text ->
+        Text(text, color = color, style = PillMono, modifier = modifier)
     }
 }
 

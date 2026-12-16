@@ -80,7 +80,6 @@ import com.android.systemui.keyguard.ui.viewmodel.LockscreenToDreamingTransition
 import com.android.systemui.keyguard.ui.viewmodel.PrimaryBouncerToDreamingTransitionViewModel;
 import com.android.systemui.keyguard.ui.viewmodel.PrimaryBouncerToGoneTransitionViewModel;
 import com.android.systemui.media.controls.domain.pipeline.MediaDataManager;
-import com.android.systemui.qs.flags.QSComposeFragment;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.scene.shared.model.Scenes;
@@ -858,8 +857,8 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         // to do the same when you're just showing the brightness mirror.
         mNeedsDrawableColorUpdate = state != ScrimState.BRIGHTNESS_MIRROR;
 
-        mAllowScrimColorsSwitch = !QSComposeFragment.isEnabled()
-            || (oldState != ScrimState.BRIGHTNESS_MIRROR && mNeedsDrawableColorUpdate);
+        mAllowScrimColorsSwitch =
+                oldState != ScrimState.BRIGHTNESS_MIRROR && mNeedsDrawableColorUpdate;
 
         // The device might sleep if it's entering AOD, we need to make sure that
         // the animation plays properly until the last frame.

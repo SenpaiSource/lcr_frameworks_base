@@ -329,7 +329,7 @@ private fun BoxMediaControls(
             val ringSize = minOf(74.dp, maxWidth * (74f / 170f), maxHeight)
             val sideSize = minOf(48.dp, (maxWidth - ringSize) / 2, maxHeight)
             val controlIconSize = ringSize * (28f / 74f)
-            if (session?.actionButtonLayout == MediaCardActionButtonLayout.SecondaryActionsOnly) {
+            if (session?.actionButtonLayout is MediaCardActionButtonLayout.SecondaryActionsOnly) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement =

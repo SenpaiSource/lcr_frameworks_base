@@ -19,7 +19,9 @@ package com.android.systemui.statusbar.featurepods.av.domain.interactor
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.privacy.PrivacyType
 import com.android.systemui.shade.data.repository.PrivacyChipRepository
-import com.android.systemui.statusbar.data.repository.StatusBarModeRepositoryStore
+import android.view.Display
+import com.android.app.displaylib.PerDisplayRepository
+import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent
 import com.android.systemui.statusbar.featurepods.av.shared.model.AvControlsChipModel
 import com.android.systemui.statusbar.featurepods.av.shared.model.SensorActivityModel
 import javax.inject.Inject
@@ -67,7 +69,7 @@ class AvControlsChipInteractorImpl
 constructor(
     @Background backgroundScope: CoroutineScope,
     private val privacyChipRepository: PrivacyChipRepository,
-    statusBarModeRepositoryStore: StatusBarModeRepositoryStore,
+    private val displaySubcomponentRepo: PerDisplayRepository<SystemUIDisplaySubcomponent>,
 ) : AvControlsChipInteractor {
     private val _isEnabled = MutableStateFlow(true)
     override val isEnabled = _isEnabled.asStateFlow()
@@ -92,7 +94,7 @@ constructor(
             )
 
     override val isShowingAvChip: StateFlow<Boolean> =
-        combine(model, statusBarModeRepositoryStore.defaultDisplay.isInFullscreenMode) {
+        combine(model, displaySubcomponentRepo[Display.DEFAULT_DISPLAY]!!.statusBarModeRepo.isInFullscreenMode) {
                 chipModel: AvControlsChipModel,
                 isInFullscreenMode: Boolean ->
                 when (chipModel.sensorActivityModel) {

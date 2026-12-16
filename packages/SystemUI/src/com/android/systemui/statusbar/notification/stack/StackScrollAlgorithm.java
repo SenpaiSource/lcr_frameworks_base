@@ -542,7 +542,7 @@ public class StackScrollAlgorithm {
                         FooterView.FooterViewState footerState =
                                 (FooterView.FooterViewState) footerView.getViewState();
                         footerState.height = footerView.getMeasuredHeight();
-                        footerState.setYTranslation(stack.getSideFooterY());
+                        footerState.setYTranslation(stack.getSideFooterY(), "side footer");
                         footerState.setAlpha(interpolateFooterAlpha(ambientState), "side footer");
                         footerState.hidden = footerView.shouldBeHidden()
                                 || !ambientState.isShadeExpanded();

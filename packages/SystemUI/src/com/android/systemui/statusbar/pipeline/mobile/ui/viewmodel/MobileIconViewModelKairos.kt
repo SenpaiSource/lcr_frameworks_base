@@ -18,8 +18,6 @@ package com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel
 
 import com.android.settingslib.R as settingsLibR
 import com.android.settingslib.mobile.TelephonyIcons
-import com.android.systemui.Flags.statusBarStaticInoutIndicators
-import com.android.systemui.KairosBuilder
 import com.android.systemui.activated
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon

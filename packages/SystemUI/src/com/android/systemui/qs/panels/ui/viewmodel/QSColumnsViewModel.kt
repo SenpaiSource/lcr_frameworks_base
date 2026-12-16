@@ -62,9 +62,8 @@ constructor(
         largeTileSpanInteractor.useExtraLargeTiles.hydratedStateOf(initialValue = false)
 
     private val classicStyle by
-        hydrator.hydratedStateOf(
+        largeTileSpanInteractor.classicStyle.hydratedStateOf(
             traceName = "classicStyle",
-            source = largeTileSpanInteractor.classicStyle,
             initialValue = false,
         )
 

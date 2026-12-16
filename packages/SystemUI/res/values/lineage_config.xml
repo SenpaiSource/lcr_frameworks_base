@@ -15,6 +15,12 @@
      limitations under the License.
 -->
 <resources>
+    <!-- Whether to enable MediaTek-specific optical dimming for UDFPS -->
+    <bool name="config_udfpsMtkGhbmDimming">false</bool>
+
+    <!-- Name of the UDFPS HBM DimLayer for the HWComposer -->
+    <string name="config_udfpsHbmDimLayer" translatable="false">OnScreenFingerprintDimLayer</string>
+
     <!-- Color of the UDFPS pressed view -->
 
     <!-- Whether to enable framework dimming for UDFPS -->

@@ -695,12 +695,6 @@ constructor(
                 }
 
                 // First check basic heads up state.
-                val shouldHeadsUpEver =
-                    mVisualInterruptionDecisionProvider
-                        .makeAndLogHeadsUpDecision(entry)
-                        .shouldInterrupt &&
-                        !dynamicIslandStateRepository.shouldSuppressCallHeadsUp(entry.sbn)
-                val shouldHeadsUpAgain = shouldHunAgain(entry)
                 val isHeadsUpEntry = mHeadsUpManager.isHeadsUpEntry(entry.key)
                 val isPinnedByUser = mHeadsUpManager.isPinnedByUser(entry.key)
                 val isBinding = isEntryBinding(entry)
@@ -719,9 +713,10 @@ constructor(
                 // to ensure we continue to show the heads up without starting it again.
                 val shouldHeadsUpEver =
                     isSilentSystemServerUpdateDuringHeadsUp ||
-                        mVisualInterruptionDecisionProvider
+                        (mVisualInterruptionDecisionProvider
                             .makeAndLogHeadsUpDecision(entry)
-                            .shouldInterrupt
+                            .shouldInterrupt &&
+                            !dynamicIslandStateRepository.shouldSuppressCallHeadsUp(entry.sbn))
                 val shouldHeadsUpAgain =
                     !isSilentSystemServerUpdateDuringHeadsUp && shouldHunAgain(entry)
 

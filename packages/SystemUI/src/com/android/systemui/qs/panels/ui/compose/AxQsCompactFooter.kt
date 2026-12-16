@@ -152,7 +152,7 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
     val count = viewModel.foregroundServicesCount
     if (security == null && count <= 0) return
     val text =
-        security?.text
+        security?.model?.text
             ?: remember(context.resources, count) {
                 icuMessageFormat(context.resources, R.string.fgs_manager_footer_label, count)
             }
@@ -192,7 +192,7 @@ private fun CompactFooterInfo(viewModel: ToolbarViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (security != null) {
-                SystemUiIcon(security.icon, tint = textColor, modifier = Modifier.size(16.dp))
+                SystemUiIcon(security.model.icon, tint = textColor, modifier = Modifier.size(16.dp))
             } else {
                 Icon(
                     Icons.Outlined.Info,

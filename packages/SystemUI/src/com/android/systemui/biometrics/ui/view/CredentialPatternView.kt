@@ -65,11 +65,11 @@ fun CredentialPatternView(
 
                             override fun onPatternCleared() {}
 
-                            override fun onPatternCellAdded(pattern: List<Cell>?) {
+                            override fun onPatternCellAdded(pattern: List<Cell>, inputMode: LockPatternView.InputMode) {
                                 onPatternCellAdded()
                             }
 
-                            override fun onPatternDetected(pattern: List<Cell>) {
+                            override fun onPatternDetected(pattern: List<Cell>, patternSize: Byte) {
                                 if (pattern.isEmpty()) return
 
                                 isEnabled = false

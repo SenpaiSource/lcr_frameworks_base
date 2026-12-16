@@ -98,7 +98,6 @@ import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.ui.view.WindowRootView
 import com.android.systemui.shade.ui.composable.VariableDayDate
-import com.android.systemui.statusbar.AlphaOptimizedLinearLayout
 import com.android.systemui.statusbar.StatusBarAlwaysUseRegionSampling
 import com.android.systemui.axdynamicbar.ui.AxDynamicBarChipViewModel
 import com.android.systemui.axdynamicbar.ui.compose.AxDynamicBarStatusBarChip
@@ -134,7 +133,7 @@ import com.android.systemui.statusbar.pipeline.shared.ui.binder.HomeStatusBarVie
 import com.android.systemui.statusbar.pipeline.shared.ui.view.SystemStatusIconsLayoutHelper
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel.HomeStatusBarViewModelFactory
-import com.android.systemui.statusbar.policy.Clock
+import com.android.systemui.statusbar.policy.Clock as LegacyClock
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIcons
@@ -495,7 +494,7 @@ private fun addStartSideComposable(
         phoneStatusBarView.requireViewById<LinearLayout>(R.id.status_bar_start_side_except_heads_up)
     val startSideContainerView =
         phoneStatusBarView.requireViewById<View>(R.id.status_bar_start_side_container)
-    val clockView = phoneStatusBarView.requireViewById<Clock>(R.id.clock)
+    val clockView = phoneStatusBarView.requireViewById<LegacyClock>(R.id.clock)
 
     val composeView =
         ComposeView(context).apply {

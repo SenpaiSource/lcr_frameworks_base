@@ -49,6 +49,7 @@ class ShadeStartable
 @Inject
 constructor(
     @Application private val applicationScope: CoroutineScope,
+    @Application private val context: Context,
     @ShadeTouchLog private val touchLog: LogBuffer,
     private val shadeInteractorProvider: Provider<ShadeInteractor>,
     private val shadeModeInteractorProvider: Provider<ShadeModeInteractor>,
@@ -68,12 +69,13 @@ constructor(
             combine(
                 shadeInteractor.shadeExpansion,
                 shadeInteractor.qsExpansion,
-                shadeRepository.legacyShadeExpansion,
-            ) { shade, qs, panel ->
-                if (SceneContainerFlag.isEnabled) (shade + qs).coerceIn(0f, 1f)
-                else if (shade > 0f || qs > 0f) panel else 0f
+            ) { shade, qs ->
+                (shade + qs).coerceIn(0f, 1f)
             }.collect {
-                HomeClockProvider.setShadeExpansion(context.display?.displayId ?: Display.DEFAULT_DISPLAY, it)
+                HomeClockProvider.setShadeExpansion(
+                    context.display?.displayId ?: Display.DEFAULT_DISPLAY,
+                    it,
+                )
             }
         }
         logTouchesTo(touchLog)

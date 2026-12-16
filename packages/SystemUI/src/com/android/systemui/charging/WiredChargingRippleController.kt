@@ -156,6 +156,7 @@ constructor(
                         startRippleWithDebounce()
                     }
                     pluggedIn = nowPluggedIn
+                }
             }
         batteryController.addCallback(batteryStateChangeCallback)
 

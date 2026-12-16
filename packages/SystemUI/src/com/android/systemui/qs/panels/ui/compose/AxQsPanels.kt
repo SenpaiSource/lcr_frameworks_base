@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -136,7 +137,7 @@ internal fun <T> ContentScope.AxQQS(
 ) {
     val elementMotion = LocalLunarisQsElementMotion.current
     val statusBarHeight =
-        ShadeHeader.Dimensions.StatusBarHeight
+        with(LocalDensity.current) { shadeHeaderViewModel.statusBarHeightPx.toDp() }
     Column(
         modifier = modifier.fillMaxWidth().heightIn(min = if (compactStyle) 0.dp else statusBarHeight),
     ) {

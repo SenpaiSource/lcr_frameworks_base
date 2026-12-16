@@ -163,7 +163,7 @@ constructor(
     }
 
     override fun onTriggered(expandable: Expandable?): OnTriggeredResult {
-        if (!hasDefaultNotesApp()) {
+        if (!kotlinx.coroutines.runBlocking { hasDefaultNotesApp() }) {
             controller.createKeepNoteIntent()?.let { intent ->
                 return OnTriggeredResult.StartActivity(intent = intent, canShowWhileLocked = true)
             }
@@ -172,7 +172,7 @@ constructor(
         return OnTriggeredResult.Handled(true)
     }
 
-    private fun hasDefaultNotesApp(): Boolean =
+    private suspend fun hasDefaultNotesApp(): Boolean =
         isEnabled &&
             noteTaskInfoResolver.resolveInfo(
                 QUICK_AFFORDANCE,

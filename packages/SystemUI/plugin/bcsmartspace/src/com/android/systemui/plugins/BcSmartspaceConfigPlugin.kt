@@ -18,4 +18,16 @@ package com.android.systemui.plugins
 
 // TODO(b/265360975): Evaluate this plugin approach.
 /** Plugin to provide BC smartspace configuration */
-interface BcSmartspaceConfigPlugin {}
+interface BcSmartspaceConfigPlugin {
+    /** Gets default date/weather disabled status. */
+    val isDefaultDateWeatherDisabled: Boolean
+        get() = false
+
+    /** Gets if Smartspace should use ViewPager2. */
+    val isViewPager2Enabled: Boolean
+        get() = false
+
+    /** Gets if card swipe event should be logged. */
+    val isSwipeEventLoggingEnabled: Boolean
+        get() = false
+}

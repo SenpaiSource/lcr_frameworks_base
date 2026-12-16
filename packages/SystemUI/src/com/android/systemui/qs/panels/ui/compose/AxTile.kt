@@ -153,10 +153,10 @@ fun ContentScope.AxTile(
             } else {
                 baseUiState
             }
-        val isClickable = uiState.state != STATE_UNAVAILABLE
+        val isClickable = uiState.visualState != STATE_UNAVAILABLE
         val pressInteractionSource =
             interactionSource ?: remember(tile) { MutableInteractionSource() }
-        val isDualTarget = uiState.handlesSecondaryClick
+        val isDualTarget = uiState.handlesToggleClick
         val toggleInteractionSource =
             if (isDualTarget && !compact) remember(tile) { MutableInteractionSource() } else null
 
@@ -180,13 +180,13 @@ fun ContentScope.AxTile(
         val hapticEnabled = LocalAxTileHaptic.current
 
         val rim =
-            lunarisQsRim(uiState.state != STATE_UNAVAILABLE && inactiveBackgroundColor == null)
+            lunarisQsRim(uiState.visualState != STATE_UNAVAILABLE && inactiveBackgroundColor == null)
         val tileShape =
-            rim.surfaceShape(tileShapeOverride ?: animateAxQsTileShape(span, uiState.state))
-        val isActive = uiState.state == STATE_ACTIVE
+            rim.surfaceShape(tileShapeOverride ?: animateAxQsTileShape(span, uiState.visualState))
+        val isActive = uiState.visualState == STATE_ACTIVE
         val useTileActiveReveal = !useDualTargetStyle && !iconOnlyActiveColor
         val useStrokeStyle =
-            strokeStyle && useTileActiveReveal && uiState.state != STATE_UNAVAILABLE
+            strokeStyle && useTileActiveReveal && uiState.visualState != STATE_UNAVAILABLE
         val activeReveal =
             if (useTileActiveReveal) {
                 animateLunarisQsActiveReveal(
@@ -199,7 +199,7 @@ fun ContentScope.AxTile(
         val activeGradient = rememberLunarisQsGradient()
         val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
         val tileBgBrush =
-            if (inactiveBackgroundColor == null && uiState.state != STATE_UNAVAILABLE) {
+            if (inactiveBackgroundColor == null && uiState.visualState != STATE_UNAVAILABLE) {
                 tileBgGradient.backgroundBrush()
             } else {
                 null
@@ -213,7 +213,7 @@ fun ContentScope.AxTile(
                 tileBgBrush != null
             }
         val baseBackgroundColor = animateColorAsState(
-            if (useTileActiveReveal && uiState.state != STATE_UNAVAILABLE) {
+            if (useTileActiveReveal && uiState.visualState != STATE_UNAVAILABLE) {
                 inactiveBackgroundColor ?: AxTileDefaults.backgroundColor()
             } else {
                 colors.background
@@ -278,7 +278,7 @@ fun ContentScope.AxTile(
         val contentRevealModifier: Modifier
         if (enableRevealEffect) {
             val marginBottom =
-                with(LocalDensity.current) { QuickSettingsShade.Dimensions.Padding.toPx() }
+                with(LocalDensity.current) { 16.dp.toPx() }
             surfaceRevealModifier =
                 Modifier.verticalTactileSurfaceReveal(deltaY = marginBottom, label = tile.spec.spec)
             contentRevealModifier =
@@ -325,7 +325,7 @@ fun ContentScope.AxTile(
                         tile.mainClick(expandable)
                     }
                 }
-                .takeIf { !useLongClickToSettings || uiState.handlesLongClick }
+                .takeIf { !useLongClickToSettings || uiState.handlesSettingsClick }
 
             val bounceContainer = uiState.isToggleable && (compact || !isDualTarget)
             val contentBounceable = currentBounceableInfo?.bounceable
@@ -371,7 +371,7 @@ fun ContentScope.AxTile(
                             shape = tileShape,
                             enabled =
                                 LocalLunarisQsCosTileBackground.current &&
-                                    uiState.state != STATE_UNAVAILABLE,
+                                    uiState.visualState != STATE_UNAVAILABLE,
                         ),
             ) {
                 val iconProvider: Context.() -> Icon = remember(icon) { { getAxTileIcon(icon = icon) } }
@@ -416,7 +416,7 @@ fun ContentScope.AxTile(
                             if (useDualTargetStyle) {
                                 tileShape
                             } else if (span.rows == 1) {
-                                AxTileColorsDefaults.animateIconShapeAsState(uiState.state).value
+                                AxTileColorsDefaults.animateIconShapeAsState(uiState.visualState).value
                             } else {
                                 RoundedCornerShape(AxTileDefaults.InactiveCornerRadius)
                             }
@@ -436,14 +436,14 @@ fun ContentScope.AxTile(
                             iconProvider = iconProvider,
                             sideDrawable = uiState.sideDrawable,
                             showDialogIndicator = uiState.showDialogIndicator,
-                            deviceArtwork = deviceArtwork.takeIf { uiState.state == STATE_ACTIVE },
+                            deviceArtwork = deviceArtwork.takeIf { uiState.visualState == STATE_ACTIVE },
                             centeredDeviceArtwork =
                                 tile.spec.spec == "bt" &&
                                     LocalLunarisQsBluetoothTileStyle.current ==
                                         LunarisQsBluetoothTileStyle.CENTERED_ARTWORK,
                             colors = colors,
                             iconShape = iconShape,
-                            tileState = uiState.state,
+                            tileState = uiState.visualState,
                             toggleClick = secondaryClick,
                             toggleInteractionSource = toggleInteractionSource,
                             onLongClick = longClick,
@@ -477,7 +477,7 @@ private fun TileUiState.withNetworkDataUsage(
     data: LunarisQsDataUsage,
     resources: Resources,
 ): TileUiState {
-    if (state != STATE_ACTIVE) return this
+    if (visualState != STATE_ACTIVE) return this
     val title: String
     val summary: String
     when (spec) {
@@ -748,7 +748,7 @@ object AxTileColorsDefaults {
         if (iconOnlyActiveColor && !iconOnly) {
             val tileBgGradient = rememberLunarisQsTileBackgroundGradient()
             val colors =
-                when (uiState.state) {
+                when (uiState.visualState) {
                     STATE_ACTIVE -> activeDualTargetTileColors()
                     STATE_INACTIVE ->
                         inactiveTileColors().copy(
@@ -760,16 +760,16 @@ object AxTileColorsDefaults {
                 }
             return colors.copy(background = inactiveBackgroundColor ?: backgroundTileColors())
         }
-        return when (uiState.state) {
+        return when (uiState.visualState) {
             STATE_ACTIVE ->
-                if (useDualTargetStyle && uiState.handlesSecondaryClick && !iconOnly) {
+                if (useDualTargetStyle && uiState.handlesToggleClick && !iconOnly) {
                     activeDualTargetTileColors()
                 } else {
                     activeTileColors()
                 }
             STATE_INACTIVE -> {
                 val colors =
-                    if (useDualTargetStyle && uiState.handlesSecondaryClick && !iconOnly) {
+                    if (useDualTargetStyle && uiState.handlesToggleClick && !iconOnly) {
                         inactiveDualTargetTileColors()
                     } else {
                         inactiveTileColors()

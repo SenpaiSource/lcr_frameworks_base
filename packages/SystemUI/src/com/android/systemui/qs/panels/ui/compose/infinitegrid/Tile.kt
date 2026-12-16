@@ -997,8 +997,6 @@ private object TileDefaults {
                 }
             }
 
-            STATE_UNAVAILABLE -> unavailableTileColors()
-
             else -> unavailableTileColors()
         }
     }

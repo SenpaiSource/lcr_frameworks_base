@@ -144,7 +144,7 @@ fun CredentialScreen(
     }
 
     val verifyPatternAction: suspend (List<LockPatternView.Cell>) -> ByteArray? = { pattern ->
-        viewModel.checkCredential(pattern, header)
+        viewModel.checkCredential(pattern, 3.toByte(), header)
     }
 
     val handleSuccess: (ByteArray) -> Unit = { attestation ->

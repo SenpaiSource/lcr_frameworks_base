@@ -2188,7 +2188,6 @@ public class CommandQueue extends IStatusBar.Stub implements
                     }
                     break;
                 }
-<<<<<<< HEAD
                 case MSG_START_MOTION_CUES:
                     args = (SomeArgs) msg.obj;
                     ComponentName motionCuesComponentName = (ComponentName) args.arg1;

@@ -57,8 +57,6 @@ import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.screenrecord.data.repository.ScreenRecordingStartStopRepository
 import com.android.systemui.screenrecord.shared.model.ScreenRecordingParameters
-import com.android.systemui.screenrecord.domain.ScreenRecordingParameters
-import com.android.systemui.screenrecord.domain.interactor.ScreenRecordingStartStopInteractor
 import com.google.android.material.materialswitch.MaterialSwitch
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory

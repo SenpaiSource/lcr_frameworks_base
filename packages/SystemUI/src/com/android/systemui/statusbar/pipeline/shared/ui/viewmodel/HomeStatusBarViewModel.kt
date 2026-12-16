@@ -197,7 +197,7 @@ interface HomeStatusBarViewModel : Activatable {
     val popupChips: List<QuickActionChipModel>
 
     /** Dynamic Island / Music ticker popup chips shown in the centered status bar area. */
-    val dynamicIslandChips: List<PopupChipModel>
+    val dynamicIslandChips: List<PopupChipModel.Shown>
 
     val collapsePopupChips: Boolean
         get() = false
@@ -366,7 +366,7 @@ constructor(
     override val popupChips
         get() = statusBarPopupChips.shownQuickActionChips
 
-    override val dynamicIslandChips: List<PopupChipModel>
+    override val dynamicIslandChips: List<PopupChipModel.Shown>
         get() = dynamicIslandPopupChips.shownPopupChips
 
     override val collapsePopupChips
@@ -376,91 +376,7 @@ constructor(
         get() = dynamicIslandPopupChips.mediaTransitionChip
 
     override val eventTransitionChip
-        get() = statusBarPopupChips.eventTransitionChip
-
-    private val isShadeExpandedEnough =
-        // Keep the status bar visible while the shade is just starting to open or while a HUN is
-        // being dragged on (b/412820391), but otherwise hide it so that the status bar doesn't draw
-        // while it can't be seen. See b/394257529#comment24.
-        shadeInteractor.anyExpansion
-            .map { it >= 0.4 }
-            .distinctUntilChanged()
-            .logDiffsForTable(
-                tableLogBuffer = tableLogger,
-                columnName = COL_SHADE_EXPANDED_ENOUGH,
-                initialValue = false,
-            )
-            .stateIn(bgDisplayScope, SharingStarted.WhileSubscribed(), initialValue = false)
-
-    /**
-     * Whether the display of this statusbar has the shade window (that is hosting shade container
-     * and lockscreen, among other things).
-     */
-    private val isShadeWindowOnThisDisplay =
-        if (ShadeWindowGoesAround.isEnabled) {
-            shadeDisplaysInteractor.get().displayId.map { shadeDisplayId ->
-                thisDisplayId == shadeDisplayId
-            }
-        } else {
-            // Shade doesn't move anywhere, it is always on the default display.
-            flowOf(thisDisplayId == Display.DEFAULT_DISPLAY)
-        }
-
-    private val isShadeVisibleOnAnyDisplay =
-        if (SceneContainerFlag.isEnabled) {
-            sceneInteractor.currentOverlays.map { currentOverlays ->
-                (Overlays.NotificationsShade in currentOverlays ||
-                    Overlays.QuickSettingsShade in currentOverlays)
-            }
-        } else {
-            isShadeExpandedEnough
-        }
-
-    private val isShadeVisibleOnThisDisplay: Flow<Boolean> =
-        combine(isShadeWindowOnThisDisplay, isShadeVisibleOnAnyDisplay) {
-            hasShade,
-            isShadeVisibleOnAnyDisplay ->
-            hasShade && isShadeVisibleOnAnyDisplay
-        }
-
-    /** Whether keyguard is transitioning from Gone to Dreaming. */
-    private val isTransitioningFromGoneToDream: Flow<Boolean> =
-        keyguardTransitionInteractor
-            .isInTransition(
-                Edge.create(from = Scenes.Gone, to = DREAMING),
-                edgeWithoutSceneContainer = Edge.create(from = GONE, to = DREAMING),
-            )
-            .distinctUntilChanged()
-            .logDiffsForTable(
-                tableLogBuffer = tableLogger,
-                columnName = COL_GONE_TO_DREAM,
-                initialValue = false,
-            )
-            .flowOn(bgDispatcher)
-
-    private val isHomeStatusBarAllowedByScene: Flow<Boolean> =
-        combine(
-                sceneInteractor.currentScene,
-                isShadeVisibleOnAnyDisplay,
-                occlusionInteractor.isKeyguardOccluded,
-                isShadeWindowOnThisDisplay,
-            ) { currentScene, isShadeVisibleOnAnyDisplay, isOccluded, isShadeWindowOnThisDisplay ->
-                if (isOccluded) {
-                    true
-                } else if (isShadeWindowOnThisDisplay) {
-                    currentScene == Scenes.Gone && !isShadeVisibleOnAnyDisplay
-                } else {
-                    // When the shade is visible on another display,
-                    // allow the home status bar on the current display.
-                    currentScene == Scenes.Gone || isShadeVisibleOnAnyDisplay
-                }
-            }
-            .distinctUntilChanged()
-            .logDiffsForTable(
-                tableLogBuffer = tableLogger,
-                columnName = COL_ALLOWED_BY_SCENE,
-                initialValue = false,
-            )
+        get() = dynamicIslandPopupChips.eventTransitionChip
 
     override val areNotificationsLightsOut: Flow<Boolean> =
         combine(

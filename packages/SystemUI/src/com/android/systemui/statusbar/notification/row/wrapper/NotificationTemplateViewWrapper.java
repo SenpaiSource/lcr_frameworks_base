@@ -199,9 +199,9 @@ public class NotificationTemplateViewWrapper extends NotificationHeaderViewWrapp
         if (mProgressBar == null) {
             return;
         }
-        StatusBarNotification sbn = NotificationBundleUi.isEnabled()
+        StatusBarNotification sbn = mRow.getEntryAdapter() != null
                 ? mRow.getEntryAdapter().getSbn()
-                : mRow.getEntryLegacy().getSbn();
+                : null;
         if (sbn != null && sbn.getNotification().extras.getBoolean(
                 Notification.EXTRA_PROGRESS_INDETERMINATE, false)) {
             mProgressBar.setIndeterminate(running);

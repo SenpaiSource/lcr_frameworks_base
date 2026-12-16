@@ -76,16 +76,15 @@ sealed class BatteryViewModel(
         )
 
     val shouldShowBoltInTextMode: Boolean by
-    hydrator.hydratedStateOf(
-        traceName = "shouldShowBoltInTextMode",
-        initialValue = false,
-        source = combine(
+        combine(
             interactor.batteryIconStyle.map { it == BatteryRepository.ICON_STYLE_TEXT },
-            interactor.isCharging
+            interactor.isCharging,
         ) { isTextMode, charging ->
             isTextMode && charging
-        }
-    )
+        }.hydratedStateOf(
+            traceName = "shouldShowBoltInTextMode",
+            initialValue = false,
+        )
 
     /** A [List<BatteryGlyph>] representation of the current [level] */
     private val levelGlyphs: Flow<List<BatteryGlyph>> =
@@ -130,10 +129,12 @@ sealed class BatteryViewModel(
             interactor.isCritical,
             interactor.tintStatusBarIconsWithAccent,
             interactor.themeChanged.onStart { emit(Unit) },
-            interactor.batteryIconStyle,
-        ) { attr, isCritical, useAccentColor, _, iconStyle ->
+            combine(
+                interactor.batteryIconStyle,
+                interactor.showPercentNextToIcon,
+            ) { iconStyle, percentNextToIcon -> iconStyle to percentNextToIcon },
+        ) { attr, isCritical, useAccentColor, _, (iconStyle, percentNextToIcon) ->
             val isTextStyle = iconStyle == BatteryRepository.ICON_STYLE_TEXT
-            val percentNextToIcon = interactor.showPercentNextToIcon.value
             val percentInsideIcon = !isTextStyle && !percentNextToIcon
             val isExternalText = isTextStyle || percentNextToIcon
             val baseProfile: ColorProfile = if (isExternalText) {

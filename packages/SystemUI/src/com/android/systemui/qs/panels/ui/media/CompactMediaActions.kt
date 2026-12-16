@@ -45,7 +45,7 @@ internal fun CompactMediaActions(
     animatePlayPause: Boolean = true,
 ) {
     val secondaryOnly =
-        session?.actionButtonLayout == MediaCardActionButtonLayout.SecondaryActionsOnly
+        session?.actionButtonLayout is MediaCardActionButtonLayout.SecondaryActionsOnly
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = maxOf(44.dp, playPauseSize))) {
             val showNavigation = maxWidth >= 100.dp

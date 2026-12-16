@@ -2167,6 +2167,7 @@ public class InternetDetailsContentController implements AccessPointController.A
                 mCallback.onFiveGStateOverride();
             }
         }
+    }
 
     void makeOverlayToast(int stringId) {
         final Context displaySpecificContext = mShadeDialogContextInteractor.getContext();

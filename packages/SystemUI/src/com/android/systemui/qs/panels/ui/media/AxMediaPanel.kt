@@ -995,7 +995,7 @@ private fun ExpandedMediaContent(
     val title = session?.title?.takeIf { it.isNotBlank() } ?: "No media playing"
     val subtitle = session?.subtitle.orEmpty()
     val showCoreActions =
-        session?.actionButtonLayout != MediaCardActionButtonLayout.SecondaryActionsOnly
+        session?.actionButtonLayout !is MediaCardActionButtonLayout.SecondaryActionsOnly
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sizing =

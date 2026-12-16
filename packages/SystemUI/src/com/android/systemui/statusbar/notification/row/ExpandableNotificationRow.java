@@ -535,10 +535,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     private StatusBarNotification getAppLockSbn() {
-        if (NotificationBundleUi.isEnabled()) {
-            return mEntryAdapter != null ? mEntryAdapter.getSbn() : null;
-        }
-        return mEntry != null ? mEntry.getSbn() : null;
+        return mEntryAdapter != null ? mEntryAdapter.getSbn() : null;
     }
 
     private boolean isNotificationAppLocked() {
@@ -1926,13 +1923,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     private boolean isColorizedNotification() {
-        if (NotificationBundleUi.isEnabled()) {
-            return mEntryAdapter != null && mEntryAdapter.isColorized();
-        }
-        NotificationEntry entry = getEntryLegacy();
-        return entry != null
-                && entry.getSbn() != null
-                && entry.getSbn().getNotification().isColorized();
+        return mEntryAdapter != null && mEntryAdapter.isColorized();
     }
 
     public void closeRemoteInput() {
@@ -3618,7 +3609,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     public void setMotoCompactPreview(boolean preview) {
         if (mMotoCompactPreview != preview) {
             mMotoCompactPreview = preview;
-            notifyHeightChanged(false /* needsAnimation */);
+            notifyHeightChanged(false /* needsAnimation */, "setMotoCompactPreview");
         }
     }
 
@@ -3729,7 +3720,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                 mPublicLayout.setVisibility(mShowingPublic ? View.VISIBLE : View.INVISIBLE);
                 updateChildrenVisibility();
             }
-            notifyHeightChanged(true);
+            notifyHeightChanged(true, "setSensitive");
         }
     }
 

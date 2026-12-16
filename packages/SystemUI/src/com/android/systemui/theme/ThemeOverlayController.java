@@ -132,7 +132,6 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     private static final String KEY_COLOR_PALETTE_VERSION = "global_color_palette_version";
 
     // The wallpaper colors source is always the home wallpaper.
-    private static final int WALLPAPER_COLORS_SOURCE = WallpaperManager.FLAG_SYSTEM;
 
     private final ThemeOverlayApplier mThemeManager;
     private final UserManager mUserManager;
@@ -979,10 +978,6 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
                                 mSecureSettings.getStringForUser(
                                         Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
                                         userId)).source));
-    }
-
-    private WallpaperColors getWallpaperColors() {
-        return mWallpaperManager.getWallpaperColors(WALLPAPER_COLORS_SOURCE);
     }
 
     @Override

@@ -419,7 +419,6 @@ constructor(
             throw RuntimeException("Cannot build view when not enabled")
         }
 
-        plugin?.registerConfigProvider(smartspaceConfigPlugin)
         val view =
             buildView(
                 surfaceName = SmartspaceViewModel.SURFACE_GENERAL_VIEW,

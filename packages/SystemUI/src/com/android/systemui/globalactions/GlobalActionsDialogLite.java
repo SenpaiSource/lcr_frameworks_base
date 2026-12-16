@@ -166,7 +166,6 @@ import com.android.systemui.scrim.ScrimDrawable;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shade.ShadeController;
 import com.android.systemui.shade.ShadeDisplayAware;
-import com.android.systemui.shade.shared.flag.ShadeWindowGoesAround;
 import com.android.systemui.statusbar.VibratorHelper;
 import com.android.systemui.statusbar.phone.DialogDelegate;
 import com.android.systemui.statusbar.phone.LightBarController;
@@ -315,7 +314,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     @NonNull
     private final ActionsDialogLiteDelegate.Factory mDelegateFactory;
     @NonNull
-    private final Handler mHandler;
     private final boolean mHasTelephonyCalling;
     private final boolean mIsTv;
     private final boolean mHasVibrator;
@@ -780,7 +778,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     }
 
     @VisibleForTesting
-    @VisibleForTesting
     protected String[] getRestartActions() {
         return mResources.getStringArray(
                 org.lineageos.platform.internal.R.array.config_restartActionsList);
@@ -870,7 +867,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 if (shouldDisplayLockdown(currentUserInfo)) {
                     addIfShouldShowAction(tempActions, new LockDownAction());
                 }
-            } else if (GLOBAL_ACTION_KEY_LOCK.equals(actionKey)) {
+            } else if ("lock".equals(actionKey)) {
                 addIfShouldShowAction(tempActions, new LockAction());
             } else if (GLOBAL_ACTION_KEY_VOICEASSIST.equals(actionKey)) {
                 addIfShouldShowAction(tempActions, getVoiceAssistAction());
@@ -1030,7 +1027,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                             || (restartActions.contains(action) && !shouldShowRestartSubmenu())) {
                         return false;
                     }
-                    mDialogTransitionAnimator.disableAllCurrentDialogsExitAnimations();
                     action.onPress();
                     return true;
                 },
@@ -2702,7 +2698,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
     }
 
-    private int getGridItemLayoutResource() {
+    private static int getGridItemLayoutResource() {
         return com.android.systemui.res.R.layout.global_actions_grid_item_lite;
     }
 
@@ -3007,7 +3003,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         void willCreate() {
         }
-        }
     }
 
     private final class DeviceControlsAction extends SinglePressAction {
@@ -3194,6 +3189,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     public static final class ActionsDialogLiteDelegate implements DialogDelegate<SystemUIDialog>,
             ColorExtractor.OnColorsChangedListener {
 
+        @NonNull
+        private final Context mContext;
+        @NonNull
+        private final MyAdapter mAdapter;
+        @NonNull
+        private final MyOverflowAdapter mOverflowAdapter;
         @NonNull
         private final MyPowerOptionsAdapter mPowerOptionsAdapter;
         @Nullable

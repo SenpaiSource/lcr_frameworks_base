@@ -32,7 +32,7 @@ import com.android.systemui.shared.system.smartspace.ILauncherUnlockAnimationCon
 import com.android.systemui.shared.system.smartspace.ISysuiUnlockAnimationController
 import com.android.systemui.shared.system.smartspace.SmartspaceState
 import com.android.systemui.statusbar.phone.BiometricUnlockController
-import com.android.systemui.statusbar.phone.BiometricUnlockController.MODE_WAKE_AND_UNLOCK_FROM_DREAM
+import com.android.systemui.statusbar.phone.BiometricUnlockController.MODE_WAKE_AND_DISMISS_FROM_DREAM
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 
@@ -191,7 +191,7 @@ constructor(
                             duration,
                             startDelay,
                             biometricUnlockController.isWakeAndUnlock &&
-                                biometricUnlockController.mode != MODE_WAKE_AND_UNLOCK_FROM_DREAM,
+                                biometricUnlockController.mode != MODE_WAKE_AND_DISMISS_FROM_DREAM,
                         )
                     }
                     interactor.setStartedUnlockAnimation(true)

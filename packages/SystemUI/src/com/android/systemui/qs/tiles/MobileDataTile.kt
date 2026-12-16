@@ -158,7 +158,9 @@ constructor(
     }
 
     override fun handleClick(expandable: Expandable?) {
-        userActionInteractor.handleSecondaryClick(expandable)
+        lifecycle.coroutineScope.launch {
+            userActionInteractor.handleSecondaryClick(expandable)
+        }
     }
 
     override fun handleSecondaryClick(expandable: Expandable?) {

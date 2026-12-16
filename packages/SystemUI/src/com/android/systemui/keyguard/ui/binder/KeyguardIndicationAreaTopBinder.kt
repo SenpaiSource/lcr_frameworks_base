@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.keyguard.data.repository.LockscreenLockIconSettings
+import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView.AccessibilityHintType
 import com.android.systemui.keyguard.ui.view.DeviceEntryIconView.IconType
 import com.android.systemui.keyguard.ui.view.KeyguardIndicationAreaTop
@@ -33,6 +34,7 @@ constructor(
     private val tunerService: TunerService,
     private val falsingManager: FalsingManager,
     private val indicationController: KeyguardIndicationController,
+    private val keyguardInteractor: KeyguardInteractor,
 ) {
     fun bind(view: KeyguardIndicationAreaTop): DisposableHandle {
         return view.repeatWhenAttached {
@@ -73,7 +75,7 @@ constructor(
                             LockscreenLockIconSettings.observe(tunerService),
                             model.iconType,
                             model.deviceEntryViewAlpha,
-                            model.keyguardInteractor.isDozing,
+                            keyguardInteractor.isDozing,
                         ) { settings, type, alpha, dozing ->
                             Triple(
                                 type,

@@ -91,7 +91,7 @@ constructor(
                 .filterRelevantKeyguardStateAnd { it }
                 .collect {
                     val biometricUnlockMode = keyguardInteractor.biometricUnlockState.value.mode
-                    if (isWakeAndUnlock(biometricUnlockMode)) {
+                    if (isWakeAndDismiss(biometricUnlockMode)) {
                         if (!SceneContainerFlag.isEnabled) {
                             startTransitionTo(
                                 toState = KeyguardState.GONE,

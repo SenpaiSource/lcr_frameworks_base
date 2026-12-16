@@ -502,7 +502,7 @@ constructor(
         val visibility = visibilityProvider.obtain(entry, true)
         val autoCancel =
             entry.sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0 ||
-                remoteInputManager.get().isNotificationKeptForRemoteInputHistory(key)
+                remoteInputManager.get().shouldKeepForRemoteInputHistory(entry)
         if (autoCancel && notifPipeline.getEntry(key) != null) {
             val removal =
                 userInteractionCallback

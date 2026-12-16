@@ -333,7 +333,6 @@ fun createFooterActionsViewModel(
                     .takeUnless {
                         hsuQsChanges() && isHeadlessSystemUser
                     }
-                }
             }
             .distinctUntilChanged()
 

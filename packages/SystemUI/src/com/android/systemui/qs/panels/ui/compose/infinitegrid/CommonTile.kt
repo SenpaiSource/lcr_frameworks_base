@@ -103,7 +103,6 @@ import com.android.compose.modifiers.size
 import com.android.compose.modifiers.thenIf
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.Flags
-import com.android.systemui.Flags.iconRefresh2025
 import com.android.systemui.qs.composefragment.LocalQsScrolling
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.ui.compose.Icon
@@ -556,6 +555,16 @@ object CommonTileDefaults {
         @Composable
         @ReadOnlyComposable
         get() = dimensionResource(id = R.dimen.common_tile_default_inactive_icon_corner_radius)
+
+    val InactiveCornerRadius: Dp
+        @Composable
+        @ReadOnlyComposable
+        get() = InactiveTileCornerRadius
+
+    val TileStartPadding: Dp
+        @Composable
+        @ReadOnlyComposable
+        get() = StartPadding
 
     val InactiveTileCornerRadius: Dp
         @Composable

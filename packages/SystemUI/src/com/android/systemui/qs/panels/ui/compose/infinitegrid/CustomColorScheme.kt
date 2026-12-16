@@ -43,12 +43,12 @@ class CustomColorScheme(private val context: Context) {
     val surfaceEffect1: Color
         @Composable
         @ReadOnlyComposable
-        get() = surfaceColor(com.android.internal.R.color.surface_effect_1)
+        get() = surfaceColor(com.android.internal.R.color.customColorSurfaceEffect1)
 
     val surfaceEffect2: Color
         @Composable
         @ReadOnlyComposable
-        get() = surfaceColor(com.android.internal.R.color.surface_effect_2)
+        get() = surfaceColor(com.android.internal.R.color.customColorSurfaceEffect2)
 
     @Composable
     @ReadOnlyComposable

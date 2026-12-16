@@ -842,7 +842,7 @@ constructor(
                     LAUNCHER_ICONS_ANIMATION_DURATION_MS /* duration */,
                     getLauncherUnlockRevealStartDelay(), /* startDelay */
                     biometricUnlockController.isWakeAndUnlock &&
-                        biometricUnlockController.mode != MODE_WAKE_AND_UNLOCK_FROM_DREAM,
+                        biometricUnlockController.mode != MODE_WAKE_AND_DISMISS_FROM_DREAM,
                 )
             }
         } catch (e: DeadObjectException) {

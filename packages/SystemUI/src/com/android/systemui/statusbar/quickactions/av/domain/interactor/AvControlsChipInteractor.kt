@@ -119,7 +119,7 @@ constructor(
     @Assisted private val backgroundScope: CoroutineScope,
     @Background private val bgDispatcher: CoroutineDispatcher,
     privacyChipRepository: PrivacyChipRepository,
-    @Assisted statusBarModePerDisplayRepository: StatusBarModePerDisplayRepository,
+    @Assisted private val statusBarModePerDisplayRepository: StatusBarModePerDisplayRepository,
     private val sensorPrivacyController: IndividualSensorPrivacyController,
     private val permissionManager: PermissionManager,
     private val packageManager: PackageManager,
@@ -315,7 +315,7 @@ constructor(
             )
 
     private val isStatusBarModeFullScreen: Flow<Boolean> =
-        statusBarModePerDisplayRepository?.isInFullscreenMode ?: flowOf(false)
+        statusBarModePerDisplayRepository.isInFullscreenMode
 
     override val isShowingAvChip: StateFlow<Boolean> =
         combine(model, isStatusBarModeFullScreen) {

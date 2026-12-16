@@ -148,7 +148,7 @@ internal fun LunarisWideMediaPlayer(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (
-                                session?.actionButtonLayout ==
+                                session?.actionButtonLayout is
                                     MediaCardActionButtonLayout.SecondaryActionsOnly
                             ) {
                                 session.additionalActions.take(3).forEach { action ->

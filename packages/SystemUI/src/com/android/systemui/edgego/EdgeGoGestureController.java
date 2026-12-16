@@ -65,7 +65,8 @@ import com.android.systemui.shared.system.TaskStackChangeListeners;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
-import com.android.systemui.statusbar.window.data.repository.StatusBarWindowStateRepositoryStore;
+import com.android.app.displaylib.PerDisplayRepository;
+import com.android.systemui.display.dagger.ReferenceSysUIDisplaySubcomponent;
 import com.android.systemui.statusbar.window.shared.model.StatusBarWindowState;
 import com.android.systemui.util.kotlin.JavaAdapter;
 import com.android.wm.shell.back.BackAnimation;
@@ -142,7 +143,7 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
     private final Optional<OneHanded> oneHanded;
     private final Provider<EdgeGoActions> actionsProvider;
     private final AxAppLockerHelper appLocker;
-    private final StatusBarWindowStateRepositoryStore statusBarWindows;
+    private final PerDisplayRepository<ReferenceSysUIDisplaySubcomponent> statusBarWindows;
     private final JavaAdapter javaAdapter;
     private final AtomicInteger foregroundGeneration = new AtomicInteger();
     private final Map<String, Long> pausedZones = new HashMap<>();
@@ -211,7 +212,7 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
             DeviceProvisionedController provisioned, WakefulnessLifecycle wakefulness,
             IWindowManager windowService, InputManager input, Optional<BackAnimation> backAnimation,
             Provider<EdgeGoActions> actionsProvider, AxAppLockerHelper appLocker, Optional<OneHanded> oneHanded,
-            StatusBarWindowStateRepositoryStore statusBarWindows, JavaAdapter javaAdapter) {
+            PerDisplayRepository<ReferenceSysUIDisplaySubcomponent> statusBarWindows, JavaAdapter javaAdapter) {
         this.context = context;
         this.handler = handler;
         this.background = background;
@@ -249,7 +250,7 @@ public final class EdgeGoGestureController implements CoreStartable, EdgeGoGestu
         recognizer = new EdgeGoGestureRecognizer(handler, this);
         inputSession = new EdgeGoInputSession(input, Choreographer.getInstance(), this);
         macros = new EdgeGoMacroRunner(context, handler, this, actions, inputSession);
-        javaAdapter.alwaysCollectFlow(statusBarWindows.getDefaultDisplay().getWindowState(), state -> {
+        javaAdapter.alwaysCollectFlow(statusBarWindows.get(Display.DEFAULT_DISPLAY).getStatusBarWindowStateRepository().getWindowState(), state -> {
             boolean hidden = state != StatusBarWindowState.Showing;
             if (statusBarHidden != hidden) { statusBarHidden = hidden; systemBarsChanged(); }
         });

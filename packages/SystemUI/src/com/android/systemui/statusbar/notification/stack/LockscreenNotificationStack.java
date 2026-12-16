@@ -179,7 +179,7 @@ class LockscreenNotificationStack {
                     && child instanceof ExpandableNotificationRow;
             if (!includeShelfRow && wasShowingShelf
                     && state.getYTranslation() >= shelfState.getYTranslation()) {
-                state.setAlpha(0f);
+                state.setAlpha(0f, "lockscreen stack");
             }
             if (state.gone || ((state.hidden || state.inShelf) && !includeShelfRow)
                     || state.getAlpha() == 0f) {
@@ -205,7 +205,7 @@ class LockscreenNotificationStack {
             }
             if (row.isHeadsUpState() || row.isHeadsUpAnimatingAway() || row.showingPulsing()
                     || row.isExpandAnimationRunning() || row.hasExpandingChild()
-                    || row.areGutsExposed() || row.isUserLocked()) {
+                    || row.areGutsExposed()) {
                 return;
             }
             hasExpandedGroup |= row.areChildrenExpanded();
@@ -236,7 +236,7 @@ class LockscreenNotificationStack {
                 if (mediaState != null) {
                     final float mediaY = mediaState.getYTranslation();
                     final float targetMediaY = mediaY + Math.max(0f, bottom - naturalBottom);
-                    mediaState.setYTranslation(MathUtils.lerp(mediaY, targetMediaY, amount));
+                    mediaState.setYTranslation(MathUtils.lerp(mediaY, targetMediaY, amount), "lockscreenStack");
                 }
                 updateShelf(algorithmState, shelfState, showShelf, naturalBottom, bottom, amount);
             }
@@ -283,7 +283,7 @@ class LockscreenNotificationStack {
             final float mediaY = mediaState.getYTranslation();
             final float firstTargetY = collapsed ? deckTop : listTop + listOffset;
             final float targetMediaY = mediaY + Math.max(0f, firstTargetY - listTop);
-            mediaState.setYTranslation(MathUtils.lerp(mediaY, targetMediaY, amount));
+            mediaState.setYTranslation(MathUtils.lerp(mediaY, targetMediaY, amount), "lockscreenStack");
         }
 
         for (int i = 0; i < mRows.size(); i++) {
@@ -292,7 +292,7 @@ class LockscreenNotificationStack {
             final float targetY = collapsed ? deckTop + depth * peek
                     : state.getYTranslation() + listOffset + i * extraGap;
             state.setYTranslation(MathUtils.lerp(state.getYTranslation(), targetY,
-                    amount));
+                    amount), "lockscreenStack");
             if (mEnabled) {
                 state.lockscreenStackRoundness = amount;
             }
@@ -300,7 +300,7 @@ class LockscreenNotificationStack {
                 continue;
             }
             if (state.inShelf) {
-                state.setAlpha(state.getAlpha() * amount);
+                state.setAlpha(state.getAlpha() * amount, "lockscreen stack");
             }
             state.inShelf = false;
             state.hidden = false;
@@ -319,15 +319,16 @@ class LockscreenNotificationStack {
                 }
             }
             if (i >= VISIBLE_CARDS) {
-                state.setAlpha(state.getAlpha() * (1f - amount));
+                state.setAlpha(state.getAlpha() * (1f - amount), "lockscreen stack");
                 state.hidden = amount == 1f;
             } else {
-                state.setAlpha(state.getAlpha() * (1f - depth * ALPHA_STEP * amount));
+                state.setAlpha(state.getAlpha() * (1f - depth * ALPHA_STEP * amount),
+                        "lockscreen stack");
             }
         }
 
         if (collapsed && wasShowingShelf) {
-            shelfState.setAlpha(shelfState.getAlpha() * (1f - amount));
+            shelfState.setAlpha(shelfState.getAlpha() * (1f - amount), "lockscreen stack");
             shelfState.hidden = amount == 1f;
         }
         updateShelf(algorithmState, shelfState, showShelf, naturalBottom, bottom, amount);
@@ -348,11 +349,11 @@ class LockscreenNotificationStack {
             final float targetShelfY = showShelf
                     ? bottom - shelfState.height : shelfY + bottom - naturalBottom;
             final float newShelfY = MathUtils.lerp(shelfY, targetShelfY, amount);
-            shelfState.setYTranslation(newShelfY);
+            shelfState.setYTranslation(newShelfY, "lockscreenStack");
             for (ExpandableView child : algorithmState.visibleChildren) {
                 ExpandableViewState state = child.getViewState();
                 if (state.inShelf) {
-                    state.setYTranslation(state.getYTranslation() + newShelfY - shelfY);
+                    state.setYTranslation(state.getYTranslation() + newShelfY - shelfY, "lockscreenStack");
                 }
             }
         }

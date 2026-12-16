@@ -368,7 +368,7 @@ public class NotificationShelf extends ActivatableNotificationView {
                 NotificationIconContainer.IconState state = getIconState(icon);
                 state.hidden = true;
                 state.iconAppearAmount = 0f;
-                state.setAlpha(0f);
+                state.setAlpha(0f, "motoCompactHidden");
                 icon.setSelected(false);
             }
         }
@@ -383,8 +383,8 @@ public class NotificationShelf extends ActivatableNotificationView {
             NotificationIconContainer.IconState state = getIconState(icon);
             state.hidden = false;
             state.iconAppearAmount = 1f;
-            state.setAlpha(1f);
-            state.setYTranslation(0f);
+            state.setAlpha(1f, "motoCompactVisible");
+            state.setYTranslation(0f, "motoCompactVisible");
             state.setScaleX(1f);
             state.setScaleY(1f);
             icon.setIncreasedSize(true);

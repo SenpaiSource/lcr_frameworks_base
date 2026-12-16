@@ -45,10 +45,10 @@ internal fun resolveNotificationTileGradient(
     return resolveLunarisQsTileBackgroundGradient(
         settings = settings,
         baseBg =
-            if (blur) Color(context.getColor(R.color.surface_effect_1))
+            if (blur) Color(context.getColor(R.color.customColorSurfaceEffect1))
             else color(R.color.materialColorSurfaceBright, R.color.system_surface_bright_dark),
         altBg =
-            if (blur) Color(context.getColor(R.color.surface_effect_2))
+            if (blur) Color(context.getColor(R.color.customColorSurfaceEffect2))
             else color(
                 R.color.materialColorSurfaceContainerHigh,
                 R.color.system_surface_container_high_dark,

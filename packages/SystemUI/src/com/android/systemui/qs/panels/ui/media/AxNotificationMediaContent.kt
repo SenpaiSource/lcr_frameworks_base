@@ -309,7 +309,7 @@ private fun NotificationMediaActions(
     showSecondarySlots: Boolean,
 ) {
     val showCoreActions =
-        session?.actionButtonLayout != MediaCardActionButtonLayout.SecondaryActionsOnly
+        session?.actionButtonLayout !is MediaCardActionButtonLayout.SecondaryActionsOnly
     val additionalActions = session?.additionalActions.orEmpty()
     val buttonBackground = colors.foreground.copy(alpha = 0.12f)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

@@ -60,7 +60,7 @@ constructor(
     private var dateView: LinearLayout? = null
     private var dateViewLargeClock: ViewGroup? = null
 
-    private val smartspaceVisibilityListener = OnGlobalLayoutListener {
+    private var smartspaceVisibilityListener: OnGlobalLayoutListener? = OnGlobalLayoutListener {
         smartspaceView?.let {
             val newVisibility = it.visibility
             if (pastVisibility != newVisibility) {
@@ -90,7 +90,9 @@ constructor(
                 constraintLayout.addView(it)
 
                 keyguardUnlockAnimationController.lockscreenSmartspace = it
-                it.viewTreeObserver.addOnGlobalLayoutListener(smartspaceVisibilityListener)
+                smartspaceVisibilityListener?.let { listener ->
+                    it.viewTreeObserver.addOnGlobalLayoutListener(listener)
+                }
             }
 
         dateViewLargeClock = setupDateWeather(constraintLayout, isLargeClock = true)
@@ -319,7 +321,9 @@ constructor(
     override fun removeViews(constraintLayout: ConstraintLayout) {
         // The viewTreeObserver listener need to be removed before the view is detached, because the
         // viewTreeObserver is reset when the view is detached. See [View::getViewTreeObserver].
-        smartspaceView?.viewTreeObserver?.removeOnGlobalLayoutListener(smartspaceVisibilityListener)
+        smartspaceVisibilityListener?.let { listener ->
+            smartspaceView?.viewTreeObserver?.removeOnGlobalLayoutListener(listener)
+        }
         smartspaceVisibilityListener = null
         val list = listOf(smartspaceView, dateView, dateViewLargeClock)
         list.forEach {

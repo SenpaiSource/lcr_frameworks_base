@@ -112,7 +112,7 @@ import com.android.systemui.common.ui.compose.windowinsets.CutoutLocation
 import com.android.systemui.common.ui.compose.windowinsets.LocalDisplayCutout
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.privacy.AbstractOngoingPrivacyChip
-import com.android.systemui.kairos.ExperimentalKairosApi
+import com.android.systemui.kairos.UnsafeKairosApi
 import com.android.systemui.kairos.buildSpec
 import com.android.systemui.kairos.util.nameTag
 import com.android.systemui.privacy.OngoingPrivacyChip
@@ -680,7 +680,8 @@ fun AxQuickSettingsHeader(
                 }
             }
         }
-        val statusBarHeight = ShadeHeader.Dimensions.StatusBarHeight
+        val statusBarHeight =
+            with(LocalDensity.current) { viewModel.statusBarHeightPx.toDp() }
         AxCutoutAwareShadeHeader(
             statusBarHeightPx = with(LocalDensity.current) { statusBarHeight.roundToPx() },
             modifier = Modifier.fillMaxWidth(),
@@ -703,6 +704,7 @@ private fun AxStatusIcons(
     if (SystemStatusIconsInCompose.isEnabled) {
         SystemStatusIcons(
             viewModelFactory = viewModel.systemStatusIconsViewModelFactory,
+            systemStatusIconBlocklistInteractor = viewModel.systemStatusIconsBlockListInteractor,
             tint = Color(foregroundColor),
             modifier = iconModifier,
             showMobileIcons = showMobileIcons,
@@ -809,14 +811,14 @@ private fun Modifier.carrierLabelReveal(label: String): Modifier {
     return graphicsLayer { alpha = opacity.value }
 }
 
-@OptIn(ExperimentalKairosApi::class)
+@OptIn(UnsafeKairosApi::class)
 @Composable
 private fun AxCarrierMobileIcons(viewModel: ShadeHeaderViewModel, @ColorInt tint: Int) {
     if (StatusBarMobileIconKairos.isEnabled) {
         AxCarrierMobileIconsKairos(viewModel, tint)
         return
     }
-    val iconsViewModel = viewModel.mobileIconsViewModel
+    val iconsViewModel = viewModel.mobileIconsViewModel.get()
     val slot = stringResource(com.android.internal.R.string.status_bar_mobile)
     val contrastTint = ShadeHeader.Colors.inverseTextColor.toArgb()
     val iconHeight =
@@ -850,7 +852,7 @@ private fun AxCarrierMobileIcons(viewModel: ShadeHeaderViewModel, @ColorInt tint
     }
 }
 
-@OptIn(ExperimentalKairosApi::class)
+@OptIn(UnsafeKairosApi::class)
 @Composable
 private fun AxCarrierMobileIconsKairos(viewModel: ShadeHeaderViewModel, @ColorInt tint: Int) {
     val slot = stringResource(com.android.internal.R.string.status_bar_mobile)

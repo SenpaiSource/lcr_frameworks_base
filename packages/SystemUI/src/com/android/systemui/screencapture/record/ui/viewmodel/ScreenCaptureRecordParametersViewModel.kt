@@ -162,18 +162,6 @@ constructor(
         screenCaptureCameraHintInteractor.onHintShown()
     }
 
-    fun setLowQuality(lowQuality: Boolean) {
-        interactor.lowQuality = lowQuality
-    }
-
-    fun setLongerDuration(longerDuration: Boolean) {
-        interactor.longerDuration = longerDuration
-    }
-
-    fun setHevc(hevc: Boolean) {
-        interactor.hevc = hevc
-    }
-
     @AssistedFactory
     interface Factory {
         fun create(): ScreenCaptureRecordParametersViewModel

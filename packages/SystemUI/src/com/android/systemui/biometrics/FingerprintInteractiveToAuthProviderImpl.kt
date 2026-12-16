@@ -20,7 +20,7 @@ import android.content.Context
 import android.database.ContentObserver
 import android.hardware.biometrics.common.AuthenticateReason
 import android.provider.Settings
-import com.android.systemui.common.coroutine.ConflatedCallbackFlow.conflatedCallbackFlow
+import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import com.android.systemui.util.settings.SecureSettings
@@ -62,7 +62,7 @@ class FingerprintInteractiveToAuthProviderImpl @Inject constructor(
 
     override fun getVendorExtension(userId: Int): AuthenticateReason.Vendor? = null
 
-    private fun isEnabled(userId: Int): Boolean {
+    override fun isEnabled(userId: Int): Boolean {
         var value = Settings.Secure.getIntForUser(
             context.contentResolver,
             Settings.Secure.SFPS_PERFORMANT_AUTH_ENABLED,

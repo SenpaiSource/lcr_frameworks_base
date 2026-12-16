@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.dimensionResource
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
+import com.android.systemui.animation.Expandable as SystemUiExpandable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -212,6 +213,7 @@ fun AxDynamicBarChip(
     val view = LocalView.current
     val currentDisplayEvent = rememberUpdatedState(displayEvent)
     val expandableController = rememberExpandableController(color = Color.Transparent, shape = ChipShape)
+    val aospChipExpandable = remember { SystemUiExpandable(mutableSetOf()) }
 
     val motionScheme = MaterialTheme.motionScheme
 
@@ -275,7 +277,7 @@ fun AxDynamicBarChip(
                                     if (current is IslandEvent.AppSwitch) {
                                         viewModel.switchToPreviousApp(current)
                                     } else if (current is IslandEvent.AospChip) {
-                                        if (!viewModel.handleAospChipTap(current, expandableController.expandable)) {
+                                        if (!viewModel.handleAospChipTap(current, aospChipExpandable)) {
                                             viewModel.statusBarExpansion.expand()
                                             toggleCount++
                                         }
@@ -314,6 +316,7 @@ fun AxDynamicBarChip(
             val event = displayEvent ?: return@let
 
             Expandable(
+                expandable = aospChipExpandable,
                 controller = expandableController,
                 onClick = null,
                 defaultMinSize = false,
