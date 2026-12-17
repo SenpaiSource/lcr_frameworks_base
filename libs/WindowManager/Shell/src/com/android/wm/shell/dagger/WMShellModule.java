@@ -178,6 +178,7 @@ import com.android.wm.shell.freeform.TaskChangeListener;
 import com.android.wm.shell.fullscreen.FullscreenDisconnectHandler;
 import com.android.wm.shell.fullscreen.FullscreenReconnectHandler;
 import com.android.wm.shell.keyguard.KeyguardTransitionHandler;
+import com.android.wm.shell.lmofreeform.LmoFreeformController;
 import com.android.wm.shell.onehanded.OneHandedController;
 import com.android.wm.shell.packageupdate.PackageUpdateController;
 import com.android.wm.shell.packageupdate.PackageUpdateTransitionHandler;
@@ -2269,6 +2270,21 @@ public abstract class WMShellModule {
         return new DragToBubbleController(context, bubbleController);
     }
 
+    @WMSingleton
+    @Provides
+    static LmoFreeformController provideLmoFreeformController(
+            Context context,
+            ShellInit shellInit,
+            ShellController shellController,
+            ShellTaskOrganizer shellTaskOrganizer,
+            Transitions transitions,
+            DisplayController displayController,
+            @ShellMainThread ShellExecutor mainExecutor,
+            @ShellBackgroundThread ShellExecutor bgExecutor) {
+        return new LmoFreeformController(context, shellInit, shellController, shellTaskOrganizer,
+                transitions, displayController, mainExecutor, bgExecutor);
+    }
+
     //
     // Misc
     //
@@ -2297,7 +2313,8 @@ public abstract class WMShellModule {
             BubbleRootTask bubbleRootTask,
             DesktopModeAidlProvider desktopModeAidlProvider,
             DesktopTasksTransitionHandler desktopTasksTransitionHandler,
-            DesktopModeShellCommandHandler desktopModeShellCommandHandler) {
+            DesktopModeShellCommandHandler desktopModeShellCommandHandler,
+            LmoFreeformController lmoFreeformController) {
         return new Object();
     }
 
