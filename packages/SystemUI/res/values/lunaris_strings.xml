@@ -365,6 +365,11 @@
 
     <!-- Blur QS tile -->
     <string name="quick_settings_blur_label">Blur</string>
+    <string name="quick_settings_blur_strength_title">Blur strength</string>
+    <string name="quick_settings_blur_strength_value"><xliff:g id="percent" example="23">%1$d</xliff:g>%%</string>
+    <string name="quick_settings_blur_reset">Reset</string>
+    <string name="quick_settings_blur_turn_on">Turn on</string>
+    <string name="quick_settings_blur_turn_off">Turn off</string>
 
     <!-- Wifi Standard. -->
 
