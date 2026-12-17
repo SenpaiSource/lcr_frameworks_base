@@ -359,7 +359,7 @@ public final class AxBlurCustomization {
 
         public float resolveLiquidRefractionPx(float density) {
             return isLiquidGlass() && Float.isFinite(density) && density > 0f
-                    ? liquidBevelWidthDp * density * liquidRefraction * 0.65f
+                    ? liquidBevelWidthDp * density * liquidRefraction * 2f
                     : 0f;
         }
 
@@ -374,7 +374,8 @@ public final class AxBlurCustomization {
         }
 
         public float resolveLiquidEdgePower() {
-            return isLiquidGlass() ? Math.max(0.8f, glassEdgePower * 0.75f) : 0f;
+            return isLiquidGlass()
+                    ? Math.max(1f, Math.min(6f, glassEdgePower * 2f / 3f)) : 0f;
         }
 
         public boolean matches(Rim other) {

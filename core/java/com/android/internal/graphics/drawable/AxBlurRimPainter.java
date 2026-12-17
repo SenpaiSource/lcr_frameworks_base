@@ -6,6 +6,7 @@
 package com.android.internal.graphics.drawable;
 
 import android.annotation.Nullable;
+import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -32,6 +33,8 @@ public final class AxBlurRimPainter {
     private static final float[] DIRECTIONAL_FALLBACK_DEPTHS =
             {0f, 0.04f, 0.10f, 0.20f, 0.35f, 0.55f, 0.80f, 1f};
     private static final float DIRECTIONAL_LIGHT_Z = -0.05f;
+    private static final float LIQUID_HIGHLIGHT_ALPHA = 0.72f;
+    private static final float LIQUID_HIGHLIGHT_SOFTNESS = 0.6f;
 
     private static final String DIRECTIONAL_GLASS_AGSL = ""
             + "uniform float4 uRect;\n"
@@ -148,10 +151,66 @@ public final class AxBlurRimPainter {
             + "    return half4(rimRgb * outAlpha, outAlpha);\n"
             + "}\n";
 
+    private static final String LIQUID_HIGHLIGHT_AGSL = ""
+            + "uniform float4 uRect;\n"
+            + "uniform float4 uCornerRadii;\n"
+            + "uniform float4 uRimColor;\n"
+            + "uniform float uAlpha;\n"
+            + "uniform float uWidth;\n"
+            + "uniform float uSoftness;\n"
+            + "uniform float2 uLightDir;\n"
+            + "uniform float uFalloff;\n"
+            + "uniform float uLightIntensity;\n"
+            + "uniform float uOppositeIntensity;\n"
+            + "uniform float uChromaStrength;\n"
+            + "\n"
+            + "half4 main(float2 xy) {\n"
+            + "    float2 hs = (uRect.zw - uRect.xy) * 0.5;\n"
+            + "    float2 c = xy - uRect.xy - hs;\n"
+            + "    float minHalf = max(min(hs.x, hs.y), 0.0);\n"
+            + "    if (minHalf <= 0.5) return half4(0.0);\n"
+            + "    float r = c.y < 0.0 ? (c.x < 0.0 ? uCornerRadii.x : uCornerRadii.y)\n"
+            + "                        : (c.x < 0.0 ? uCornerRadii.w : uCornerRadii.z);\n"
+            + "    r = clamp(r, 0.0, minHalf);\n"
+            + "    float2 k = abs(c) - hs + r;\n"
+            + "    float sd = length(max(k, 0.0)) + min(max(k.x, k.y), 0.0) - r;\n"
+            + "    float band = clamp(0.5 - sd, 0.0, 1.0)\n"
+            + "            * (1.0 - smoothstep(uWidth, uWidth + uSoftness, -sd));\n"
+            + "    if (band <= 0.0) return half4(0.0);\n"
+            + "    float2 q = abs(c) - hs + min(r * 1.5, minHalf);\n"
+            + "    float2 n = (q.x >= 0.0 || q.y >= 0.0)\n"
+            + "            ? normalize(max(q, 0.0) + 0.0001)\n"
+            + "            : (q.x >= q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));\n"
+            + "    n *= float2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);\n"
+            + "    float d = dot(n, uLightDir);\n"
+            + "    float lit = uLightIntensity * pow(max(d, 0.0), uFalloff)\n"
+            + "            + uOppositeIntensity * pow(max(-d, 0.0), uFalloff);\n"
+            + "    half a = half(clamp(lit * band * uAlpha, 0.0, 1.0));\n"
+            + "    half3 rgb = half3(uRimColor.rgb);\n"
+            + "    if (uChromaStrength > 0.001) {\n"
+            + "        half phase = half(n.x * 0.75 - n.y * 0.75);\n"
+            + "        half3 prism = half3(half(1.0) + phase * half(0.28),\n"
+            + "                half(1.0) + (half(1.0) - abs(phase)) * half(0.08),\n"
+            + "                half(1.0) - phase * half(0.28));\n"
+            + "        rgb = clamp(mix(rgb, rgb * prism, half(uChromaStrength) * half(0.55)),\n"
+            + "                half3(0.0), half3(1.0));\n"
+            + "    }\n"
+            + "    return half4(rgb * a, a);\n"
+            + "}\n";
+
     private static final ThreadLocal<RuntimeShader> sDirectionalShader =
             ThreadLocal.withInitial(() -> {
                 try {
                     return new RuntimeShader(DIRECTIONAL_GLASS_AGSL);
+                } catch (RuntimeException e) {
+                    return null;
+                }
+            });
+
+    private static final ThreadLocal<RuntimeShader> sLiquidHighlightShader =
+            ThreadLocal.withInitial(() -> {
+                try {
+                    return new RuntimeShader(LIQUID_HIGHLIGHT_AGSL);
                 } catch (RuntimeException e) {
                     return null;
                 }
@@ -319,7 +378,9 @@ public final class AxBlurRimPainter {
             @Nullable float[] radii,
             int clampedAlpha,
             @Nullable ColorFilter colorFilter) {
-        final RuntimeShader shader = sDirectionalShader.get();
+        final boolean isLiquid = style.style == AxBlurCustomization.RIM_STYLE_LIQUID_GLASS;
+        final RuntimeShader shader = isLiquid
+                ? sLiquidHighlightShader.get() : sDirectionalShader.get();
         if (shader == null) return false;
         final float tl = radii != null ? (radii[0] + radii[1]) * 0.5f : radius;
         final float tr = radii != null ? (radii[2] + radii[3]) * 0.5f : radius;
@@ -328,7 +389,6 @@ public final class AxBlurRimPainter {
         final double rad = Math.toRadians(style.lightAngleDeg);
         final float dirX = (float) Math.cos(rad);
         final float dirY = (float) Math.sin(rad);
-        final boolean isLiquid = style.style == AxBlurCustomization.RIM_STYLE_LIQUID_GLASS;
         final float edgePx = resolveDirectionalEdgePx(style, density);
         final float edgePow = resolveDirectionalEdgePow(style);
         final float totalAlpha = (Color.alpha(style.color) / 255f)
@@ -343,21 +403,37 @@ public final class AxBlurRimPainter {
                 Color.green(style.color) / 255f,
                 Color.blue(style.color) / 255f,
                 1f);
-        shader.setFloatUniform("uAlpha", totalAlpha);
-        shader.setFloatUniform("uShapeEdgePx", edgePx);
-        shader.setFloatUniform("uShapeEdgePow", edgePow);
-        shader.setFloatUniform("uDirectionalLightDirection",
-                dirX, dirY, DIRECTIONAL_LIGHT_Z);
-        shader.setFloatUniform("uDirectionalLightIntensity",
-                Math.max(0f, style.lightIntensity));
-        shader.setFloatUniform("uDirectionalLightOppositeIntensity",
-                Math.max(0f, style.oppositeLightIntensity));
-        shader.setFloatUniform("uDirectionalLightAngleRange",
-                Math.max(0.05f, style.lightAngleRange));
-        shader.setFloatUniform("uChromaStrength",
-                isLiquid ? Math.max(0f, Math.min(1f, style.liquidChroma)) : 0f);
+        if (isLiquid) {
+            final float widthPx = resolveLiquidHighlightWidthDp(style) * density;
+            shader.setFloatUniform("uAlpha", totalAlpha * LIQUID_HIGHLIGHT_ALPHA);
+            shader.setFloatUniform("uWidth", widthPx);
+            shader.setFloatUniform("uSoftness", widthPx * LIQUID_HIGHLIGHT_SOFTNESS);
+            shader.setFloatUniform("uLightDir", dirX, -dirY);
+            shader.setFloatUniform("uFalloff",
+                    Math.max(1f, Math.min(8f, 1.4f / Math.max(0.05f, style.lightAngleRange))));
+            shader.setFloatUniform("uLightIntensity",
+                    Math.max(0f, Math.min(2f, style.lightIntensity / 1.8f)));
+            shader.setFloatUniform("uOppositeIntensity",
+                    Math.max(0f, Math.min(2f, style.oppositeLightIntensity / 1.8f)));
+            shader.setFloatUniform("uChromaStrength",
+                    Math.max(0f, Math.min(1f, style.liquidChroma)));
+        } else {
+            shader.setFloatUniform("uAlpha", totalAlpha);
+            shader.setFloatUniform("uShapeEdgePx", edgePx);
+            shader.setFloatUniform("uShapeEdgePow", edgePow);
+            shader.setFloatUniform("uDirectionalLightDirection",
+                    dirX, dirY, DIRECTIONAL_LIGHT_Z);
+            shader.setFloatUniform("uDirectionalLightIntensity",
+                    Math.max(0f, style.lightIntensity));
+            shader.setFloatUniform("uDirectionalLightOppositeIntensity",
+                    Math.max(0f, style.oppositeLightIntensity));
+            shader.setFloatUniform("uDirectionalLightAngleRange",
+                    Math.max(0.05f, style.lightAngleRange));
+            shader.setFloatUniform("uChromaStrength", 0f);
+        }
 
         mShaderPaint.setShader(shader);
+        mShaderPaint.setBlendMode(isLiquid ? BlendMode.PLUS : null);
         mShaderPaint.setColorFilter(colorFilter);
         mShaderPaint.setAlpha(255);
         final float halfMin = Math.min(right - left, bottom - top) * 0.5f;
@@ -467,10 +543,15 @@ public final class AxBlurRimPainter {
         return result;
     }
 
+    private static float resolveLiquidHighlightWidthDp(AxBlurCustomization.Rim style) {
+        return Math.max(0.5f, Math.min(3f, style.glassEdgeWidthDp / 8f));
+    }
+
     private static float resolveDirectionalEdgePx(AxBlurCustomization.Rim style, float density) {
         final boolean isLiquid = style.style == AxBlurCustomization.RIM_STYLE_LIQUID_GLASS;
         return isLiquid
-                ? Math.max(1.5f, Math.min(style.glassEdgeWidthDp * 0.45f, 4.5f) * density)
+                ? Math.max(1.5f, resolveLiquidHighlightWidthDp(style)
+                        * (1f + LIQUID_HIGHLIGHT_SOFTNESS) * density + 1f)
                 : Math.max(1f, style.glassEdgeWidthDp * density);
     }
 
