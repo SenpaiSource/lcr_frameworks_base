@@ -245,7 +245,7 @@
     <!-- System Theme Re-evaluation Toast -->
     <string name="reevaluating_system_theme">Re-evaluating system theme.. Please wait for a few seconds</string>
 
-    <string name="default_user_name">Lunaris AOSP</string>
+    <string name="default_user_name">Alai CLO</string>
 
     <!-- VPN tethering QS tile -->
     <string name="vpn_tethering_label">VPN tethering</string>
