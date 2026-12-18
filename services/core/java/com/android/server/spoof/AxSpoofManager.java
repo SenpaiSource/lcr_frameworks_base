@@ -32,6 +32,7 @@ import android.security.pif.PlayIntegritySpoofService;
 import android.security.trickystore.CertProcessorService;
 import android.security.trickystore.KeyBoxManager;
 import android.security.trickystore.TrickyStoreService;
+import android.text.TextUtils;
 import android.util.Base64;
 import android.util.Log;
 
@@ -40,13 +41,11 @@ import com.android.server.NtServiceInjector;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 import org.json.JSONArray;
@@ -79,7 +78,6 @@ public class AxSpoofManager implements IAxSpoofManager {
     private static final long BOOTSTRAP_INITIAL_DELAY_MS = TimeUnit.MINUTES.toMillis(2);
     private static final long BOOTSTRAP_RETRY_MS = TimeUnit.MINUTES.toMillis(10);
     private static final int BOOTSTRAP_MAX_RETRIES = 6;
-    private static final long REFRESH_STEP_DEADLINE_MS = TimeUnit.SECONDS.toMillis(20);
     // After the PIF config is cleared (reset to defaults, or deleted), give the
     // rest of a multi-key reset a moment to land, then refresh straight away
     // rather than leaving the device without a fingerprint until the next tick.
@@ -133,6 +131,7 @@ public class AxSpoofManager implements IAxSpoofManager {
 
     // Keep fingerprint requests off the handler that watches spoofing settings.
     private final ExecutorService mFingerprintExecutor = Executors.newSingleThreadExecutor();
+    private Future<?> mFingerprintTask;
     private int mBootstrapRetries;
     // Nothing spoof-related runs until the user first opens Settings (after setup):
     // the config getters below return null, the refresh never starts and GMS is
@@ -481,8 +480,8 @@ public class AxSpoofManager implements IAxSpoofManager {
     /**
      * Native equivalent of AlwaysStrong's hourly background service: refreshes
      * the Pixel fingerprint without requiring the
-     * Settings app to be opened. Each network step runs under a hard deadline
-     * so a stalled connection can't stop future ticks from firing. Runs hourly,
+     * Settings app to be opened. The network step runs on its own executor so a
+     * slow crawl can't stop future ticks from firing. Runs hourly,
      * or sooner while a fresh install is still missing its PIF config.
      */
     private void performScheduledRefresh() {
@@ -525,24 +524,9 @@ public class AxSpoofManager implements IAxSpoofManager {
         }
     }
 
-    /**
-     * Runs [task] on a background executor with a hard wall-clock deadline, so
-     * a stalled DNS/connect (not always caught by URLConnection's own timeouts)
-     * can't wedge the shared HandlerThread that drives PACKAGE_ADDED handling
-     * and the hourly reschedule.
-     */
-    private <T> T runBounded(ExecutorService pool, Callable<T> task) throws Exception {
-        Future<T> future = pool.submit(task);
-        try {
-            return future.get(REFRESH_STEP_DEADLINE_MS, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            future.cancel(true);
-            throw e;
-        }
-    }
-
     private void refreshPixelFingerprintIfStale() throws Exception {
         if (mResolver == null || !mPifEnabled) return;
+        if (mFingerprintTask != null && !mFingerprintTask.isDone()) return;
 
         long lastFetch = Settings.Secure.getLongForUser(
                 mResolver, LAST_AUTO_FETCH_KEY, 0L, UserHandle.USER_SYSTEM);
@@ -558,9 +542,34 @@ public class AxSpoofManager implements IAxSpoofManager {
         if (!PixelDeviceRepository.isRefreshDue(existing)) return;
 
         // Stays on the channel the config was fetched from (_channel).
-        PixelDeviceRepository.PixelProfile matched = runBounded(mFingerprintExecutor,
-                () -> PixelDeviceRepository.findRefreshProfile(mContext, existing));
-        if (matched == null) return;
+        mFingerprintTask = mFingerprintExecutor.submit(() -> {
+            try {
+                PixelDeviceRepository.PixelProfile matched =
+                        PixelDeviceRepository.findRefreshProfile(mContext, existing);
+                if (matched != null) {
+                    mHandler.post(() -> applyRefreshedProfile(content, existing, matched));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Fingerprint refresh failed", e);
+            }
+        });
+    }
+
+    private void applyRefreshedProfile(String content, JSONObject existing,
+            PixelDeviceRepository.PixelProfile matched) {
+        if (!mActivated || !mPifEnabled) return;
+        String current = Settings.Secure.getStringForUser(
+                mResolver, Settings.Secure.SPOOF_PIF_CONFIG, UserHandle.USER_SYSTEM);
+        if (!TextUtils.equals(content, current)) return;
+        try {
+            saveRefreshedProfile(existing, matched);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to save the refreshed fingerprint", e);
+        }
+    }
+
+    private void saveRefreshedProfile(JSONObject existing,
+            PixelDeviceRepository.PixelProfile matched) throws Exception {
         if (matched.fingerprint.equals(existing.optString("FINGERPRINT", ""))) {
             // Nothing new. Without this, a fingerprint within the refetch window
             // (or with no canary metadata) was rewritten and GMS restarted every
