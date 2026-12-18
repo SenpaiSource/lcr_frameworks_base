@@ -36,6 +36,7 @@ public final class PixelDeviceRepository {
     public static final String STABLE_CACHE_KEY = "pi_pixel_stable_device_cache";
     public static final String BETA_CACHE_KEY = "pi_pixel_beta_device_cache";
     private static final int CACHE_VERSION = 2;
+    private static final int CACHE_MAX_CHARS = 30000;
     private static final String GOOGLE_URL = "https://developer.android.com";
     private static final String FACTORY_IMAGES_URL = "https://developers.google.com/android/images";
 
@@ -1004,13 +1005,13 @@ public final class PixelDeviceRepository {
                 arr.put(o);
             }
             String json = arr.toString();
-            if (json.length() > 7500) {
+            if (json.length() > CACHE_MAX_CHARS) {
                 Log.w(TAG, "Cache JSON too large (" + json.length() + " chars), trimming to newest entries");
                 // Drop oldest entries (tail of list) until it fits
                 while (arr.length() > 1) {
                     arr.remove(arr.length() - 1);
                     json = arr.toString();
-                    if (json.length() <= 7500) break;
+                    if (json.length() <= CACHE_MAX_CHARS) break;
                 }
             }
             Settings.Secure.putString(context.getContentResolver(), key, json);
