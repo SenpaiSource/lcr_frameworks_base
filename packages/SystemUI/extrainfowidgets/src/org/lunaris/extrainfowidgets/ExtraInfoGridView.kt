@@ -26,7 +26,26 @@ class ExtraInfoGridView(context: Context) : ViewGroup(context) {
             if (amount > 0.001f) {
                 triggeredSwitchTarget = if (lastClockFraction >= 0.5f) 1 else -1
             }
+            applyAodAlpha()
         }
+
+    var showOnAod = true
+        set(value) {
+            if (field == value) return
+            field = value
+            applyAodAlpha()
+        }
+
+    private fun applyAodAlpha() {
+        val amount = if (showOnAod) 1f else 1f - dozeAmount
+        for (index in 0 until childCount) {
+            val child = getChildAt(index) as InfoWidgetView
+            if (child.aodAlpha == amount) continue
+            child.aodAlpha = amount
+            child.alpha = child.opacityAlpha
+            child.visibility = if (amount > 0f) VISIBLE else INVISIBLE
+        }
+    }
 
     var jellySuppressed = false
         set(value) {
@@ -200,6 +219,7 @@ class ExtraInfoGridView(context: Context) : ViewGroup(context) {
                 }
             )
         }
+        applyAodAlpha()
         requestLayout()
     }
 

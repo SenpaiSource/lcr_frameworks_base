@@ -83,8 +83,24 @@ class InfoWidgetView(context: Context, val widget: InfoWidget) : View(context) {
             }
         }
 
+    internal var aodAlpha = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value <= 0f) {
+                isPressed = false
+                tap = null
+                cancelRingerGesture()
+                shown.clear()
+                changes.clear()
+                gaugeValues.clear()
+                gaugeAnims.clear()
+            }
+        }
+
     val opacityAlpha: Float
-        get() = appearance.opacity.coerceIn(0, if (appearance.dozing) 70 else 100) / 100f
+        get() =
+            appearance.opacity.coerceIn(0, if (appearance.dozing) 70 else 100) / 100f * aodAlpha
 
     var appearance = InfoAppearance()
         set(value) {

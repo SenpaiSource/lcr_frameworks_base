@@ -86,7 +86,27 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
             if (amount > 0.001f) {
                 triggeredSwitchTarget = if (smallFraction >= 0.5f) 1 else -1
             }
+            applyAodAlpha()
         }
+
+    var showOnAod = true
+        set(value) {
+            if (field == value) return
+            field = value
+            applyAodAlpha()
+        }
+
+    private fun applyAodAlpha() {
+        val amount = if (showOnAod) 1f else 1f - dozeAmount
+        var changed = false
+        for (index in 0 until childCount) {
+            val child = getChildAt(index) as InfoWidgetView
+            if (child.aodAlpha == amount) continue
+            child.aodAlpha = amount
+            changed = true
+        }
+        if (changed) applyTransforms()
+    }
 
     var jellySuppressed = false
         set(value) {
@@ -410,6 +430,7 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
                 }
             )
         }
+        applyAodAlpha()
         requestLayout()
     }
 
@@ -524,8 +545,9 @@ class ExtraInfoFreeformView(context: Context) : ViewGroup(context) {
             child.setBaseTransform(scaleX, scaleY, tx, ty)
             val shown = presence * presence * (3f - 2f * presence)
             child.alpha = child.opacityAlpha * shown
-            child.visibility = if (shown > 0f) VISIBLE else INVISIBLE
-            if (shown <= 0f) child.resetJelly()
+            val visible = shown > 0f && child.aodAlpha > 0f
+            child.visibility = if (visible) VISIBLE else INVISIBLE
+            if (!visible) child.resetJelly()
         }
     }
 

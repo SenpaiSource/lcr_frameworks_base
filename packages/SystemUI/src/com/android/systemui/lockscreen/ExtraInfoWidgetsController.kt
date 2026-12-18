@@ -81,6 +81,7 @@ constructor(
         private var data = InfoData()
         private var enabled = false
         private var independent = false
+        private var showOnAod = true
         private var attached = false
         private var switchingUser = false
         private var tileKinds = emptySet<String>()
@@ -90,10 +91,12 @@ constructor(
             object : KeyguardStateController.Callback {
                 override fun onKeyguardFadingAwayChanged() {
                     updateJellySuppression()
+                    applyDozeAmount()
                 }
 
                 override fun onKeyguardGoingAwayChanged() {
                     updateJellySuppression()
+                    applyDozeAmount()
                 }
             }
         private val settings =
@@ -143,8 +146,7 @@ constructor(
                     val previous = lastDozeAmount
                     lastDozeAmount = amount
                     updateGlassBlur(amount)
-                    extra.dozeAmount = amount
-                    freeform.dozeAmount = amount
+                    applyDozeAmount()
                     if (status.isDozing || amount > previous) {
                         resetJelly()
                     } else if (
@@ -244,9 +246,21 @@ constructor(
                 !enabled ||
                 switchingUser ||
                 users.isUserSwitching ||
+                status.isDozing ||
                 status.state != StatusBarState.KEYGUARD ||
-                keyguardStateController.isKeyguardFadingAway ||
+                isKeyguardLeaving()
+
+        private fun isKeyguardLeaving(): Boolean =
+            keyguardStateController.isKeyguardFadingAway ||
                 keyguardStateController.isKeyguardGoingAway
+
+        private fun applyDozeAmount() {
+            val amount =
+                if (!showOnAod && isKeyguardLeaving()) maxOf(lastDozeAmount, extra.dozeAmount)
+                else lastDozeAmount
+            extra.dozeAmount = amount
+            freeform.dozeAmount = amount
+        }
 
         private fun updateJellySuppression() {
             val suppressed = isJellySuppressed()
@@ -260,7 +274,7 @@ constructor(
         }
 
         private fun playWakeJelly() {
-            if (isJellySuppressed() || status.isDozing) return
+            if (isJellySuppressed()) return
             if (independent) freeform.playAodWakeJelly() else extra.playAodWakeJelly()
         }
 
@@ -339,6 +353,9 @@ constructor(
             updateGlassBlur(status.interpolatedDozeAmount)
             enabled = integer(ExtraInfoLayout.ENABLED, 0) == 1
             independent = integer(ExtraInfoFreeformLayout.MODE, 0) == 1
+            showOnAod = integer(ExtraInfoLayout.SHOW_ON_AOD, 1) == 1
+            extra.showOnAod = showOnAod
+            freeform.showOnAod = showOnAod
             val oldEnabled = integer("lockscreen_info_widgets_enabled", 0) == 1
             val layout = ExtraInfoLayout.parse(string(ExtraInfoLayout.LAYOUT), catalog)
             val floating =
@@ -385,7 +402,7 @@ constructor(
                     integer("lockscreen_widgets_custom_color", -1),
                     integer("lockscreen_widgets_transparency", 100),
                     integer(ExtraInfoLayout.BLUR, 0) == 1,
-                    status.isDozing,
+                    status.isDozing && showOnAod,
                     backgroundStyle = InfoBackground.style(string(InfoBackground.SETTING)),
                     glassStyle = InfoBackground.glass(string(InfoBackground.GLASS_SETTING)),
                     userId = users.userId,
@@ -673,6 +690,7 @@ constructor(
                 ExtraInfoLayout.ENABLED,
                 ExtraInfoLayout.LAYOUT,
                 ExtraInfoLayout.BLUR,
+                ExtraInfoLayout.SHOW_ON_AOD,
                 InfoBackground.SETTING,
                 InfoBackground.GLASS_SETTING,
                 ExtraInfoFreeformLayout.MODE,
