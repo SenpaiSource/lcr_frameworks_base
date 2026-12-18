@@ -34,7 +34,7 @@ class PulseAudioDataProcessor(private val context: Context) {
     companion object {
         private const val TAG = "PulseAudioProcessor"
         private const val INVALID_SESSION = Int.MIN_VALUE
-        private const val CAPTURE_INTERVAL_MS = 50L
+        private const val CAPTURE_INTERVAL_MS = 100L
     }
 
    enum class CaptureMode(val value: Int) {
@@ -66,7 +66,9 @@ class PulseAudioDataProcessor(private val context: Context) {
     @Volatile
     private var isProcessing = false
     @Volatile
-    private var isPolling = false
+    private var pollTask: PollTask? = null
+    private val isPolling: Boolean
+        get() = pollTask != null
     private var attachedSessionId: Int = INVALID_SESSION
 
     private val pulseData = PulseFFTData()
@@ -77,16 +79,16 @@ class PulseAudioDataProcessor(private val context: Context) {
     private var audioManager: AudioManager? = null
     private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
 
-    private val captureRunnable = object : Runnable {
+    private inner class PollTask(private val pollHandler: Handler) : Runnable {
         override fun run() {
-            if (!isPolling) return
+            if (pollTask !== this) return
             val mode = captureMode
             var status = Visualizer.ERROR
             var captured: ByteArray? = null
             synchronized(visualizerLock) {
                 val v = visualizer
                 val buf = captureBuffer
-                if (v != null && buf != null && isPolling) {
+                if (v != null && buf != null && pollTask === this) {
                     status = try {
                         when (mode) {
                             CaptureMode.FFT -> v.getFft(buf)
@@ -103,6 +105,8 @@ class PulseAudioDataProcessor(private val context: Context) {
             }
             if (status == Visualizer.ERROR_DEAD_OBJECT) {
                 handler.post {
+                    if (pollTask !== this) return@post
+                    pollTask = null
                     if (isProcessing) {
                         reattachVisualizer()
                     }
@@ -113,8 +117,8 @@ class PulseAudioDataProcessor(private val context: Context) {
                 updateThrottle()
                 processCapturedData(mode, bytes)
             }
-            if (isPolling) {
-                captureHandler?.postDelayed(this, CAPTURE_INTERVAL_MS.coerceAtLeast(updateThrottle))
+            if (pollTask === this) {
+                pollHandler.postDelayed(this, CAPTURE_INTERVAL_MS.coerceAtLeast(updateThrottle))
             }
         }
     }
@@ -151,6 +155,10 @@ class PulseAudioDataProcessor(private val context: Context) {
     }
 
     fun pauseCapture() {
+        if (attachedSessionId == 0) {
+            stopCapture()
+            return
+        }
         stopPolling()
         isProcessing = false
         pulseData.reset()
@@ -177,14 +185,15 @@ class PulseAudioDataProcessor(private val context: Context) {
             captureThread = thread
             Handler(thread.looper).also { captureHandler = it }
         }
-        isPolling = true
-        pollHandler.removeCallbacks(captureRunnable)
-        pollHandler.post(captureRunnable)
+        val task = PollTask(pollHandler)
+        pollTask = task
+        pollHandler.post(task)
     }
 
     private fun stopPolling() {
-        isPolling = false
-        captureHandler?.removeCallbacks(captureRunnable)
+        val task = pollTask ?: return
+        pollTask = null
+        captureHandler?.removeCallbacks(task)
     }
 
     private fun stopCaptureThread() {
