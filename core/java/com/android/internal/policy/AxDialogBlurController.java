@@ -47,6 +47,7 @@ public final class AxDialogBlurController {
     private static final String BLUR_RADIUS = "system_blur_radius";
     private static final float MAX_BLUR_RADIUS_DP = 34f;
     private static final int SURFACE_ALPHA = 0x8A;
+    private static final float MAX_BLURRED_DIM_AMOUNT = 0.25f;
     private static final String[] BLUR_EXCLUDED_PACKAGES = {
             "com.google.android.inputmethod.latin",
 	    "com.google.android.projection.gearhead",
@@ -88,6 +89,8 @@ public final class AxDialogBlurController {
             };
     private boolean mCrossWindowBlurEnabled;
     private boolean mBlurEnabled;
+    private boolean mDimReduced;
+    private float mOriginalDimAmount;
     private int mRadius;
     private int mGeneration;
 
@@ -287,6 +290,28 @@ public final class AxDialogBlurController {
         if (mWindow != null && hadBackgrounds != hasBlurBackgrounds()) {
             ((DecorView) mRootView).updateSystemDialogBlurOpacity();
         }
+        updateDimAmount();
+    }
+
+    private void updateDimAmount() {
+        if (mWindow == null) return;
+        final boolean reduceDim = hasBlurBackgrounds() && shouldDrawBlur();
+        if (mDimReduced == reduceDim) return;
+        mDimReduced = reduceDim;
+        final float dimAmount = mWindow.getAttributes().dimAmount;
+        if (reduceDim) {
+            mOriginalDimAmount = dimAmount;
+            if (dimAmount > MAX_BLURRED_DIM_AMOUNT) {
+                mWindow.setDimAmount(MAX_BLURRED_DIM_AMOUNT);
+            }
+        } else if (dimAmount == MAX_BLURRED_DIM_AMOUNT && mOriginalDimAmount > dimAmount) {
+            mWindow.setDimAmount(mOriginalDimAmount);
+        }
+    }
+
+    private boolean shouldDrawBlur() {
+        return mRadius > 0 || (mBlurEnabled
+                && (mCustomizationState.tintEnabled || mCustomizationState.rim.isLiquidGlass()));
     }
 
     private void addBackgrounds(View view) {
@@ -372,9 +397,7 @@ public final class AxDialogBlurController {
         public void draw(Canvas canvas, Drawable background) {
             final ViewRootImpl root = mView.getViewRootImpl();
             final boolean hasLiquidGlass = mBlurEnabled && mCustomizationState.rim.isLiquidGlass();
-            final boolean drawBlur = mRadius > 0
-                    || (mBlurEnabled && mCustomizationState.tintEnabled)
-                    || hasLiquidGlass;
+            final boolean drawBlur = shouldDrawBlur();
             final boolean drawRim = mBlurEnabled && mCustomizationState.rim.enabled;
             if ((!drawBlur && !drawRim)
                     || !canvas.isHardwareAccelerated() || root == null
