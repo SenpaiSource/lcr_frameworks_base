@@ -101,6 +101,10 @@ public class DozeParameters implements
     private boolean mControlScreenOffAnimation;
     private boolean mIsQuickPickupEnabled;
     private boolean mScreenOffPeekActive;
+    private boolean mCharging;
+    private boolean mDozing;
+    private float mDozeAmount;
+    private boolean mChargingUpdatePending;
 
     private boolean mKeyguardVisible;
     @VisibleForTesting
@@ -193,6 +197,18 @@ public class DozeParameters implements
                 @Override
                 public void onPowerSaveChanged(boolean isPowerSave) {
                     dispatchAlwaysOnEvent();
+                }
+
+                @Override
+                public void onBatteryLevelChanged(int level, boolean pluggedIn, boolean charging) {
+                    final boolean isCharging = pluggedIn && charging;
+                    if (mCharging == isCharging) {
+                        return;
+                    }
+                    mCharging = isCharging;
+                    mAmbientDisplayConfiguration.invalidateChargingStatus();
+                    mChargingUpdatePending = true;
+                    maybeApplyChargingUpdate();
                 }
             });
     }
@@ -522,6 +538,27 @@ public class DozeParameters implements
     @Override
     public void onStatePostChange() {
         updateControlScreenOff();
+    }
+
+    @Override
+    public void onDozingChanged(boolean isDozing) {
+        mDozing = isDozing;
+        maybeApplyChargingUpdate();
+    }
+
+    @Override
+    public void onDozeAmountChanged(float linear, float eased) {
+        mDozeAmount = linear;
+        maybeApplyChargingUpdate();
+    }
+
+    private void maybeApplyChargingUpdate() {
+        if (!mChargingUpdatePending || mDozing || mDozeAmount != 0f) {
+            return;
+        }
+        mChargingUpdatePending = false;
+        updateControlScreenOff();
+        dispatchAlwaysOnEvent();
     }
 
     @Override
