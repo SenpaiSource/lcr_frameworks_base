@@ -469,6 +469,7 @@ class ClockStyle @JvmOverloads constructor(
 
         override fun onFinishedWakingUp() {
             screenInteractive = powerManager?.isInteractive == true
+            dynamicClockController?.onFinishedWakingUp()
             updateClockParallax()
         }
     }
@@ -522,6 +523,9 @@ class ClockStyle @JvmOverloads constructor(
 
     internal val baseClockStyle: Int get() = clockStyle
     internal val isClockDozing: Boolean get() = isDozing
+    internal val isClockEnteringDoze: Boolean
+        get() = isDozing || statusBarStateController.isDozing ||
+            wakefulnessLifecycle.wakefulness == WakefulnessLifecycle.WAKEFULNESS_GOING_TO_SLEEP
     internal val isAodAnimEnabled: Boolean get() = aodAnimEnabled
     internal val isClockMakerFace: Boolean get() = currentClockView is ClockDesignView
     internal val clockJellyContainer: View? get() = clockContainer
