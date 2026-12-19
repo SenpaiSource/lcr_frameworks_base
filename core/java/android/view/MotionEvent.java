@@ -1936,6 +1936,9 @@ public final class MotionEvent extends InputEvent implements Parcelable {
     @FastNative
     private static native void nativeApplyTransform(long nativePtr, Matrix matrix);
 
+    /** @hide */
+    final MotionEventExt mEventExt = new MotionEventExt();
+
     // -------------- @CriticalNative ----------------------
 
     @CriticalNative
@@ -2441,6 +2444,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 
         MotionEvent ev = obtain();
         ev.mNativePtr = nativeCopy(ev.mNativePtr, other.mNativePtr, true /*keepHistory*/);
+        ev.mEventExt.obtain(other);
         return ev;
     }
 
@@ -2491,6 +2495,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
     @Override
     public final void recycle() {
         super.recycle();
+        mEventExt.reset();
 
         synchronized (gRecyclerLock) {
             if (gRecyclerUsed < MAX_RECYCLED) {
@@ -3239,7 +3244,9 @@ public final class MotionEvent extends InputEvent implements Parcelable {
      * @see #AXIS_X
      */
     public final float getRawX() {
-        return nativeGetRawAxisValue(mNativePtr, AXIS_X, 0, HISTORY_CURRENT);
+        return mEventExt.covertRawValue(
+                nativeGetRawAxisValue(mNativePtr, AXIS_X, 0, HISTORY_CURRENT),
+                MotionEventExt.GET_RAW_X);
     }
 
     /**
@@ -3270,7 +3277,9 @@ public final class MotionEvent extends InputEvent implements Parcelable {
      * @see #AXIS_Y
      */
     public final float getRawY() {
-        return nativeGetRawAxisValue(mNativePtr, AXIS_Y, 0, HISTORY_CURRENT);
+        return mEventExt.covertRawValue(
+                nativeGetRawAxisValue(mNativePtr, AXIS_Y, 0, HISTORY_CURRENT),
+                MotionEventExt.GET_RAW_Y);
     }
 
     /**

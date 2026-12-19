@@ -163,6 +163,9 @@ abstract class AbsAppSnapshotController<TYPE extends WindowContainer<?>,
      */
     @VisibleForTesting
     SnapshotSupplier captureSnapshot(TYPE source, boolean allowAppTheme) {
+        if (source.getWindowConfiguration().isPopUpWindowMode()) {
+            return null;
+        }
         final SnapshotSupplier supplier = new SnapshotSupplier();
         switch (getSnapshotMode(source)) {
             case SNAPSHOT_MODE_APP_THEME:

@@ -1473,6 +1473,7 @@ public class WindowManagerService extends IWindowManager.Stub
         final ContentResolver resolver = context.getContentResolver();
 
         mSyncEngine = new BLASTSyncEngine(this);
+        LocalServices.addService(PopUpViewWmBridge.class, new PopUpViewWmBridgeImpl(this));
 
         mWindowPlacerLocked = new WindowSurfacePlacer(this);
         mSnapshotController = new SnapshotController(this);
@@ -3767,6 +3768,7 @@ public class WindowManagerService extends IWindowManager.Stub
         synchronized (mGlobalLock) {
             // force a re-application of focused window sysui visibility on each display.
             mRoot.forAllDisplayPolicies(DisplayPolicy::resetSystemBarAttributes);
+            PopUpViewManagerInternal.get().onUserSwitched();
         }
     }
 
@@ -6271,6 +6273,7 @@ public class WindowManagerService extends IWindowManager.Stub
         mPolicy.systemReady();
         mRoot.forAllDisplayPolicies(DisplayPolicy::systemReady);
         mSnapshotController.systemReady();
+        PopUpViewManagerInternal.get().onSystemReady();
         mAppCompatCameraPolicy.start();
         UiThread.getHandler().post(mSettingsObserver::loadSettings);
         IVrManager vrManager = IVrManager.Stub.asInterface(

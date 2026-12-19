@@ -1623,6 +1623,8 @@ class RecentTasks {
         // Ignore certain windowing modes
         switch (task.getWindowingMode()) {
             case WINDOWING_MODE_PINNED:
+            case android.app.WindowConfiguration.WINDOWING_MODE_PINNED_WINDOW_EXT:
+            case android.app.WindowConfiguration.WINDOWING_MODE_MINI_WINDOW_EXT:
                 return false;
             case WINDOWING_MODE_MULTI_WINDOW:
                 // Ignore tasks that are always on top

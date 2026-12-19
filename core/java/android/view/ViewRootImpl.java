@@ -594,6 +594,7 @@ public final class ViewRootImpl implements ViewParent,
 
     @UnsupportedAppUsage
     final IWindowSession mWindowSession;
+    private final ViewRootImplExt mImplExt = new ViewRootImplExt(this);
     @NonNull Display mDisplay;
     final String mBasePackageName;
 
@@ -7300,6 +7301,8 @@ public final class ViewRootImpl implements ViewParent,
         mInsetsController.onBoundsChanged(bounds);
 
         mForceNextConfigUpdate = false;
+
+        mImplExt.performConfigurationChange(mergedConfiguration.getMergedConfiguration());
     }
 
     /**
@@ -11580,6 +11583,9 @@ public final class ViewRootImpl implements ViewParent,
 
         @Override
         public void onInputEvent(InputEvent event) {
+            if (event instanceof MotionEvent) {
+                mImplExt.onMotionEvent((MotionEvent) event);
+            }
             processRawInputEvent(event);
         }
 

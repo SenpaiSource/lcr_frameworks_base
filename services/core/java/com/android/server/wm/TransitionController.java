@@ -1211,6 +1211,7 @@ class TransitionController {
             return;
         }
         ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS, "Finish Transition: %s", record);
+        PopUpViewManagerInternal.get().onFinishTransition();
         mPlayingTransitions.remove(record);
         if (!inTransition()) {
             // reset track-count now since shell-side is idle.

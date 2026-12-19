@@ -32,6 +32,7 @@ import com.android.wm.shell.pip.Pip;
 import com.android.wm.shell.recents.RecentTasks;
 import com.android.wm.shell.scrolltotop.ScrollToTop;
 import com.android.wm.shell.shared.ShellTransitions;
+import com.android.wm.shell.transition.Transitions;
 import com.android.wm.shell.shared.annotations.ShellMainThread;
 import com.android.wm.shell.splitscreen.SplitScreen;
 import com.android.wm.shell.startingsurface.StartingSurface;
@@ -97,6 +98,9 @@ public interface WMComponent {
 
     @WMSingleton
     ShellTransitions getShellTransitions();
+
+    @WMSingleton
+    Transitions getTransitions();
 
     @WMSingleton
     KeyguardTransitions getKeyguardTransitions();

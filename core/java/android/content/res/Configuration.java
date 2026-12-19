@@ -2029,7 +2029,8 @@ public final class Configuration implements Parcelable, Comparable<Configuration
         }
 
         // WindowConfiguration differences aren't considered public...
-        if (!publicOnly
+        if ((!publicOnly || ConfigurationExt.diffWindowConfiguration(
+                delta, windowConfiguration, publicOnly))
                 && windowConfiguration.diff(delta.windowConfiguration, compareUndefined) != 0) {
             changed |= ActivityInfo.CONFIG_WINDOW_CONFIGURATION;
         }

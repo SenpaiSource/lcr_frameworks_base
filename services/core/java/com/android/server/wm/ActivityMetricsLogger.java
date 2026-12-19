@@ -730,6 +730,9 @@ class ActivityMetricsLogger {
             case WINDOWING_MODE_MULTI_WINDOW:
                 mWindowState = WINDOW_STATE_MULTI_WINDOW;
                 break;
+            case android.app.WindowConfiguration.WINDOWING_MODE_MINI_WINDOW_EXT:
+            case android.app.WindowConfiguration.WINDOWING_MODE_PINNED_WINDOW_EXT:
+                break;
             default:
                 if (windowingMode != WINDOWING_MODE_UNDEFINED) {
                     Slog.wtf(TAG, "Unknown windowing mode for task=" + focusedTask

@@ -108,6 +108,12 @@ public abstract class SystemUIInitializer {
             // Only initialize when not starting from tests since this currently initializes some
             // components that shouldn't be run in the test environment
             mWMComponent.init();
+
+            final com.android.wm.shell.transition.Transitions transitions =
+                    mWMComponent.getTransitions();
+            transitions.getMainExecutor().execute(() ->
+                    new org.avium.shell.popupview.PopUpViewTransitionHandler(
+                            mContext, transitions).register());
         } else {
             // TODO: Call on prepareSysUIComponentBuilder but not with real components. Other option
             // is separating this logic into newly creating SystemUITestsFactory.

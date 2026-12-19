@@ -420,6 +420,7 @@ android_library {
         "LunarisClockFonts",
         "SettingsLib",
         "WindowManager-Shell",
+        "avium-popupview-shell",
         "ax_blur",
         "androidx.leanback_leanback",
         "androidx.slice_slice-core",

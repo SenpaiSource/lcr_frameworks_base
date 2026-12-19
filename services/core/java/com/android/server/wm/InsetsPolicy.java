@@ -352,7 +352,9 @@ class InsetsPolicy {
         }
         state = adjustVisibilityForIme(target, state, state == originalState);
         state = mPolicy.replaceInsetsSourcesIfNeeded(state, state == originalState);
-        return adjustInsetsForRoundedCorners(target.mToken, state, state == originalState);
+        state = adjustInsetsForRoundedCorners(target.mToken, state, state == originalState);
+        state = PopUpViewManagerInternal.get().adjustInsetsForWindow(target, state);
+        return state;
     }
 
     @NonNull

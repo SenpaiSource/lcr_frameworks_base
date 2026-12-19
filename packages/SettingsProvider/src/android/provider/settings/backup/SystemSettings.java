@@ -145,7 +145,10 @@ public class SystemSettings {
                 Settings.System.LOCKSCREEN_UNLOCK_ANIMATION,
                 Settings.System.LOCKSCREEN_UNLOCK_EFFECT_HFR,
                 Settings.System.LOCKSCREEN_WATER_RIPPLE_FULLSCREEN,
-                Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE
+                Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE,
+                Settings.System.POP_UP_NOTIFICATION_JUMP_PORTRAIT,
+                Settings.System.POP_UP_NOTIFICATION_JUMP_LANDSCAPE,
+                Settings.System.POP_UP_NOTIFICATION_BLACKLIST
         ));
         settings.addAll(List.of("edge_aurora_profiles", "edge_aurora_lock_screen", "edge_aurora_wake",
                 "edge_aurora_brightness", "edge_aurora_timeout", "edge_aurora_clock",

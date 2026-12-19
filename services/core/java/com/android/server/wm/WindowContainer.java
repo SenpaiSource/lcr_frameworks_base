@@ -299,6 +299,8 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     private final List<WindowContainerListener> mListeners = new ArrayList<>();
 
     protected TrustedOverlayHost mOverlayHost;
+    /** Opaque per-container state slot owned by the Pop-Up View APEX. */
+    @Nullable Object mPopUpState;
 
     WindowContainer(WindowManagerService wms) {
         mWmService = wms;
@@ -601,6 +603,7 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
             // Avoid unnecessary surface operation before attaching to a parent.
             return;
         }
+        PopUpViewManagerInternal.get().onTaskConfigurationChanged(this);
         updateSurfacePositionNonOrganized();
         scheduleAnimation();
         if (mOverlayHost != null) {
@@ -1407,6 +1410,9 @@ class WindowContainer<E extends WindowContainer> extends ConfigurationContainer<
     boolean onDescendantOrientationChanged(@Nullable WindowContainer requestingContainer) {
         final WindowContainer parent = getParent();
         if (parent == null) {
+            return false;
+        }
+        if (PopUpViewManagerInternal.get().setOrientationForPopUp(this, parent)) {
             return false;
         }
         return parent.onDescendantOrientationChanged(requestingContainer);

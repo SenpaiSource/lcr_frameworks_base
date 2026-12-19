@@ -837,4 +837,8 @@ public class WindowlessWindowManager implements IWindowSession {
         }
         return true;
     }
+
+    @Override
+    public void getPopUpViewTouchOffset(IWindow window, float[] offsets) {
+    }
 }
