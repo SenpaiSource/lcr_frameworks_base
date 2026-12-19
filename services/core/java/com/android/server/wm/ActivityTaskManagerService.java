@@ -2932,6 +2932,8 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             return;
         }
 
+        PopUpViewManagerInternal.get().startLockTaskMode(task);
+
         final Task rootTask = mRootWindowContainer.getTopDisplayFocusedRootTask();
         if (rootTask == null || task != rootTask.getTopMostTask()) {
             throw new IllegalArgumentException("Invalid task, not in foreground");
@@ -4427,6 +4429,10 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
             return true;
         }
 
+        if (r.isPopUpView()) {
+            return false;
+        }
+
         if (r.canAutoEnterPip() && getTransitionController().getCollectingTransition() != null) {
             // If there is a collecting transition, try to signal a potential PiP candidate
             // for Shell to consider when that transition is being requested.
@@ -4455,6 +4461,10 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         // If the activity is already in picture in picture mode, then just return early
         if (r.inPinnedWindowingMode()) {
             return true;
+        }
+
+        if (r.isPopUpView()) {
+            return false;
         }
 
         // Activity supports picture-in-picture, now check that we can enter PiP at this
@@ -7699,6 +7709,9 @@ public class ActivityTaskManagerService extends IActivityTaskManager.Stub {
         public boolean onForceStopPackage(String packageName, boolean doit, boolean evenPersistent,
                 int userId) {
             synchronized (mGlobalLock) {
+                if (packageName != null) {
+                    PopUpViewManagerInternal.get().onForceStopPackage(packageName);
+                }
                 // In case if setWindowManager hasn't been called yet when booting.
                 if (mRootWindowContainer == null) return false;
                 return mRootWindowContainer.finishDisabledPackageActivities(packageName,

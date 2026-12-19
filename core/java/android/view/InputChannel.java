@@ -74,6 +74,12 @@ public final class InputChannel implements Parcelable {
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     // The address of the native object.
     private long mPtr; // used by native code
+    private boolean mServerRetained = false;
+
+    /** @hide */
+    public void setServerRetained(boolean retained) {
+        mServerRetained = retained;
+    }
 
     private static native long[] nativeOpenInputChannelPair(String name);
 
@@ -233,7 +239,7 @@ public final class InputChannel implements Parcelable {
 
         nativeWriteToParcel(out, mPtr);
 
-        if ((flags & PARCELABLE_WRITE_RETURN_VALUE) != 0) {
+        if (!mServerRetained && (flags & PARCELABLE_WRITE_RETURN_VALUE) != 0) {
             dispose();
         }
     }

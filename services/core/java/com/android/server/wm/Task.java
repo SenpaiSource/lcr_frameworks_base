@@ -770,6 +770,8 @@ class Task extends TaskFragment {
         mShouldIgnoreInsets = shouldIgnoreInsets;
         mDisableAppCompatRoundedCorners = disableAppCompatRoundedCorners;
         EventLogTags.writeWmTaskCreated(mTaskId);
+
+        PopUpViewManagerInternal.get().onTaskCreated(this);
     }
 
     static Task fromWindowContainerToken(WindowContainerToken token) {
@@ -1782,6 +1784,7 @@ class Task extends TaskFragment {
                         !REMOVE_FROM_RECENTS, reason);
             }
         } else if (!mReuseTask && shouldRemoveSelfOnLastChildRemoval()) {
+            PopUpViewManagerInternal.get().onTaskRemoveChild(this);
             reason += ", last child = " + r + " in " + this;
             removeIfPossible(reason);
         }
@@ -2364,6 +2367,7 @@ class Task extends TaskFragment {
 
         if (prevWindowingMode != getWindowingMode()) {
             taskDisplayArea.onRootTaskWindowingModeChanged(this);
+            PopUpViewManagerInternal.get().onTaskWindowingModeChanged(this, prevWindowingMode);
         }
 
         if (!isOrganized() && !getRequestedOverrideBounds().isEmpty() && mDisplayContent != null) {
@@ -2548,6 +2552,9 @@ class Task extends TaskFragment {
             return false;
         }
         final int newWinMode = getWindowingMode();
+        if (PopUpViewManagerInternal.get().shouldStartChangeTransition(prevWinMode, newWinMode)) {
+            return true;
+        }
         if (mTransitionController.inTransition(this)) {
             final Rect newBounds = getConfiguration().windowConfiguration.getBounds();
             return prevWinMode != newWinMode || prevBounds.width() != newBounds.width()
@@ -3462,6 +3469,7 @@ class Task extends TaskFragment {
             mTaskInputSink.applyChangesToSurfaceIfChanged(getPendingTransaction());
         }
         super.prepareSurfaces();
+        PopUpViewManagerInternal.get().onTaskPrepareSurfaces(this, getSyncTransaction());
     }
 
     /**

@@ -429,6 +429,11 @@ class ActivityClientController extends IActivityClientController.Stub {
                     // back press on root if Shell is intercepting.
                     return true;
                 }
+                if (task.getWindowConfiguration().isPopUpWindowMode()) {
+                    PopUpViewManagerInternal.get().moveActivityTaskToBack(
+                            task, PopUpViewManagerInternal.MOVE_TO_BACK_NON_USER);
+                    return true;
+                }
                 return moveActivityTaskToBackInner(task);
             }
         } finally {

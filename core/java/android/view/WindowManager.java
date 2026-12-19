@@ -555,6 +555,12 @@ public interface WindowManager extends ViewManager {
      */
     int TRANSIT_FLAG_DISPLAY_LEVEL_TRANSITION = (1 << 17); // 0x20000
 
+    /**
+     * Transition flag: Indicates that a Pop-Up View transition is moving a task to back.
+     * @hide
+     */
+    int TRANSIT_FLAG_MOVE_TASK_TO_BACK = (1 << 18); // 0x40000
+
 
     /**
      * @hide
@@ -576,7 +582,8 @@ public interface WindowManager extends ViewManager {
             TRANSIT_FLAG_KEYGUARD_UNOCCLUDING,
             TRANSIT_FLAG_AOD_APPEARING,
             TRANSIT_FLAG_AVOID_MOVE_TO_FRONT,
-            TRANSIT_FLAG_DISPLAY_LEVEL_TRANSITION
+            TRANSIT_FLAG_DISPLAY_LEVEL_TRANSITION,
+            TRANSIT_FLAG_MOVE_TASK_TO_BACK
     })
     @Retention(RetentionPolicy.SOURCE)
     @interface TransitionFlags {}
@@ -2684,6 +2691,18 @@ public interface WindowManager extends ViewManager {
         public static final int TYPE_DOCK_DIVIDER = FIRST_SYSTEM_WINDOW+34;
 
         /**
+         * Window type: Pop-Up View mini window dimmer overlay.
+         * @hide
+         */
+        public static final int TYPE_MINI_WINDOW_DIMMER = FIRST_SYSTEM_WINDOW + 101;
+
+        /**
+         * Window type: Pop-Up View pinned window dismiss hint overlay.
+         * @hide
+         */
+        public static final int TYPE_PINNED_WINDOW_DISMISS_HINT = FIRST_SYSTEM_WINDOW + 102;
+
+        /**
          * Window type: like {@link #TYPE_APPLICATION_ATTACHED_DIALOG}, but used
          * by Quick Settings Tiles.
          * @hide
@@ -2810,6 +2829,8 @@ public interface WindowManager extends ViewManager {
                 TYPE_ACCESSIBILITY_MAGNIFICATION_OVERLAY,
                 TYPE_NOTIFICATION_SHADE,
                 TYPE_STATUS_BAR_ADDITIONAL,
+                TYPE_MINI_WINDOW_DIMMER,
+                TYPE_PINNED_WINDOW_DISMISS_HINT,
                 // TODO(b/398759994): Rename to TYPE_INVALID
                 INVALID_WINDOW_TYPE,
         })

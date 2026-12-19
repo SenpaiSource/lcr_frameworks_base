@@ -1083,4 +1083,9 @@ class Session extends IWindowSession.Stub implements IBinder.DeathRecipient {
             }
         }
     }
+
+    @Override
+    public void getPopUpViewTouchOffset(IWindow window, float[] offsets) {
+        PopUpViewManagerInternal.get().getPopUpViewTouchOffset(this, window, offsets);
+    }
 }

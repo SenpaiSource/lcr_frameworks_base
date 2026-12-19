@@ -149,5 +149,11 @@
 -keep,allowoptimization,allowaccessmodification class org.lineageos.** { *; }
 -keep,allowoptimization,allowaccessmodification class vendor.lineage.** { *; }
 
+# Preserve Avium Pop-Up View APEX <-> services.jar bidirectional SPI
+-keep class com.android.server.wm.PopUpViewWmBridge { *; }
+-keep class com.android.server.wm.PopUpViewWmBridgeImpl { *; }
+-keep class com.android.server.wm.PopUpViewManagerInternal { *; }
+-keep class com.android.server.wm.PopUpViewManagerInternal$* { *; }
+
 # DerpFest
 -keep,allowoptimization,allowaccessmodification class com.android.server.DerpFestSystemExService { *; }

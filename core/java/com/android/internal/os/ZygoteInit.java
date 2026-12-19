@@ -962,6 +962,14 @@ public class ZygoteInit {
                 }
             }
 
+            // Clear system_server-only classpath env vars so forked app processes
+            // do not inherit internal APEX system_server jar paths.
+            try {
+                Os.unsetenv("SYSTEMSERVERCLASSPATH");
+                Os.unsetenv("STANDALONE_SYSTEMSERVER_JARS");
+            } catch (ErrnoException ignored) {
+            }
+
             Log.i(TAG, "Accepting command socket connections");
 
             // The select loop returns early in the child process after a fork and

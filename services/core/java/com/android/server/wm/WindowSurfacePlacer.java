@@ -94,6 +94,7 @@ class WindowSurfacePlacer {
             }
             performSurfacePlacement();
             mDeferredRequests = 0;
+            PopUpViewManagerInternal.get().setTryExitWindowingMode(false);
         } else if (DEBUG) {
             Slog.i(TAG, "Cancel continueLayout " + Debug.getCallers(2, 3));
         }

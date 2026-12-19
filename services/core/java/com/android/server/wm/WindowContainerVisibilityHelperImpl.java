@@ -139,6 +139,10 @@ final class WindowContainerVisibilityHelperImpl implements WindowContainerVisibi
             // It also must have filling content itself, to prevent empty or only partially
             // occluding containers from affecting visibility.
             affectsSiblingVisibility &= other.hasFillingContent();
+            final int otherWindowingMode = other.getWindowingMode();
+            if (WindowConfiguration.isPopUpWindowMode(otherWindowingMode)) {
+                affectsSiblingVisibility = (current.getWindowingMode() == otherWindowingMode);
+            }
             if (affectsSiblingVisibility) {
                 // This task fragment is fully covered by |other|.
                 if (isTranslucent(other, starting)) {

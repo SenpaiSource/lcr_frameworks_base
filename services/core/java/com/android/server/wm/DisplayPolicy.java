@@ -276,6 +276,14 @@ public class DisplayPolicy {
     @Px
     private int mRightGestureInset;
 
+    public int getLeftGestureInset() {
+        return mLeftGestureInset;
+    }
+
+    public int getRightGestureInset() {
+        return mRightGestureInset;
+    }
+
     private boolean mCanSystemBarsBeShownByUser;
 
     /**

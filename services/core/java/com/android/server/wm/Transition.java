@@ -1345,6 +1345,17 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             t.setLayer(targetLeash, target.getLastLayer());
             t.setCornerRadius(targetLeash, 0);
             t.setShadowRadius(targetLeash, 0);
+            final Task popUpTask = target.asTask();
+            if (popUpTask != null && popUpTask.isRootTask()
+                    && popUpTask.getWindowConfiguration().isPopUpWindowMode()) {
+                final TransitionInfo.Change change = popUpTask.mRemoteToken != null
+                        ? info.getChange(popUpTask.mRemoteToken.toWindowContainerToken()) : null;
+                final int changeMode = change != null ? change.getMode() : TRANSIT_CHANGE;
+                if (PopUpViewManagerInternal.get().applyPopUpSurfaceGeometryForTransition(
+                        popUpTask, mTargets.get(i).mWindowingMode, changeMode, t, targetLeash)) {
+                    continue;
+                }
+            }
             t.setAlpha(targetLeash, 1);
             // For config-at-end, the end-transform will be reset after the config is actually
             // applied in the client (since the transform depends on config). The other properties
@@ -3496,6 +3507,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             info.mReadyMode = change.getMode();
             change.setStartAbsBounds(info.mAbsoluteBounds);
             change.setFlags(info.getChangeFlags(target));
+            if (info.mPopUpViewFlags != 0) {
+                change.setPopUpViewFlags(info.mPopUpViewFlags);
+            }
             info.mReadyFlags = change.getFlags();
             change.setDisplayId(info.mDisplayId, getDisplayId(target));
 
@@ -3633,6 +3647,21 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             change.setRotation(info.mRotation, endRotation);
             if (info.mSnapshot != null) {
                 change.setSnapshot(info.mSnapshot, info.mSnapshotLuma);
+            }
+
+            final PopUpViewManagerInternal.TransitionData popUpData =
+                    PopUpViewManagerInternal.get().getPopUpViewTransitionData(target);
+            if (popUpData != null) {
+                change.setPopUpViewInfo(
+                        popUpData.startPos,
+                        popUpData.endPos,
+                        popUpData.startScale,
+                        popUpData.endScale,
+                        popUpData.startCornerRadius,
+                        popUpData.endCornerRadius,
+                        popUpData.appBounds,
+                        popUpData.windowCrop,
+                        popUpData.startDragBounds);
             }
 
             out.addChange(change);
@@ -4147,6 +4176,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
          * Whether this change's container has changed its focus state.
          */
         private static final int FLAG_CHANGE_FOCUS = 0x200;
+        static final int FLAG_CHANGE_SHOULD_SKIP_TRANSITIONS = 0x400;
+        int mPopUpViewFlags = 0;
 
         @IntDef(prefix = { "FLAG_" }, value = {
                 FLAG_NONE,

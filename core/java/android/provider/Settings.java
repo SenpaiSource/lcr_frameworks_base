@@ -8519,6 +8519,26 @@ public final class Settings {
          */
         public static final String WIRELESS_CHARGING_RIPPLE_SHAPE = "wireless_charging_ripple_shape";
 
+        /** @hide */
+        public static final String POP_UP_NOTIFICATION_JUMP_PORTRAIT =
+                "pop_up_notification_jump_portrait";
+
+        /** @hide */
+        public static final String POP_UP_NOTIFICATION_JUMP_LANDSCAPE =
+                "pop_up_notification_jump_landscape";
+
+        /** @hide */
+        public static final String POP_UP_NOTIFICATION_BLACKLIST =
+                "pop_up_notification_blacklist";
+
+        /** @hide */
+        public static final String POP_UP_SINGLE_TAP_ACTION =
+                "pop_up_single_tap_action";
+
+        /** @hide */
+        public static final String POP_UP_DOUBLE_TAP_ACTION =
+                "pop_up_double_tap_action";
+
         /**
          * @hide
          */

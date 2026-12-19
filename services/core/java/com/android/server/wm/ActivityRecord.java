@@ -3217,6 +3217,14 @@ public final class ActivityRecord extends WindowToken {
         return super.isFocusable() && canReceiveKeys();
     }
 
+    boolean isFocusableOrPopUpView() {
+        return isFocusable() || isPopUpView();
+    }
+
+    boolean isPopUpView() {
+        return getWindowConfiguration().isPopUpWindowMode();
+    }
+
     boolean canReceiveKeys() {
         return getWindowConfiguration().canReceiveKeys() && !mWaitForEnteringPinnedMode;
     }

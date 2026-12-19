@@ -98,9 +98,12 @@ public class WindowLayout {
         } else {
             outParentFrame.set(!layoutInScreen ? attachedWindowFrame : outDisplayFrame);
         }
+        WindowLayoutExt.computeFrame(windowingMode, attrs, outDisplayFrame, outParentFrame,
+                windowBounds);
 
         // Compute bounds restricted by display cutout
-        final int cutoutMode = attrs.layoutInDisplayCutoutMode;
+        final int cutoutMode = WindowLayoutExt.computeCutoutMode(
+                windowingMode, attrs.layoutInDisplayCutoutMode);
         final DisplayCutout cutout = state.getDisplayCutout();
         final Rect displayCutoutSafeExceptMaybeBars = mTempDisplayCutoutSafeExceptMaybeBarsRect;
         displayCutoutSafeExceptMaybeBars.set(displayCutoutSafe);

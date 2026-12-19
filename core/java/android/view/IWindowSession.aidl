@@ -386,4 +386,9 @@ interface IWindowSession {
      */
     oneway void notifyImeWindowVisibilityChangedFromClient(IWindow window, boolean visible,
             in ImeTracker.Token statsToken);
+
+    /**
+     * Returns Pop-Up View touch coordinate inverse-transform offsets for a window.
+     */
+    void getPopUpViewTouchOffset(IWindow window, out float[] offsets);
 }

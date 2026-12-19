@@ -60,6 +60,7 @@ import static android.view.WindowManager.LayoutParams.TYPE_TOAST;
 import static android.view.WindowManager.LayoutParams.TYPE_VOICE_INTERACTION;
 import static android.view.WindowManager.LayoutParams.TYPE_VOICE_INTERACTION_STARTING;
 import static android.view.WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY;
+import static android.view.WindowManager.LayoutParams.TYPE_MINI_WINDOW_DIMMER;
 import static android.view.WindowManager.LayoutParams.TYPE_WALLPAPER;
 import static android.view.WindowManager.LayoutParams.isSystemAlertWindowType;
 
@@ -535,6 +536,8 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
             case TYPE_WALLPAPER:
                 // wallpaper is at the bottom, though the window manager may move it.
                 return  1;
+            case TYPE_MINI_WINDOW_DIMMER:
+                return  3;
             case TYPE_PRESENTATION:
             case TYPE_PRIVATE_PRESENTATION:
             case TYPE_DOCK_DIVIDER:

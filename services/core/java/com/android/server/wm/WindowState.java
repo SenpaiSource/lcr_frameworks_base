@@ -1330,6 +1330,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         setDrawnStateEvaluated(false /*evaluated*/);
 
         getDisplayContent().reapplyMagnificationSpec();
+
+        PopUpViewManagerInternal.get().onWindowAdd(newParent, this);
     }
 
     /** Returns the uid of the app that owns this window. */
@@ -2033,6 +2035,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      *         case when the surface is on screen but not exiting.
      */
     boolean canAffectSystemUiFlags() {
+        if (getWindowConfiguration().isPopUpWindowMode()) {
+            return false;
+        }
         if (isFullyTransparent()) {
             return false;
         }
@@ -2393,6 +2398,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
         super.removeImmediately();
 
         final DisplayContent dc = getDisplayContent();
+
+        PopUpViewManagerInternal.get().onWindowRemove(this);
+
         if (isImeLayeringTarget()) {
             // Remove the attached IME screenshot.
             dc.removeImeScreenshotByTarget(this);
@@ -3005,6 +3013,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
 
     /** Returns {@code true} if this window desires key events. */
     boolean canReceiveKeys() {
+        if (getWindowConfiguration().isPinnedExtWindowMode()) {
+            return false;
+        }
         return canReceiveKeys(false /* fromUserTouch */);
     }
 

@@ -1319,6 +1319,12 @@ class TaskFragment extends WindowContainer<WindowContainer> {
                 : (isFocusable() && getWindowConfiguration().canReceiveKeys());
     }
 
+    boolean isTopActivityFocusableOrPinWindow() {
+        final ActivityRecord r = topRunningActivity();
+        return r != null ? r.isFocusableOrPopUpView()
+                : (isFocusable() && getWindowConfiguration().canReceiveKeys());
+    }
+
     /**
      * Returns whether the activity launch by the source activity in this TaskFragment should be
      * aborted. Currently only activity launches from a cross-uid embedded source within a finishing
@@ -1785,6 +1791,10 @@ class TaskFragment extends WindowContainer<WindowContainer> {
 
     boolean isFocusableAndVisible() {
         return isTopActivityFocusable() && shouldBeVisible(null /* starting */);
+    }
+
+    boolean isFocusableAndVisibleOrPinWindow() {
+        return isTopActivityFocusableOrPinWindow() && shouldBeVisible(null /* starting */);
     }
 
     final boolean startPausing(boolean uiSleeping, ActivityRecord resuming, String reason) {
@@ -2327,6 +2337,10 @@ class TaskFragment extends WindowContainer<WindowContainer> {
         if (tda == null) {
             return false;
         }
+        if (getTask() != null && getTask().getWindowConfiguration().isPopUpWindowMode()
+                && !ActivityInfo.isResizeableMode(getTask().mResizeMode)) {
+            return false;
+        }
         final Task task = getTask();
         if (task == null) {
             return false;
@@ -2354,6 +2368,10 @@ class TaskFragment extends WindowContainer<WindowContainer> {
             return false;
         }
         if (tda == null) {
+            return false;
+        }
+        if (getTask() != null && getTask().getWindowConfiguration().isPopUpWindowMode()
+                && !ActivityInfo.isResizeableMode(getTask().mResizeMode)) {
             return false;
         }
         final Task task = getTask();
