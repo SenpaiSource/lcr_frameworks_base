@@ -777,9 +777,6 @@ public final class PowerManagerService extends SystemService
     private boolean mSupportsOneFingerSwipeLeftConfig;
     private boolean mSupportsTwoFingerSwipeConfig;
 
-    // True if always on charging is enabled
-    private boolean mAlwaysOnChargingEnabled;
-
     // True if double tap to wake is enabled
     private boolean mDoubleTapEnabled;
     private boolean mSingleTapEnabled;
@@ -1769,9 +1766,6 @@ public final class PowerManagerService extends SystemService
         resolver.registerContentObserver(Settings.System.getUriFor(
                 Settings.System.GESTURE_TWO_FINGER_SWIPE),
                 false, mSettingsObserver, UserHandle.USER_ALL);
-        resolver.registerContentObserver(Settings.Secure.getUriFor(
-                Settings.Secure.DOZE_ON_CHARGE),
-                false, mSettingsObserver, UserHandle.USER_ALL);
         resolver.registerContentObserver(Settings.Global.getUriFor(
                 Settings.Global.DEVICE_DEMO_MODE),
                 false, mSettingsObserver, UserHandle.USER_SYSTEM);
@@ -1950,8 +1944,6 @@ public final class PowerManagerService extends SystemService
                 LineageSettings.Global.WAKE_WHEN_PLUGGED_OR_UNPLUGGED,
                 (mWakeUpWhenPluggedOrUnpluggedConfig ? 1 : 0)) == 1;
         mAlwaysOnEnabled = mAmbientDisplayConfiguration.alwaysOnEnabledSetting(UserHandle.USER_CURRENT);
-        mAlwaysOnChargingEnabled = mAmbientDisplayConfiguration.alwaysOnChargingEnabledSetting(
-                UserHandle.USER_CURRENT);
 
         boolean gesturesEnabled = Settings.System.getIntForUser(resolver,
                 Settings.System.GESTURES_ENABLED, 1, UserHandle.USER_CURRENT) != 0;
@@ -3458,11 +3450,9 @@ public final class PowerManagerService extends SystemService
             return false;
         }
 
-        // On Always On Display or Always On Charging, SystemUI shows the charging indicator
-        if (getGlobalWakefulnessLocked() == WAKEFULNESS_DOZING) {
-            if (mAlwaysOnEnabled || (mAlwaysOnChargingEnabled && mIsPowered)) {
-                return false;
-            }
+        // On Always On Display, SystemUI shows the charging indicator
+        if (mAlwaysOnEnabled && getGlobalWakefulnessLocked() == WAKEFULNESS_DOZING) {
+            return false;
         }
 
         // Otherwise wake up!
