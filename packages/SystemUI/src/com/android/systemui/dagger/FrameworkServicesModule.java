@@ -185,6 +185,7 @@ public class FrameworkServicesModule {
 
     /** */
     @Provides
+    @Singleton
     public AmbientDisplayConfiguration provideAmbientDisplayConfiguration(Context context) {
         return new AmbientDisplayConfiguration(context);
     }
