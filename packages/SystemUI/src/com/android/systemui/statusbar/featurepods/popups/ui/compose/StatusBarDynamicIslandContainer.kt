@@ -672,6 +672,7 @@ private fun LunarisBarContainer(
                         }
                     },
                     stackedChips = resolvedStackedChips,
+                    isMediaAvailable = chips.any { it.chipId == PopupChipId.MediaControl },
                 )
             }
 
