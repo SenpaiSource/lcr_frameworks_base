@@ -552,14 +552,12 @@ static void com_android_server_am_CachedAppOptimizer_compactSystemWithMemcg(JNIE
     if (!reclaim_file) {
         LOG(ERROR) << "Could not write to system memory.reclaim";
     }
-    inSystemCompaction = false;
 }
 
 static void com_android_server_am_CachedAppOptimizer_vendorCompactAll(JNIEnv *, jobject) {
     std::unique_ptr<DIR, decltype(&closedir)> proc(opendir("/proc"), closedir);
     struct dirent* current;
 
-    inSystemCompaction = true;
     const uint64_t generation = compactionGeneration.load();
 
     while ((current = readdir(proc.get()))) {

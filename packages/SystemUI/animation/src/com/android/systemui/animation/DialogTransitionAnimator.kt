@@ -560,7 +560,7 @@ constructor(
             "Dialog transitions must be cancelled on the main thread"
         }
         openedDialogs.toList().forEach {
-            if (it.controller.viewRoot == viewRoot) {
+            if (it.dialog.window?.decorView?.viewRootImpl == viewRoot) {
                 it.cancelExitAnimation()
             }
         }

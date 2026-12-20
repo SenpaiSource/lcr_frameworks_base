@@ -3528,7 +3528,7 @@ public class ActivityManagerService extends IActivityManager.Stub
         ProcessRecord gameProc = getProcessRecord(str);
         return gameProc != null
             && gameProc.getThread() != null
-            && gameProc.getCurrentSchedulingGroup() == ProcessList.SCHED_GROUP_TOP_APP;
+            && gameProc.getCurrentSchedulingGroup() == SCHED_GROUP_TOP_APP;
     }
 
     @GuardedBy(anyOf = {"this", "mProcLock"})
@@ -21901,8 +21901,8 @@ public class ActivityManagerService extends IActivityManager.Stub
             throw new SecurityException("Requires permission "
                     + Manifest.permission.FORCE_STOP_PACKAGES);
         }
-        if (minAdj < ProcessList.CACHED_APP_MIN_ADJ
-                || minAdj > ProcessList.CACHED_APP_MAX_ADJ || maxKillCount <= 0) {
+        if (minAdj < CACHED_APP_MIN_ADJ
+                || minAdj > CACHED_APP_MAX_ADJ || maxKillCount <= 0) {
             throw new IllegalArgumentException(
                     "Reclaim requires cached processes and a positive limit");
         }
@@ -21998,15 +21998,15 @@ public class ActivityManagerService extends IActivityManager.Stub
                                 || proc.isKilled() || proc.isKilledByAm() || proc.isPersistent()
                                 || proc.userId != mUserId
                                 || proc.getSetAdj() < mMinAdj || proc.getCurAdj() < mMinAdj
-                                || proc.getSetAdj() > ProcessList.CACHED_APP_MAX_ADJ
-                                || proc.getCurAdj() > ProcessList.CACHED_APP_MAX_ADJ
+                                || proc.getSetAdj() > CACHED_APP_MAX_ADJ
+                                || proc.getCurAdj() > CACHED_APP_MAX_ADJ
                                 || proc.getSetProcState()
                                         < ActivityManager.PROCESS_STATE_CACHED_ACTIVITY
-                                || proc.getCurProcState()
+                                || proc.getProcState()
                                         < ActivityManager.PROCESS_STATE_CACHED_ACTIVITY
                                 || proc.getSetProcState()
                                         == ActivityManager.PROCESS_STATE_NONEXISTENT
-                                || proc.getCurProcState()
+                                || proc.getProcState()
                                         == ActivityManager.PROCESS_STATE_NONEXISTENT
                                 || proc.isInterestingToUserLocked()
                                 || (!mIncludeUIProcesses && proc.hasActivities())

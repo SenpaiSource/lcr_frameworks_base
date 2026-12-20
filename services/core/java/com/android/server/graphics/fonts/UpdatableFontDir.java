@@ -21,6 +21,7 @@ import static com.android.server.graphics.fonts.FontManagerService.SystemFontExc
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.graphics.Typeface;
 import android.graphics.fonts.FontManager;
 import android.graphics.fonts.FontStyle;
 import android.graphics.fonts.FontUpdateRequest;
@@ -83,7 +84,6 @@ final class UpdatableFontDir {
     private static final String CUSTOM_EMOJI_TEMP_FILE = "emoji.tmp";
     private static final String CUSTOM_EMOJI_POINTER_FILE = "current";
     private static final long MAX_CUSTOM_EMOJI_FILE_SIZE = 128L * 1024L * 1024L;
-    private static final String EMOJI_LANG = "und-Zsye";
 
     private static final File AX_FONT_BACKUP_DIR = new File("/data/system/ax_font_backup");
 

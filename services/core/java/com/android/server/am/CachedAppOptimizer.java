@@ -59,6 +59,7 @@ import static com.android.server.am.ActivityManagerDebugConfig.DEBUG_WRITEBACK;
 import static com.android.server.am.ActivityManagerDebugConfig.TAG_AM;
 import static com.android.server.am.psc.Constants.CACHED_APP_MAX_ADJ;
 import static com.android.server.am.psc.Constants.CACHED_APP_MIN_ADJ;
+import static com.android.server.am.psc.Constants.FOREGROUND_APP_ADJ;
 import static com.android.server.am.psc.Constants.PERCEPTIBLE_APP_ADJ;
 
 import android.annotation.IntDef;
@@ -1881,16 +1882,16 @@ public class CachedAppOptimizer {
                 cancelCompactionForProcess(app, CancelCompactReason.OOM_IMPROVEMENT);
             }
 
-            if (newAdj >= ProcessList.CACHED_APP_MIN_ADJ
-                    && oldAdj < ProcessList.CACHED_APP_MIN_ADJ) {
+            if (newAdj >= CACHED_APP_MIN_ADJ
+                    && oldAdj < CACHED_APP_MIN_ADJ) {
                 mCompactionHandler.removeMessages(COMPACT_APP_SWITCH_MSG, app);
                 mCompactionHandler.sendMessageDelayed(
                         mCompactionHandler.obtainMessage(COMPACT_APP_SWITCH_MSG, app),
                         APP_SWITCH_COMPACT_DELAY_MS);
             }
 
-            if (newAdj <= ProcessList.FOREGROUND_APP_ADJ
-                    && oldAdj > ProcessList.FOREGROUND_APP_ADJ) {
+            if (newAdj <= FOREGROUND_APP_ADJ
+                    && oldAdj > FOREGROUND_APP_ADJ) {
                 onActivityLaunch();
             }
         }
@@ -1918,7 +1919,7 @@ public class CachedAppOptimizer {
         if (useCompaction()) {
             if (mIsAwake) {
                 synchronized (mProcLock) {
-                    if (frozenProc.getSetAdj() >= ProcessList.CACHED_APP_MIN_ADJ
+                    if (frozenProc.getSetAdj() >= CACHED_APP_MIN_ADJ
                             && mCompactionHandler.hasMessages(COMPACT_APP_SWITCH_MSG, frozenProc)) {
                         mCompactionHandler.removeMessages(COMPACT_APP_SWITCH_MSG, frozenProc);
                         mCompactionHandler.sendMessage(mCompactionHandler.obtainMessage(
@@ -2461,8 +2462,8 @@ public class CachedAppOptimizer {
                         forceCompaction = opt.isForceCompact();
                         if (!mUseCompaction || (!forceCompaction
                                 && opt.getReqCompactSource() == CompactSource.APP
-                                && (proc.getCurAdj() < ProcessList.CACHED_APP_MIN_ADJ
-                                        || proc.getSetAdj() < ProcessList.CACHED_APP_MIN_ADJ
+                                && (proc.getCurAdj() < CACHED_APP_MIN_ADJ
+                                        || proc.getSetAdj() < CACHED_APP_MIN_ADJ
                                         || proc.isKilled() || proc.isKilledByAm()))) {
                             cancelCompactionForProcess(proc, CancelCompactReason.OOM_IMPROVEMENT);
                             return;
@@ -2716,8 +2717,8 @@ public class CachedAppOptimizer {
                     synchronized (mProcLock) {
                         if (!mUseCompaction || proc.getPid() <= 0 || proc.getThread() == null
                                 || proc.isKilled() || proc.isKilledByAm()
-                                || proc.getCurAdj() < ProcessList.CACHED_APP_MIN_ADJ
-                                || proc.getSetAdj() < ProcessList.CACHED_APP_MIN_ADJ
+                                || proc.getCurAdj() < CACHED_APP_MIN_ADJ
+                                || proc.getSetAdj() < CACHED_APP_MIN_ADJ
                                 || proc.mOptRecord.hasPendingCompact()) {
                             break;
                         }

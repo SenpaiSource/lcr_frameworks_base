@@ -25,6 +25,7 @@ import static com.android.server.wm.TaskFragment.TASK_FRAGMENT_VISIBILITY_VISIBL
 import static com.android.server.wm.TaskFragment.TASK_FRAGMENT_VISIBILITY_VISIBLE_BEHIND_TRANSLUCENT;
 
 import android.annotation.NonNull;
+import android.app.WindowConfiguration;
 import android.annotation.Nullable;
 import android.graphics.Rect;
 import android.util.ArraySet;

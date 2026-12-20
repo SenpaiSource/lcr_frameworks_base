@@ -526,6 +526,12 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
         }
 
         @Override
+        public Set<String> getPermittedAccessibilityServicePackages(
+                @Nullable List<String> adminPermittedServices, int userId) {
+            return mService.getPermittedAccessibilityServicePackages(adminPermittedServices,
+                    userId);
+        }
+
         @Override
         public AccessibilityFeatureRestrictedCounts getA11yFeatureRestrictedCounts(int userId) {
             return mService.getA11yFeatureRestrictedCounts(userId);

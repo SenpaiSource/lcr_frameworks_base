@@ -296,7 +296,7 @@ public final class NotificationAttentionHelper {
 
         mZenModeHelper.addCallback(new ZenModeHelper.Callback() {
             @Override
-            void onZenModeChanged() {
+            public void onZenModeChanged() {
                 Binder.withCleanCallingIdentity(() -> {
                     mLineageNotificationLights.setZenMode(mZenModeHelper.getZenMode());
                 });
@@ -1167,7 +1167,6 @@ public final class NotificationAttentionHelper {
 
     private boolean isLedForcedOn(NotificationRecord nr) {
         return nr != null && mLineageNotificationLights.isForcedOn(nr.getSbn().getNotification());
-    }
     }
 
     boolean canShowLightsLocked(final NotificationRecord record, final Signals signals,

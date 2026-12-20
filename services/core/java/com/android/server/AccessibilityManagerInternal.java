@@ -66,6 +66,12 @@ public abstract class AccessibilityManagerInternal {
      */
     public abstract boolean isTouchExplorationEnabled(@UserIdInt int userId);
 
+    public abstract Set<String> getPermittedAccessibilityServicePackages(
+            @Nullable List<String> adminPermittedServices, @UserIdInt int userId);
+
+    public record AccessibilityFeatureRestrictedCounts(
+            int disabledServices, int removedShortcuts) {}
+
     public abstract AccessibilityFeatureRestrictedCounts getA11yFeatureRestrictedCounts(
             @UserIdInt int userId);
 

@@ -100,6 +100,7 @@ import static com.android.server.wm.WindowContainer.POSITION_TOP;
 import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.WindowConfiguration;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
