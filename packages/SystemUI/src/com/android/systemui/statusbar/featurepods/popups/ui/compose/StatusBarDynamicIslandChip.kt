@@ -798,7 +798,17 @@ internal data class DynamicIslandCollapseState(
     val surfaceAlpha: Float,
     val restDiameterPx: Float?,
     val pulseScale: Float,
-)
+) {
+    fun compactBounds(size: Size): Rect {
+        val rest = (restDiameterPx ?: (size.height * 0.45f)).coerceAtMost(size.minDimension)
+        val width = (rest + (size.width - rest) * widthFraction).coerceIn(0f, size.width)
+        val height = (rest + (size.height - rest) * heightFraction).coerceIn(0f, size.height)
+        return Rect(
+            Offset((size.width - width) / 2f, (size.height - height) / 2f),
+            Size(width, height),
+        )
+    }
+}
 
 internal fun Modifier.islandCompactMorph(
     state: DynamicIslandCollapseState,

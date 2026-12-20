@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import android.animation.ValueAnimator
 import android.os.BatteryManager
 import android.widget.TextClock
 import androidx.compose.animation.core.Animatable
@@ -65,6 +66,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -366,6 +368,23 @@ private fun LunarisBarChipContent(
     val progress =
         if (event?.kind == SystemEventKind.Bluetooth) bluetoothBatteryLevel?.div(100f)
         else event?.progress
+    val progressGlow =
+        settings.enabled("progress_glow", false) &&
+            !settings.isReducedMotion &&
+            !measuring &&
+            ValueAnimator.areAnimatorsEnabled() &&
+            (event?.kind == SystemEventKind.Notification ||
+                event?.kind == SystemEventKind.Ongoing) &&
+            (event.indeterminate || (event.progress != null && event.progress < 1f))
+    val progressGlowShades =
+        rememberLunarisBarGlowShades(
+            enabled = progressGlow,
+            icon = (viewModel.icons.firstOrNull()?.icon as? IconModel.Loaded)?.drawable,
+            iconKey =
+                viewModel.sourcePackageName?.let { it to viewModel.sourceUserId }
+                    ?: viewModel.chipId,
+            fallback = colors.accent,
+        )
     val recording = (viewModel.popupContent as? PopupContentModel.ScreenRecord)?.model
     val statusIconTint =
         when {
@@ -490,6 +509,13 @@ private fun LunarisBarChipContent(
             )
         }
     }
+    val glowCornerRadius =
+        if (originalExpansion != null) {
+            val compactRadius = DynamicIslandCompanionDiameter * heightScale * scale / 2f
+            compactRadius +
+                (settings.cornerRadius.dp - compactRadius) *
+                    originalExpansion.value.coerceIn(0f, 1f)
+        } else if (companion) 100.dp else settings.cornerRadius.dp
     ChipSurface(
         modifier =
             modifier
@@ -543,6 +569,23 @@ private fun LunarisBarChipContent(
                             },
                         )
                 }
+                .lunarisBarProgressGlow(
+                    enabled = progressGlow,
+                    visible =
+                        !collapseForShade &&
+                            !isShadeCollapsed &&
+                            !hideForPopup &&
+                            !popupAttached &&
+                            (!original || !originalHidden),
+                    cornerRadius = glowCornerRadius,
+                    shades = progressGlowShades,
+                    darkSurface = colors.miniSurface.luminance() <= 0.6f,
+                    speed = settings.animationSpeed,
+                    morph = legacy,
+                    alpha = {
+                        (legacy?.surfaceAlpha ?: collapse) * (shadeReveal?.value ?: 1f)
+                    },
+                )
                 .then(
                     if (legacy != null)
                         Modifier.islandCompactMorph(legacy, colors.outline, drawBackground = false)
@@ -550,16 +593,10 @@ private fun LunarisBarChipContent(
                 )
                 .cosStatusGlow(
                     trigger = viewModel.statusGlowKey(),
-                    cornerRadius =
-                        if (originalExpansion != null) {
-                            val compactRadius =
-                                DynamicIslandCompanionDiameter * heightScale * scale / 2f
-                            compactRadius +
-                                (settings.cornerRadius.dp - compactRadius) *
-                                    originalExpansion.value.coerceIn(0f, 1f)
-                        } else if (companion) 100.dp else settings.cornerRadius.dp,
+                    cornerRadius = glowCornerRadius,
                     enabled =
                         settings.enabled("status_glow", true) &&
+                            !progressGlow &&
                             !settings.isReducedMotion &&
                             !measuring &&
                             (!resting || compactGlow),
