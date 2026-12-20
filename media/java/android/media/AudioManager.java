@@ -7619,7 +7619,7 @@ public class AudioManager {
      * {@link AudioManager.ACTION_AUDIO_BECOMING_NOISY} intent will not be sent.
      * @return a delay in ms that the caller should wait before broadcasting
      * BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED intent.
-     * {@hide}
+     * @hide
      */
     public void handleBluetoothA2dpActiveDeviceChange(
                 BluetoothDevice device, int state, int profile,

@@ -13428,7 +13428,6 @@ package android.content.pm {
     ctor public ApplicationInfo();
     ctor public ApplicationInfo(android.content.pm.ApplicationInfo);
     method public boolean areAttributionsUserVisible();
-    method public int canOverrideRes();
     method public int describeContents();
     method public void dump(android.util.Printer, String);
     method public static CharSequence getCategoryTitle(android.content.Context, int);
@@ -13443,7 +13442,6 @@ package android.content.pm {
     method public boolean isResourceOverlay();
     method public boolean isVirtualPreload();
     method public CharSequence loadDescription(android.content.pm.PackageManager);
-    method public void setOverrideRes(int);
     field public static final int CATEGORY_ACCESSIBILITY = 8; // 0x8
     field public static final int CATEGORY_AUDIO = 1; // 0x1
     field public static final int CATEGORY_GAME = 0; // 0x0
@@ -13518,8 +13516,6 @@ package android.content.pm {
     field public String manageSpaceActivityName;
     field public int minSdkVersion;
     field public String nativeLibraryDir;
-    field public int overrideDensity;
-    field public int overrideRes;
     field public String permission;
     field public String processName;
     field public String publicSourceDir;
@@ -19662,16 +19658,12 @@ package android.hardware {
 
   @Deprecated public static class Camera.Face {
     ctor @Deprecated public Camera.Face();
-    field @Deprecated public int blinkDetected;
-    field @Deprecated public int faceRecognised;
     field @Deprecated public int id;
     field @Deprecated public android.graphics.Point leftEye;
     field @Deprecated public android.graphics.Point mouth;
     field @Deprecated public android.graphics.Rect rect;
     field @Deprecated public android.graphics.Point rightEye;
     field @Deprecated public int score;
-    field @Deprecated public int smileDegree;
-    field @Deprecated public int smileScore;
   }
 
   @Deprecated public static interface Camera.FaceDetectionListener {
@@ -23044,7 +23036,6 @@ package android.media {
     method @NonNull public java.util.List<android.media.AudioMixerAttributes> getSupportedMixerAttributes(@NonNull android.media.AudioDeviceInfo);
     method @Deprecated public int getVibrateSetting(int);
     method public int getVolumeGroupIdForAttributes(@NonNull android.media.AudioAttributes);
-    method public void handleBluetoothA2dpActiveDeviceChange(android.bluetooth.BluetoothDevice, int, int, boolean, int);
     method @Deprecated public boolean isBluetoothA2dpOn();
     method @Deprecated @FlaggedApi("android.media.audio.amsco_available_api") public boolean isBluetoothScoAvailableOffCall();
     method @Deprecated public boolean isBluetoothScoOn();
@@ -40234,7 +40225,6 @@ package android.provider {
     field @Deprecated public static final String INSTALL_NON_MARKET_APPS = "install_non_market_apps";
     field public static final String MODE_RINGER = "mode_ringer";
     field public static final String NETWORK_PREFERENCE = "network_preference";
-    field public static final String NTP_SERVER_2 = "ntp_server_2";
     field public static final String RADIO_BLUETOOTH = "bluetooth";
     field public static final String RADIO_CELL = "cell";
     field public static final String RADIO_NFC = "nfc";
@@ -48182,7 +48172,6 @@ package android.telephony {
     method @RequiresPermission(anyOf={android.Manifest.permission.ACCESS_NETWORK_STATE, android.Manifest.permission.READ_PHONE_STATE, android.Manifest.permission.READ_BASIC_PHONE_STATE}) public boolean isDataRoamingEnabled();
     method public boolean isDeviceSmsCapable();
     method public boolean isDeviceVoiceCapable();
-    method public static boolean isDsdsTransitionSupported();
     method public boolean isEmergencyNumber(@NonNull String);
     method public boolean isHearingAidCompatibilitySupported();
     method @RequiresPermission(anyOf={android.Manifest.permission.READ_PRECISE_PHONE_STATE, "android.permission.READ_PRIVILEGED_PHONE_STATE"}) public boolean isManualNetworkSelectionAllowed();

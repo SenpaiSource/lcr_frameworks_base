@@ -953,13 +953,13 @@ public class ApplicationInfo extends PackageItemInfo implements Parcelable {
     /**
      * Boolean indicating whether the resolution of the SurfaceView associated
      * with this appplication can be overriden.
-     * {@hide}
+     * @hide
      */
     public int overrideRes = 0;
 
     /**
      * In case, app needs different density than device density, set this value.
-     * {@hide}
+     * @hide
      */
     public int overrideDensity = 0;
 
@@ -3042,7 +3042,7 @@ public class ApplicationInfo extends PackageItemInfo implements Parcelable {
         requestRawExternalStorageAccess = value;
     }
 // QTI_BEGIN: 2018-02-20: Core: Performance: Activity Trigger frameworks support
-    /** {@hide} */ public void setOverrideRes(int overrideResolution) { overrideRes = overrideResolution; }
+    /** @hide */ public void setOverrideRes(int overrideResolution) { overrideRes = overrideResolution; }
 // QTI_END: 2018-02-20: Core: Performance: Activity Trigger frameworks support
 
     /** @hide */
@@ -3229,7 +3229,7 @@ public class ApplicationInfo extends PackageItemInfo implements Parcelable {
     }
 
 // QTI_BEGIN: 2018-02-20: Core: Performance: Activity Trigger frameworks support
-    /** {@hide} */ public int canOverrideRes() { return overrideRes; }
+    /** @hide */ public int canOverrideRes() { return overrideRes; }
 // QTI_END: 2018-02-20: Core: Performance: Activity Trigger frameworks support
 
     /**

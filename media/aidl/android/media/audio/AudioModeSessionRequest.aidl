@@ -20,7 +20,7 @@ import android.content.AttributionSourceState;
 import android.media.audio.IAudioModeSession;
 
 /**
- * {@hide}
+ * @hide
  */
 parcelable AudioModeSessionRequest {
     int mode;

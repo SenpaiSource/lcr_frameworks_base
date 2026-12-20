@@ -430,7 +430,11 @@ public final class SystemFonts {
         }
     }
 
-    /** Returns the selected emoji style, using stock for removed or unknown styles. @hide */
+    /**
+     * Returns the selected emoji style, using stock for removed or unknown styles.
+     *
+     * @hide
+     */
     public static @NonNull String getEmojiStyle() {
         final String style = SystemProperties.get(PROP_EMOJI_STYLE, EMOJI_STYLE_ANDROID);
         return EMOJI_STYLE_CUSTOM.equals(style) ? style : EMOJI_STYLE_ANDROID;

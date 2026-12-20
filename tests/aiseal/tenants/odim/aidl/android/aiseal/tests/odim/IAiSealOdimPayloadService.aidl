@@ -17,7 +17,7 @@ package android.aiseal.tests.odim;
 
 /**
  * The service exposed by the ODIM test payload to the host.
- * {@hide}
+ * @hide
  */
 interface IAiSealOdimPayloadService {
     const String SERVICE_NAME = "odim_payload_service";

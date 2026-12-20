@@ -10,7 +10,7 @@ import com.android.internal.os.PowerInsightFlowSample;
 import com.android.internal.os.PowerInsightHistoryBucket;
 import com.android.internal.os.PowerInsightAppUsage;
 
-/** {@hide} */
+/** @hide */
 interface IPowerInsightService {
     PowerInsightStats getBatteryState();
     PowerInsightFlowSample[] getCurrentFlow(int minutes);

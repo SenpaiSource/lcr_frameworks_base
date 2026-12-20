@@ -18336,7 +18336,11 @@ public final class Settings {
          */
         @Readable
         public static final String NTP_TIMEOUT = "ntp_timeout";
-        /** Secondary NTP server. {@hide} */
+        /**
+         * Secondary NTP server.
+         *
+         * @hide
+         */
         @Readable
         public static final String NTP_SERVER_2 = "ntp_server_2";
 

@@ -17,7 +17,7 @@ package android.aiseal.tests.odim;
 
 /**
  * The service exposed by the ODIM test app.
- * {@hide}
+ * @hide
  */
 interface IAiSealOdimTestService {
     String joinStringsWithSpace(String a, String b);

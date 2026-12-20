@@ -659,7 +659,7 @@ public class TelephonyManager {
      * Returns true if on multisim devices, DSDA features are supported in non-DSDA modes
      * Returns false otherwise
      */
-    /** {@hide} */
+    /** @hide */
     public static boolean isDsdsTransitionSupported() {
         return TelephonyProperties.dsds_transition_supported().orElse(false);
     }

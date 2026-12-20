@@ -440,7 +440,11 @@ public class FontManager {
         }
     }
 
-    /** Removes the installed custom emoji font and restores stock if selected. @hide */
+    /**
+     * Removes the installed custom emoji font and restores stock if selected.
+     *
+     * @hide
+     */
     @RequiresPermission(Manifest.permission.UPDATE_FONTS)
     public @ResultCode int clearCustomEmoji() {
         try {
@@ -450,7 +454,11 @@ public class FontManager {
         }
     }
 
-    /** Returns the installed custom emoji font's PostScript name, or null. @hide */
+    /**
+     * Returns the installed custom emoji font's PostScript name, or null.
+     *
+     * @hide
+     */
     @RequiresPermission(Manifest.permission.UPDATE_FONTS)
     public @Nullable String getCustomEmojiName() {
         try {

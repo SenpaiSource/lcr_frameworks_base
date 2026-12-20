@@ -1577,7 +1577,7 @@ public final class ProcessList extends ProcessListInternal
      * @param amt Adjustment value -- lmkd allows -1000 to +1000
      * @param weight Process weight
      *
-     * {@hide}
+     * @hide
      */
     public static void setOomAdjExt(int pid, int uid, int amt, int weight, boolean forLmkdOnly) {
         // This indicates that the process is not started yet and so no need to proceed further.
@@ -1677,7 +1677,7 @@ public final class ProcessList extends ProcessListInternal
      * @param apps App list to adjust their respective oom score.
      * @param weights App weights to be used for the lmkd.
      *
-     * {@hide}
+     * @hide
      */
     public static void batchSetOomAdjExt(ArrayList<ProcessRecordInternal> apps,
                 ArrayList<Integer> weights) {
@@ -1737,7 +1737,7 @@ public final class ProcessList extends ProcessListInternal
      *
      * @param enable true to enable lazy kill for UI processes, false to disable it
      *
-     * {@hide}
+     * @hide
      */
     public static void updateLmkLazyKillFLag(boolean enable) {
         ByteBuffer buf = ByteBuffer.allocate(4 * 2);
