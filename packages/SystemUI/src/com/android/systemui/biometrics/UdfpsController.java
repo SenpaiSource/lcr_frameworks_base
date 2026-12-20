@@ -912,17 +912,14 @@ public class UdfpsController implements DozeReceiver, Dumpable {
     void initializeUdfpsAnimation(@LongRunning Lazy<Executor> backgroundExecutor) {
         mBackgroundExecutor = backgroundExecutor;
         if (mUdfpsAnimation != null) return;
-        if (com.android.internal.util.lunaris.Utils.isPackageInstalled(mContext,
-                "com.lunaris.udfps.animations")) {
-            updateUdfpsAnimation();
-            mConfigurationController.addCallback(mConfigurationListener);
-        }
+        updateUdfpsAnimation();
+        mConfigurationController.addCallback(mConfigurationListener);
     }
 
     private void updateUdfpsAnimation() {
         if (mUdfpsAnimation == null) {
             mUdfpsAnimation = new UdfpsAnimation(mContext, mWindowManager, mSensorProps,
-                    mAuthController, command -> mBackgroundExecutor.get().execute(command),
+                    command -> mBackgroundExecutor.get().execute(command),
                     mFgExecutor);
             if (mOverlay != null) {
                 mUdfpsAnimation.setIsKeyguard(mOverlay.getRequestReason() == REASON_AUTH_KEYGUARD
