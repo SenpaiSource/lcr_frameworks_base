@@ -180,6 +180,7 @@ import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.compose.AndroidMediaSeekBar
+import com.android.systemui.media.remedia.shared.model.LockscreenMediaStyle
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
 import com.android.systemui.media.remedia.shared.model.MediaColorScheme
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
@@ -194,7 +195,12 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaSettingsButtonViewMo
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.verticalSquish
 import com.android.systemui.qs.panels.ui.media.LocalMediaButtonSquish
+import com.android.systemui.qs.panels.ui.media.LocalMediaPressWave
+import com.android.systemui.qs.panels.ui.media.lockscreenMediaCornerRadius
 import com.android.systemui.qs.panels.ui.media.mediaActionPressFeedback
+import com.android.systemui.qs.panels.ui.media.mediaPressWave
+import com.android.systemui.qs.panels.ui.media.rememberMediaPressWaveState
+import com.android.systemui.qs.panels.ui.media.rememberMediaPressWaveTrigger
 import com.android.systemui.res.R
 import kotlin.math.abs
 import kotlin.math.max
@@ -526,7 +532,24 @@ private fun Card(
         stlState.setTargetScene(targetScene = cardStyle.toScene(), animationScope = this)
     }
 
-    Box(modifier) {
+    val pressWave =
+        if (cardStyle == MediaPresentationStyle.Lockscreen) {
+            rememberMediaPressWaveState(LocalMediaAnimationsEnabled.current)
+        } else {
+            null
+        }
+    val waveModifier =
+        if (pressWave != null) {
+            Modifier.mediaPressWave(
+                pressWave,
+                lockscreenMediaCornerRadius(LockscreenMediaStyle.DEFAULT),
+            )
+        } else {
+            Modifier
+        }
+
+    CompositionLocalProvider(LocalMediaPressWave provides pressWave) {
+    Box(modifier.then(waveModifier)) {
         if (carouselStyle != MediaPresentationStyle.Compact) {
             CardBackground(
                 image = viewModel.background,
@@ -643,6 +666,7 @@ private fun Card(
                 }
             }
         }
+    }
     }
 }
 
@@ -1782,6 +1806,7 @@ private fun ContentScope.PlayPauseAction(
     val scaleAnimatable = remember { Animatable(1.0f) }
     val scope = rememberCoroutineScope()
     val squish = LocalMediaButtonSquish.current
+    val pressWave = rememberMediaPressWaveTrigger()
     val interactionSource = remember { MutableInteractionSource() }
 
     // This element can be animated when switching between scenes inside a media card.
@@ -1789,6 +1814,7 @@ private fun ContentScope.PlayPauseAction(
         PlatformButton(
             onClick = {
                 viewModel.onClick?.let {
+                    pressWave()
                     it()
                     if (!squish && animationsEnabled) scope.launch {
                         scaleAnimatable.animateTo(
@@ -1806,7 +1832,7 @@ private fun ContentScope.PlayPauseAction(
             colors = ButtonDefaults.buttonColors(containerColor = buttonColor),
             shape = RoundedCornerShape(cornerRadius),
             interactionSource = interactionSource,
-            modifier = Modifier.size(buttonSize).then(
+            modifier = Modifier.size(buttonSize).then(pressWave.modifier).then(
                 if (squish) Modifier.mediaActionPressFeedback(interactionSource, viewModel.onClick != null)
                 else Modifier.scale(scaleAnimatable.value)
             ),
@@ -1891,7 +1917,14 @@ private fun SecondaryActionContent(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val sharedModifier = modifier.size(48.dp).padding(13.dp).then(
+    val pressWave = rememberMediaPressWaveTrigger()
+    val onClick: () -> Unit = {
+        (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick?.let {
+            pressWave()
+            it()
+        }
+    }
+    val sharedModifier = modifier.size(48.dp).then(pressWave.modifier).padding(13.dp).then(
         if (LocalMediaButtonSquish.current) Modifier.mediaActionPressFeedback(
             interactionSource,
             (viewModel as? MediaSecondaryActionViewModel.Action)?.onClick != null,
@@ -1902,7 +1935,7 @@ private fun SecondaryActionContent(
             when (viewModel.icon) {
                 is Icon.Resource ->
                     PlatformIconButton(
-                        onClick = viewModel.onClick ?: {},
+                        onClick = onClick,
                         modifier = sharedModifier.sysuiResTag(resId),
                         enabled = LocalMediaAnimationsEnabled.current && viewModel.onClick != null,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
@@ -1913,7 +1946,7 @@ private fun SecondaryActionContent(
 
                 is Icon.Loaded ->
                     PlatformIconButton(
-                        onClick = viewModel.onClick ?: {},
+                        onClick = onClick,
                         modifier = sharedModifier.sysuiResTag(resId),
                         enabled = LocalMediaAnimationsEnabled.current && viewModel.onClick != null,
                         colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),

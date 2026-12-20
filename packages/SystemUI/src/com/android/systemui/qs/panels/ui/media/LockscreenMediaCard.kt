@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -288,6 +289,7 @@ internal fun LockscreenMediaCard(
     val colors = AxMediaColors(primary, Color.Black, background, foreground)
     val cornerRadius = lockscreenMediaCornerRadius(style)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val pressWave = rememberMediaPressWaveState(interactive)
     val hasMultipleSessions = viewModel.sessionCount > 1
     val pagerPadding = if (hasMultipleSessions && style == LockscreenMediaStyle.COS) 16.dp else 0.dp
     val seekBarStyle by viewModel.seekBarStyle.collectAsStateWithLifecycle()
@@ -324,15 +326,17 @@ internal fun LockscreenMediaCard(
                             trigger = Triple(session.key, session.title, session.subtitle),
                             cornerRadius = cornerRadius,
                             enabled = interactive && style != LockscreenMediaStyle.DEFAULT,
+                            suppressed = { pressWave.isRunning },
                         ),
                 defaultMinSize = false,
                 useModifierBasedImplementation = true,
             ) { expandable ->
                 val glass =
                     style == LockscreenMediaStyle.ALBUM_ART || style == LockscreenMediaStyle.COS
+                val waveModifier = Modifier.mediaPressWave(pressWave, cornerRadius)
                 Box(
                     Modifier.fillMaxSize()
-                        .then(if (glass) Modifier else Modifier.background(background))
+                        .then(if (glass) Modifier else waveModifier.background(background))
                 ) {
                     if (glass) {
                         LockscreenMediaBlurBackground(
@@ -360,12 +364,12 @@ internal fun LockscreenMediaCard(
                         )
                     }
                     Column(
-                        Modifier.fillMaxSize().padding(bottom = pagerPadding).clickable(
-                            enabled = interactive,
-                            role = Role.Button,
-                        ) {
-                            viewModel.openSession(session, expandable)
-                        }
+                        Modifier.fillMaxSize()
+                            .then(if (glass) waveModifier else Modifier)
+                            .padding(bottom = pagerPadding)
+                            .clickable(enabled = interactive, role = Role.Button) {
+                                viewModel.openSession(session, expandable)
+                            }
                     ) {
                         AnimatedContent(
                             targetState = style,
@@ -383,6 +387,7 @@ internal fun LockscreenMediaCard(
                                         currentStyle == LockscreenMediaStyle.COS)
                             val contentColor =
                                 if (useSurfaceColors) themeColors.onSurface else Color.White
+                            CompositionLocalProvider(LocalMediaPressWave provides pressWave) {
                             when (currentStyle) {
                                 LockscreenMediaStyle.ALBUM_ART ->
                                     LunarisWideMediaPlayer(
@@ -429,6 +434,7 @@ internal fun LockscreenMediaCard(
                                             },
                                         seekBarStyle = seekBarStyle,
                                     )
+                            }
                             }
                         }
                     }
