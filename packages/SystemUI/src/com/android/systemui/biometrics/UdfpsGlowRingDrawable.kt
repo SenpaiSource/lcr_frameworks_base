@@ -23,8 +23,6 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Looper
-import android.os.UserHandle
-import android.provider.Settings
 import android.view.animation.PathInterpolator
 import com.android.systemui.res.R
 import kotlin.math.roundToInt
@@ -105,59 +103,5 @@ class UdfpsGlowRingDrawable(context: Context) : Drawable() {
         const val SCALE = 1.5f
         private const val INTRO_SCALE = 0.88f
         private const val INTRO_DURATION = 450L
-        private const val THEME_ENGINE_DATA = "theme_engine_data"
-        private const val THEME_UDFPS_CATEGORY = "android.theme.customization.udfps_icon"
-
-        fun getThemeStoreIconPackage(context: Context): String? {
-            val raw =
-                try {
-                    Settings.Secure.getStringForUser(
-                        context.contentResolver,
-                        THEME_ENGINE_DATA,
-                        UserHandle.USER_CURRENT,
-                    )
-                } catch (_: Exception) {
-                    return null
-                }
-            if (raw.isNullOrEmpty()) return null
-            return try {
-                val categoryThemes = JSONObject(raw).optJSONObject("categoryThemes") ?: return null
-                val value = categoryThemes.optString(THEME_UDFPS_CATEGORY, "")
-                if (
-                    value.isNotEmpty() &&
-                        !value.equals("default", ignoreCase = true) &&
-                        !value.equals("none", ignoreCase = true)
-                ) {
-                    value
-                } else {
-                    null
-                }
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        fun isThemeStoreIconActive(context: Context): Boolean =
-            getThemeStoreIconPackage(context) != null
-
-        fun getThemeStoreIconDrawable(context: Context): Drawable? {
-            val pkg = getThemeStoreIconPackage(context) ?: return null
-            return try {
-                val res = context.packageManager.getResourcesForApplication(pkg)
-                val resId = res.getIdentifier("udfps_icon", "drawable", pkg)
-                if (resId != 0) res.getDrawable(resId, null) else null
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        fun isDefaultIcon(context: Context, iconsInstalled: Boolean): Boolean =
-            !iconsInstalled ||
-                Settings.System.getIntForUser(
-                    context.contentResolver,
-                    Settings.System.UDFPS_ICON,
-                    0,
-                    UserHandle.USER_CURRENT,
-                ) == 0
     }
 }
