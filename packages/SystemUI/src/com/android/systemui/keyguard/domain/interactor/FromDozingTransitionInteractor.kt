@@ -167,6 +167,12 @@ constructor(
                         Flags.wakefulnessForAnimations() &&
                             isWakeAndDismiss(biometricUnlockState.mode)
                     ) {
+                        if (!SceneContainerFlag.isEnabled) {
+                            startTransitionTo(
+                                KeyguardState.GONE,
+                                ownerReason = "biometric wake and unlock after wakeup started",
+                            )
+                        }
                         return@collect
                     }
 
