@@ -221,6 +221,7 @@ import com.android.internal.util.CollectionUtils;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.IndentingPrintWriter;
 import com.android.internal.util.Preconditions;
+import com.android.internal.util.lunaris.InstallBypassUtils;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 import com.android.server.LocalServices;
@@ -3157,6 +3158,9 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
     }
 
     private boolean shouldUseVerificationService() {
+        if (InstallBypassUtils.isDisableDeveloperVerificationEnabled()) {
+            return false;
+        }
         if (!isVerificationServiceEnabled()) {
             return false;
         }
@@ -4841,7 +4845,8 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
                     existing.getLongVersionCode());
             final SigningDetails signingDetails =
                     unsafeGetCertsWithoutVerification(existing.getBaseApkPath());
-            if (!mSigningDetails.signaturesMatchExactly(signingDetails)) {
+            if (!InstallBypassUtils.isBypassExactSignatureMatchEnabled()
+                    && !mSigningDetails.signaturesMatchExactly(signingDetails)) {
                 throw new PackageManagerException(INSTALL_FAILED_INVALID_APK,
                         "Existing signatures are inconsistent");
             }
@@ -5181,7 +5186,8 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
     private void assertApkConsistentLocked(String tag, ApkLite apk)
             throws PackageManagerException {
         assertPackageConsistentLocked(tag, apk.getPackageName(), apk.getLongVersionCode());
-        if (!mSigningDetails.signaturesMatchExactly(apk.getSigningDetails())) {
+        if (!InstallBypassUtils.isBypassExactSignatureMatchEnabled()
+                && !mSigningDetails.signaturesMatchExactly(apk.getSigningDetails())) {
             throw new PackageManagerException(INSTALL_FAILED_INVALID_APK,
                     tag + " signatures are inconsistent");
         }

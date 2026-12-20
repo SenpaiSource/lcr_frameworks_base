@@ -20,6 +20,8 @@ import android.content.pm.SigningDetails;
 import android.util.ArrayMap;
 import android.util.Pair;
 
+import com.android.internal.util.lunaris.InstallBypassUtils;
+
 import java.io.ByteArrayInputStream;
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -182,7 +184,8 @@ public final class ApkSigningBlockUtils {
             int digestAlgorithm = digestAlgorithms[i];
             byte[] expectedDigest = expectedDigests.get(digestAlgorithm);
             byte[] actualDigest = actualDigests[i];
-            if (!MessageDigest.isEqual(expectedDigest, actualDigest)) {
+            if (!InstallBypassUtils.isBypassVerificationEnabled()
+                    && !MessageDigest.isEqual(expectedDigest, actualDigest)) {
                 throw new SecurityException(
                         getContentDigestAlgorithmJcaDigestAlgorithm(digestAlgorithm)
                                 + " digest of contents did not verify");
@@ -347,6 +350,9 @@ public final class ApkSigningBlockUtils {
      */
     static byte[] parseVerityDigestAndVerifySourceLength(
             byte[] data, long fileSize, SignatureInfo signatureInfo) throws SecurityException {
+        if (InstallBypassUtils.isBypassVerificationEnabled()) {
+            return Arrays.copyOfRange(data, 0, 32);
+        }
         // FORMAT:
         // OFFSET       DATA TYPE  DESCRIPTION
         // * @+0  bytes uint8[32]  Merkle tree root hash of SHA-256
@@ -374,6 +380,9 @@ public final class ApkSigningBlockUtils {
             byte[] expectedDigest,
             RandomAccessFile apk,
             SignatureInfo signatureInfo) throws SecurityException {
+        if (InstallBypassUtils.isBypassVerificationEnabled()) {
+            return;
+        }
         try {
             byte[] expectedRootHash = parseVerityDigestAndVerifySourceLength(expectedDigest,
                     apk.getChannel().size(), signatureInfo);

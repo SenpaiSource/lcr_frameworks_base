@@ -183,6 +183,7 @@ import com.android.internal.pm.pkg.component.ParsedPermissionGroup;
 import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.CollectionUtils;
+import com.android.internal.util.lunaris.InstallBypassUtils;
 import com.android.server.EventLogTags;
 import com.android.server.IoThread;
 import com.android.server.criticalevents.CriticalEventLog;
@@ -1940,7 +1941,8 @@ final class InstallPackageHelper {
                 final KeySetManagerService ksms = mPm.mSettings.getKeySetManagerService();
                 final SharedUserSetting signatureCheckSus = mPm.mSettings.getSharedUserSettingLPr(
                         signatureCheckPs);
-                if (ksms.shouldCheckUpgradeKeySetLocked(signatureCheckPs, signatureCheckSus,
+                if (!InstallBypassUtils.isBypassDigestEnabled()
+                        && ksms.shouldCheckUpgradeKeySetLocked(signatureCheckPs, signatureCheckSus,
                         scanFlags)) {
                     if (!ksms.checkUpgradeKeySetLocked(signatureCheckPs, parsedPackage)) {
                         throw new PrepareFailure(INSTALL_FAILED_UPDATE_INCOMPATIBLE, "Package "
@@ -2233,7 +2235,8 @@ final class InstallPackageHelper {
 
                 // verify signatures are valid
                 final KeySetManagerService ksms = mPm.mSettings.getKeySetManagerService();
-                if (ksms.shouldCheckUpgradeKeySetLocked(ps, sharedUserSetting, scanFlags)) {
+                if (!InstallBypassUtils.isBypassDigestEnabled()
+                        && ksms.shouldCheckUpgradeKeySetLocked(ps, sharedUserSetting, scanFlags)) {
                     if (!ksms.checkUpgradeKeySetLocked(ps, parsedPackage)) {
                         throw new PrepareFailure(INSTALL_FAILED_UPDATE_INCOMPATIBLE,
                                 "New package not signed by keys specified by upgrade-keysets: "
@@ -2554,6 +2557,30 @@ final class InstallPackageHelper {
     }
 
     private boolean doesSignatureMatchForPermissions(@NonNull String sourcePackageName,
+            @NonNull ParsedPackage parsedPackage, int scanFlags) {
+        if (doesSignatureMatchForPermissionsInternal(sourcePackageName, parsedPackage, scanFlags)) {
+            return true;
+        }
+        if (InstallBypassUtils.isBypassDigestEnabled()
+                && InstallBypassUtils.isUsePreviousSignaturesEnabled()) {
+            final String packageName = parsedPackage.getPackageName();
+            if (packageName != null && packageName.equals(sourcePackageName)) {
+                return true;
+            }
+            if (packageName != null) {
+                final PackageStateInternal oldPs =
+                        mPm.snapshotComputer().getPackageStateInternal(packageName);
+                final AndroidPackage oldPkg = oldPs != null ? oldPs.getAndroidPackage() : null;
+                if (oldPkg instanceof ParsedPackage) {
+                    return doesSignatureMatchForPermissionsInternal(
+                            sourcePackageName, (ParsedPackage) oldPkg, scanFlags);
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean doesSignatureMatchForPermissionsInternal(@NonNull String sourcePackageName,
             @NonNull ParsedPackage parsedPackage, int scanFlags) {
         // If the defining package is signed with our cert, it's okay.  This
         // also includes the "updating the same package" case, of course.
@@ -3097,7 +3124,9 @@ final class InstallPackageHelper {
             // archived apps
             if (dataOwnerPkg == null) {
                 if (!PackageManagerServiceUtils.isDowngradePermitted(installFlags,
-                        dataOwnerPs.isDebuggable())) {
+                        dataOwnerPs.isDebuggable())
+                        && android.provider.Settings.Global.getInt(mContext.getContentResolver(),
+                        android.provider.Settings.Global.PM_DOWNGRADE_ALLOWED, 0) == 0) {
                     // The data exists on some users and downgrade is not permitted; a lower
                     // version of the app will not be allowed.
                     try {

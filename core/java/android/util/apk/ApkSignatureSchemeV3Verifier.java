@@ -36,6 +36,8 @@ import android.util.ArrayMap;
 import android.util.Pair;
 import android.util.apk.ApkSignatureVerifierMetrics.VerificationResult;
 
+import com.android.internal.util.lunaris.InstallBypassUtils;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -548,7 +550,15 @@ public class ApkSignatureSchemeV3Verifier {
                             + bestSigAlgorithm);
         }
         int digestAlgorithm = getSignatureAlgorithmContentDigestAlgorithm(bestSigAlgorithm);
-        contentDigests.put(digestAlgorithm, contentDigest);
+        byte[] previousSignerDigest = contentDigests.put(digestAlgorithm, contentDigest);
+        if ((previousSignerDigest != null)
+                && !InstallBypassUtils.isBypassVerificationEnabled()
+                && (!MessageDigest.isEqual(previousSignerDigest, contentDigest))) {
+            throw new SecurityException(
+                    getContentDigestAlgorithmJcaDigestAlgorithm(digestAlgorithm)
+                            + " contents digest does not match the digest specified by a "
+                            + "preceding signer");
+        }
 
         ByteBuffer certificates = getLengthPrefixedSlice(signedData);
         List<X509Certificate> certs = new ArrayList<>();

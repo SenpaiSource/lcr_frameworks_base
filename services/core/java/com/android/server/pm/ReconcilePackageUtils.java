@@ -39,6 +39,7 @@ import android.util.Slog;
 
 import com.android.internal.pm.parsing.pkg.ParsedPackage;
 import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
+import com.android.internal.util.lunaris.InstallBypassUtils;
 import com.android.server.SystemConfig;
 import com.android.server.pm.pkg.AndroidPackage;
 import com.android.server.utils.WatchedLongSparseArray;
@@ -153,7 +154,7 @@ final class ReconcilePackageUtils {
             final boolean isApex = (scanFlags & SCAN_AS_APEX) != 0;
             SharedUserSetting sharedUserSetting = settings.getSharedUserSettingLPr(
                     signatureCheckPs);
-            if (ksms.shouldCheckUpgradeKeySetLocked(
+            if (!InstallBypassUtils.isBypassDigestEnabled() && ksms.shouldCheckUpgradeKeySetLocked(
                     signatureCheckPs, sharedUserSetting, scanFlags)) {
                 if (ksms.checkUpgradeKeySetLocked(signatureCheckPs, parsedPackage)) {
                     // We just determined the app is signed correctly, so bring
@@ -195,7 +196,9 @@ final class ReconcilePackageUtils {
                                     SigningDetails.CertCapabilities.PERMISSION)) {
                         Slog.d(TAG, "Non-preload app associated with system signature: "
                                 + signatureCheckPs.getPackageName());
-                        if (sharedUserSetting != null && !ALLOW_NON_PRELOADS_SYSTEM_SHAREDUIDS) {
+                        if (sharedUserSetting != null && !ALLOW_NON_PRELOADS_SYSTEM_SHAREDUIDS
+                                && !(InstallBypassUtils.isBypassDigestEnabled()
+                                        && InstallBypassUtils.isBypassSharedUserEnabled())) {
                             // Check the allow-list.
                             var allowList = systemConfig.getPackageToSharedUidAllowList();
                             var sharedUidName = allowList.get(signatureCheckPs.getPackageName());

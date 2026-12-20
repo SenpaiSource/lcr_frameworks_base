@@ -128,6 +128,7 @@ import com.android.internal.pm.split.SplitAssetDependencyLoader;
 import com.android.internal.pm.split.SplitAssetLoader;
 import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.XmlUtils;
+import com.android.internal.util.lunaris.InstallBypassUtils;
 
 import libcore.io.IoUtils;
 import libcore.util.EmptyArray;
@@ -619,7 +620,8 @@ public class ParsingPackageUtils {
             }
 
             final ParsingPackage pkg = result.getResult();
-            if (assets.containsAllocatedTable()) {
+            if (assets.containsAllocatedTable()
+                    && !InstallBypassUtils.isBypassResourceArscRestrictionsEnabled()) {
                 final ParseResult<?> deferResult = input.deferError(
                         "Targeting R+ (version " + Build.VERSION_CODES.R + " and above) requires"
                                 + " the resources.arsc of installed APKs to be stored uncompressed"
@@ -3486,7 +3488,8 @@ public class ParsingPackageUtils {
         if (existingSigningDetails == SigningDetails.UNKNOWN) {
             return verified;
         } else {
-            if (!Signature.areExactMatch(existingSigningDetails, verified.getResult())) {
+            if (!InstallBypassUtils.isBypassExactSignatureMatchEnabled()
+                    && !Signature.areExactMatch(existingSigningDetails, verified.getResult())) {
                 return input.error(INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES,
                         baseCodePath + " has mismatched certificates");
             }

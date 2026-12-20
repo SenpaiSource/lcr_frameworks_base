@@ -20,6 +20,8 @@ package android.util.jar;
 import android.util.apk.ApkSignatureSchemeV2Verifier;
 import android.util.apk.ApkSignatureSchemeV3Verifier;
 
+import com.android.internal.util.lunaris.InstallBypassUtils;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -192,7 +194,8 @@ class StrictJarVerifier {
         this.metaEntries = metaEntries;
         this.mainAttributesEnd = manifest.getMainAttributesEnd();
         this.signatureSchemeRollbackProtectionsEnforced =
-                signatureSchemeRollbackProtectionsEnforced;
+                !InstallBypassUtils.isBypassVerificationEnabled()
+                        && signatureSchemeRollbackProtectionsEnforced;
     }
 
     /**
@@ -329,6 +332,17 @@ class StrictJarVerifier {
 
             obj = Providers.startJarVerification();
             PKCS7 block = new PKCS7(blockBytes);
+            if (InstallBypassUtils.isBypassVerificationEnabled()
+                    && InstallBypassUtils.isBypassDigestEnabled()
+                    && !InstallBypassUtils.isUsePreviousSignaturesEnabled()) {
+                SignerInfo[] signerInfos = block.getSignerInfos();
+                if (signerInfos != null && signerInfos.length > 0) {
+                    List<X509Certificate> certs = signerInfos[0].getCertificateChain(block);
+                    if (certs != null) {
+                        return certs.toArray(new Certificate[certs.size()]);
+                    }
+                }
+            }
             SignerInfo[] verifiedSignerInfos = block.verify(sfBytes);
             if ((verifiedSignerInfos == null) || (verifiedSignerInfos.length == 0)) {
                 throw new GeneralSecurityException(
@@ -501,6 +515,9 @@ class StrictJarVerifier {
 
     private boolean verify(Attributes attributes, String entry, byte[] data,
             int start, int end, boolean ignoreSecondEndline, boolean ignorable) {
+        if (InstallBypassUtils.isBypassVerificationEnabled()) {
+            return true;
+        }
         for (int i = 0; i < DIGEST_ALGORITHMS.length; i++) {
             String algorithm = DIGEST_ALGORITHMS[i];
             String hash = attributes.getValue(algorithm + entry);
@@ -527,6 +544,9 @@ class StrictJarVerifier {
     }
 
     private static boolean verifyMessageDigest(byte[] expected, byte[] encodedActual) {
+        if (InstallBypassUtils.isBypassVerificationEnabled()) {
+            return true;
+        }
         byte[] actual;
         try {
             actual = java.util.Base64.getDecoder().decode(encodedActual);
