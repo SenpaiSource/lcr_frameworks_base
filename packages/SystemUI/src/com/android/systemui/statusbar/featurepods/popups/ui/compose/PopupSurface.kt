@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
@@ -39,7 +36,6 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
@@ -49,8 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.axion.blur.AxBlurBackgroundRenderer
 import com.android.axion.blur.LocalAxBlurEnabled
-import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandPopupColorMode
-import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandPopupColorMode
 import kotlin.math.roundToInt
 
 internal class PopupBlurHost(context: Context) : View(context) {
@@ -260,20 +254,10 @@ internal fun RedesignedMediaPopupBackground(shape: Shape) {
 }
 
 @Composable
-fun rememberPopupColorMode(): Int {
-    val context = LocalContext.current
-    val initial = remember(context) { context.contentResolver.readDynamicIslandPopupColorMode() }
-    val flow = remember(context) { observeDynamicIslandPopupColorMode(context) }
-    val mode by flow.collectAsState(initial = initial)
-    return mode
-}
-
-@Composable
 fun PopupSurface(
     shape: Shape,
     modifier: Modifier = Modifier,
     shadowElevation: Dp = 12.dp,
-    colorMode: Int = rememberPopupColorMode(),
     animateContentAsUnit: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -287,6 +271,6 @@ fun PopupSurface(
             Box(modifier, propagateMinConstraints = true) { animatedContent() }
         }
     } else {
-        LunarisBarSurface(modifier = modifier) { animatedContent() }
+        LunarisBarSurface(modifier = modifier, shape = shape) { animatedContent() }
     }
 }

@@ -386,6 +386,49 @@ private fun LunarisBarChipContent(
             fallback = colors.accent,
         )
     val recording = (viewModel.popupContent as? PopupContentModel.ScreenRecord)?.model
+    val statusGlowEnabled =
+        settings.enabled("status_glow", true) &&
+            !progressGlow &&
+            !settings.isReducedMotion &&
+            !measuring &&
+            (!resting || compactGlow)
+    val dynamicGlowEnabled =
+        statusGlowEnabled &&
+            (media != null ||
+                event?.kind == SystemEventKind.Notification ||
+                (event?.kind == SystemEventKind.Ongoing && !event.isNavigation))
+    val statusGlowShades =
+        rememberLunarisBarGlowShades(
+            enabled = dynamicGlowEnabled,
+            icon =
+                if (media != null) (media.artworkIcon as? IconModel.Loaded)?.drawable
+                else (viewModel.icons.firstOrNull()?.icon as? IconModel.Loaded)?.drawable,
+            iconKey =
+                if (media != null) viewModel.statusGlowKey()
+                else viewModel.sourcePackageName?.let { it to viewModel.sourceUserId }
+                    ?: viewModel.chipId,
+            fallback = colors.accent,
+        )
+    val statusGlowColor =
+        when {
+            media != null -> statusGlowShades?.light ?: colors.accent
+            recording != null || event?.kind == SystemEventKind.Recording -> Color(0xFFFF6B63)
+            event?.kind == SystemEventKind.Charging ||
+                event?.kind == SystemEventKind.Bluetooth ||
+                event?.kind == SystemEventKind.Hotspot ||
+                event?.kind == SystemEventKind.Call ||
+                event?.kind == SystemEventKind.Unlock -> Color(0xFF6EE787)
+            event?.kind == SystemEventKind.Timer ||
+                viewModel.popupContent is PopupContentModel.Stopwatch -> IosColors.Orange
+            viewModel.popupContent is PopupContentModel.Alarm -> Color(0xFFFF6B63)
+            viewModel.popupContent is PopupContentModel.Flashlight -> IosColors.Yellow
+            event?.kind == SystemEventKind.Vpn -> IosColors.Indigo
+            event?.kind == SystemEventKind.Ongoing && event.isNavigation -> IosColors.Blue
+            viewModel.popupContent is PopupContentModel.LiveScore -> Color(0xFF6EE787)
+            event?.kind == SystemEventKind.Notification ||
+                event?.kind == SystemEventKind.Ongoing -> statusGlowShades?.light ?: Color.White
+            else -> Color.White
+        }
     val statusIconTint =
         when {
             recording != null -> IslandAccents.Recording
@@ -477,7 +520,14 @@ private fun LunarisBarChipContent(
                                     .clip(shape),
                                 tint = colors.miniContent,
                             )
-                        } else if (artwork != null) {
+                        } else if (
+                            !IosMinimalChipGlyph(
+                                viewModel = viewModel,
+                                size = 20.dp * heightScale * scale,
+                                animated = !measuring && !isShadeCollapsed && !mainContentVisible,
+                                batteryPercentOverride = bluetoothBatteryLevel,
+                            ) && artwork != null
+                        ) {
                             Icon(
                                 artwork,
                                 Modifier.size(18.dp * heightScale * scale)
@@ -594,18 +644,14 @@ private fun LunarisBarChipContent(
                 .cosStatusGlow(
                     trigger = viewModel.statusGlowKey(),
                     cornerRadius = glowCornerRadius,
-                    enabled =
-                        settings.enabled("status_glow", true) &&
-                            !progressGlow &&
-                            !settings.isReducedMotion &&
-                            !measuring &&
-                            (!resting || compactGlow),
+                    enabled = statusGlowEnabled,
                     visible =
                         !collapseForShade &&
                             !viewModel.isPopupShown &&
                             !popupAttached &&
                             (!original || !originalHidden) &&
                             (!compactGlow || originalExpansion!!.value < 0.995f),
+                    color = statusGlowColor,
                     alpha = {
                         (legacy?.surfaceAlpha ?: collapse) *
                             (shadeReveal?.value ?: 1f) *
@@ -693,53 +739,72 @@ private fun LunarisBarChipContent(
                         modifier = Modifier.size(iconSize).clip(shape),
                         tint = colors.miniContent,
                     )
-                } else if (companion && artwork != null) {
-                    Icon(
-                        artwork,
-                        modifier =
-                            Modifier.size(iconSize)
-                                .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
-                                .clip(shape),
-                        tint =
-                            if (statusIconTint != null) statusIconTint
-                            else if (media != null || viewModel.icons.firstOrNull()?.tint == false)
-                                Color.Unspecified
-                            else colors.miniContent,
-                    )
+                } else if (companion) {
+                    if (
+                        !IosMinimalChipGlyph(
+                            viewModel = viewModel,
+                            size = iconSize,
+                            animated = mainContentVisible && !measuring && !isShadeCollapsed,
+                            batteryPercentOverride = bluetoothBatteryLevel,
+                        ) && artwork != null
+                    ) {
+                        Icon(
+                            artwork,
+                            modifier =
+                                Modifier.size(iconSize)
+                                    .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                    .clip(shape),
+                            tint =
+                                if (statusIconTint != null) statusIconTint
+                                else if (media != null || viewModel.icons.firstOrNull()?.tint == false)
+                                    Color.Unspecified
+                                else colors.miniContent,
+                        )
+                    }
                 } else if (utility?.type == "battery") batteryPart("battery_left", 0)
                 else if (
                     (!styledFeature || settings.integer("left_content", 0, 0, 2) != 2) &&
-                        artwork != null &&
                         (media == null || settings.enabled("media_mini", true))
                 ) {
-                    Icon(
-                        artwork,
-                        modifier =
-                            Modifier.size(iconSize)
-                                .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
-                                .graphicsLayer { rotationZ = if (media != null) rotation else 0f }
-                                .clip(shape)
-                                .then(
-                                    if (ownLeft) Modifier.background(leftPalette.first, shape)
-                                    else Modifier
-                                )
-                                .then(
-                                    if (
-                                        media != null && settings.enabled("media_thin_border", true)
+                    val handledIosGlyph =
+                        !ownLeft &&
+                            IosMinimalChipGlyph(
+                                viewModel = viewModel,
+                                size = iconSize,
+                                animated = mainContentVisible && !measuring && !isShadeCollapsed,
+                                batteryPercentOverride = bluetoothBatteryLevel,
+                                showRingNumber = false,
+                            )
+                    if (!handledIosGlyph && artwork != null) {
+                        Icon(
+                            artwork,
+                            modifier =
+                                Modifier.size(iconSize)
+                                    .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                    .graphicsLayer { rotationZ = if (media != null) rotation else 0f }
+                                    .clip(shape)
+                                    .then(
+                                        if (ownLeft) Modifier.background(leftPalette.first, shape)
+                                        else Modifier
                                     )
-                                        Modifier.border(
-                                            0.5.dp,
-                                            colors.miniContent.copy(alpha = 0.35f),
-                                            shape,
+                                    .then(
+                                        if (
+                                            media != null && settings.enabled("media_thin_border", true)
                                         )
-                                    else Modifier
-                                ),
-                        tint =
-                            if (statusIconTint != null) statusIconTint
-                            else if (media != null || viewModel.icons.firstOrNull()?.tint == false)
-                                androidx.compose.ui.graphics.Color.Unspecified
-                            else if (ownLeft) leftPalette.second else colors.miniContent,
-                    )
+                                            Modifier.border(
+                                                0.5.dp,
+                                                colors.miniContent.copy(alpha = 0.35f),
+                                                shape,
+                                            )
+                                        else Modifier
+                                    ),
+                            tint =
+                                if (statusIconTint != null) statusIconTint
+                                else if (media != null || viewModel.icons.firstOrNull()?.tint == false)
+                                    androidx.compose.ui.graphics.Color.Unspecified
+                                else if (ownLeft) leftPalette.second else colors.miniContent,
+                        )
+                    }
                 }
                 if (!companion && alignment == LunarisBarAlignment.CENTER) {
                     Spacer(Modifier.layoutId(LunarisBarCameraGap).width(cameraGap))
@@ -752,7 +817,7 @@ private fun LunarisBarChipContent(
                             media.isPlaying
                     ) {
                         if (measuring) {
-                            Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
+                            Spacer(Modifier.size(width = 16.1.dp, height = 14.dp))
                         } else {
                             AudioReactiveBars(
                                 isPlaying = !settings.isReducedMotion,

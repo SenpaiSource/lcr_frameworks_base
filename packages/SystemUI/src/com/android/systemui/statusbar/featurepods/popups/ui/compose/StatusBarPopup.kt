@@ -230,6 +230,7 @@ private fun LunarisBarPopupWindow(
             allowOutsideInteraction = notification,
             notificationChipId = viewModel.chipId.takeIf { notification },
             chipId = viewModel.chipId,
+            popupContent = viewModel.popupContent,
             compactOrigin = chipIsCompanion,
             onNotificationSwipeDismiss = dismissNotification,
             onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
@@ -445,6 +446,7 @@ private fun IslandPopupContent(
         is PopupContentModel.SystemEvent ->
             SystemEventPopup(
                 model = popupContent,
+                onDismiss = viewModel.hidePopup,
                 onReplyInputExpanded = onReplyInputExpanded,
                 onDismissNotification = {
                     viewModel.hidePopup()

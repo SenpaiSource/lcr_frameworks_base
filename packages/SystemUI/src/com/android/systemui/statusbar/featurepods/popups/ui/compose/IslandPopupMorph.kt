@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
+import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
@@ -161,13 +163,24 @@ internal fun IslandPopupMorph(
     fastEnter: Boolean = false,
     useRedesignedMediaBackground: Boolean = false,
     allowOutsideInteraction: Boolean = false,
+    popupContent: PopupContentModel? = null,
+    chipId: PopupChipId? = null,
     secondaryContent: @Composable () -> Unit = {},
     swipe: NotificationPopupSwipe? = null,
     content: @Composable () -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
-    val blurNotification = swipe != null && settings.enabled("capsule_blur", false)
-    val popupShape = lunarisBarExpandedShape(settings)
+    val blurNotification = swipe != null && settings.isCapsuleBlur
+    val popupShape =
+        remember(
+            settings.isCustomRadius,
+            settings.expandedShape,
+            settings.cornerRadius,
+            popupContent,
+            chipId,
+        ) {
+            lunarisBarExpandedShape(settings, popupContent, chipId)
+        }
     val density = LocalDensity.current
     val view = LocalView.current
     val margin = with(density) { 12.dp.roundToPx() }

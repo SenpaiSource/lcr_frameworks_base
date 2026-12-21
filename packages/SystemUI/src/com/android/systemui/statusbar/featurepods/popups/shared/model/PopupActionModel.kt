@@ -29,4 +29,8 @@ enum class PopupActionRole {
     AnswerCall,
     EndCall,
     OpenApp,
+    CallSpeaker,
+    CallMute,
+    CallRecord,
+    CallMessage,
 }

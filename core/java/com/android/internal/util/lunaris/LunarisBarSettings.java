@@ -111,7 +111,6 @@ public final class LunarisBarSettings {
         }
         defaults.put("status_bar_dynamic_island_width_scale", 100);
         defaults.put("status_bar_dynamic_island_height_scale", 100);
-        defaults.put("status_bar_dynamic_island_popup_color_mode", 0);
         defaults.put(ALTERNATIVE_ANIMATION, 1);
         defaults.put(ALTERNATIVE_MEDIA, 1);
         defaults.put(ALTERNATIVE_FLASHLIGHT, 1);
@@ -242,7 +241,9 @@ public final class LunarisBarSettings {
     public int getExpandedMode() { return integer("expanded_mode", 1, 0, 1); }
     public boolean isFullWidth() { return integer("expanded_width", 1, 0, 1) == 0; }
     public boolean isStackedCompact() { return enabled("stacked_compact", false); }
-    public int getCornerRadius() { return enabled("custom_radius", true) ? integer("corner_radius", 42, 0, 64) : 32; }
+    public boolean isCapsuleBlur() { return enabled("capsule_blur", false); }
+    public boolean isCustomRadius() { return enabled("custom_radius", false); }
+    public int getCornerRadius() { return isCustomRadius() ? integer("corner_radius", 42, 0, 64) : 42; }
     public int getExpandedShape() { return integer("expanded_shape", 1, 0, 2); }
     public int getAnimationStyle() { return integer("animation_style", 0, 0, ANIMATION_STYLE_COLOR_OS); }
     public float getAnimationSpeed() { return integer("animation_speed", 100, 50, 200) / 100f; }

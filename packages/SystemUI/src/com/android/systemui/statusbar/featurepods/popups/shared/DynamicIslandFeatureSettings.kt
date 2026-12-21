@@ -57,7 +57,6 @@ object DynamicIslandFeatureSettings {
     const val SHOW_LYRICS = "status_bar_dynamic_island_lyrics"
     const val WIDTH_SCALE = "status_bar_dynamic_island_width_scale"
     const val HEIGHT_SCALE = "status_bar_dynamic_island_height_scale"
-    const val POPUP_COLOR_MODE = "status_bar_dynamic_island_popup_color_mode"
     const val LOCKSCREEN = "status_bar_dynamic_island_lockscreen"
     const val DISABLE_IN_LANDSCAPE = Settings.System.STATUS_BAR_DYNAMIC_ISLAND_DISABLE_IN_LANDSCAPE
 
@@ -65,10 +64,6 @@ object DynamicIslandFeatureSettings {
     const val SCALE_MAX = 1.4f
     private const val SCALE_DEFAULT = 1.0f
     private const val SCALE_PERCENT_DEFAULT = 100
-
-    const val POPUP_COLOR_MODE_DEFAULT = 0
-    const val POPUP_COLOR_MODE_BLUR = 1
-    const val POPUP_COLOR_MODE_SOLID_BLACK = 2
 
     fun readDynamicIslandEnabled(
         context: Context,
@@ -115,33 +110,6 @@ object DynamicIslandFeatureSettings {
                 context.contentResolver.unregisterContentObserver(observer)
             }
         }.distinctUntilChanged()
-
-    fun ContentResolver.readDynamicIslandPopupColorMode(): Int {
-        return Settings.System.getIntForUser(
-            this,
-            POPUP_COLOR_MODE,
-            POPUP_COLOR_MODE_DEFAULT,
-            UserHandle.USER_CURRENT,
-        )
-    }
-
-    fun observeDynamicIslandPopupColorMode(context: Context): Flow<Int> =
-        callbackFlow {
-            val observer =
-                object : ContentObserver(Handler(Looper.getMainLooper())) {
-                    override fun onChange(selfChange: Boolean) {
-                        trySend(context.contentResolver.readDynamicIslandPopupColorMode())
-                    }
-                }
-            context.contentResolver.registerContentObserver(
-                Settings.System.getUriFor(POPUP_COLOR_MODE),
-                false,
-                observer,
-                UserHandle.USER_ALL,
-            )
-            trySend(context.contentResolver.readDynamicIslandPopupColorMode())
-            awaitClose { context.contentResolver.unregisterContentObserver(observer) }
-        }
 
     fun ContentResolver.readDynamicIslandFeatureEnabled(
         key: String,
