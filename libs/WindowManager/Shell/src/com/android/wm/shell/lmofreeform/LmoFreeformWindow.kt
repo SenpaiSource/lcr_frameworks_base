@@ -346,6 +346,7 @@ class LmoFreeformWindow(
             Action.OPEN -> animateOpen(info, startT, finishT, finishCallback)
             Action.BOUNDS -> applyBounds(info, startT, finishT, finishCallback)
             Action.CLOSE, Action.TASK_GONE -> animateClose(startT, finishT, finishCallback)
+            Action.TO_RECENTS -> animateClose(startT, finishT, finishCallback, ::releaseToRecents)
             Action.MINIMIZE -> animateMinimize(startT, finishT, finishCallback)
             Action.RESTORE -> animateRestore(info, startT, finishT, finishCallback)
             Action.FULLSCREEN -> animateFullscreen(info, startT, finishT, finishCallback)
@@ -360,6 +361,7 @@ class LmoFreeformWindow(
             }
             Action.BOUNDS -> decor?.hideVeil(animate = false)
             Action.MINIMIZE -> if (state == State.MINIMIZED) showMinimizedIcon()
+            Action.TO_RECENTS -> releaseToRecents()
             Action.RESTORE -> Unit
             Action.CLOSE, Action.TASK_GONE, Action.FULLSCREEN -> deleteRootIfIdle()
         }
@@ -474,6 +476,7 @@ class LmoFreeformWindow(
         startT: SurfaceControl.Transaction,
         finishT: SurfaceControl.Transaction,
         finishCallback: Transitions.TransitionFinishCallback,
+        onFinished: () -> Unit = ::deleteRootIfIdle,
     ) {
         state = State.CLOSING
         decor?.dismissMenu()
@@ -481,7 +484,7 @@ class LmoFreeformWindow(
         if (leash == null) {
             startT.apply()
             finishCallback.onTransitionFinished(null)
-            deleteRootIfIdle()
+            onFinished()
             return
         }
         finishT.hide(leash)
@@ -511,7 +514,7 @@ class LmoFreeformWindow(
             }
         ) {
             finishCallback.onTransitionFinished(null)
-            deleteRootIfIdle()
+            onFinished()
         }
     }
 
@@ -968,6 +971,49 @@ class LmoFreeformWindow(
             leaves.forEach { wct.removeTask(it.token) }
         }
         controller.startTransition(TRANSIT_CLOSE, wct, this, Action.CLOSE)
+    }
+
+    fun minimizeToRecents() {
+        if (!canInteract) return
+        val root = rootInfo ?: return
+        if (!canMinimize || leaves.isEmpty()) {
+            close(fromSwipe = true)
+            return
+        }
+        closeFromSwipe = true
+        state = State.CLOSING
+        decor?.dismissMenu()
+        controller.startTransition(
+            TRANSIT_TO_BACK,
+            WindowContainerTransaction().setHidden(root.token, true),
+            this, Action.TO_RECENTS
+        )
+    }
+
+    /** Moves the hidden tasks behind everything else as regular tasks, then drops the window. */
+    private fun releaseToRecents() {
+        if (state != State.CLOSING) return
+        if (leaves.isNotEmpty()) {
+            // Only the root was hidden by the transition. Hide the tasks as well, like any other
+            // background task, so that they can't show through a translucent launcher.
+            val t = SurfaceControl.Transaction()
+            for (i in 0 until leafLeashes.size()) {
+                val leash = leafLeashes.valueAt(i)
+                t.setPosition(leash, 0f, 0f).setWindowCrop(leash, null).hide(leash)
+            }
+            t.apply()
+            val wct = WindowContainerTransaction()
+            // Each task goes to the bottom, so start from the top one to keep their order.
+            for (leaf in leaves.asReversed()) {
+                wct.reparent(leaf.token, null, false)
+                    .setWindowingMode(leaf.token, WINDOWING_MODE_UNDEFINED)
+                    .setBounds(leaf.token, Rect())
+                    .setTaskForceExcludedFromRecents(leaf.token, false)
+            }
+            controller.taskOrganizer.applyTransaction(wct)
+        }
+        // With tasks left, the root is deleted once they have all vanished from it.
+        deleteRootIfIdle()
     }
 
     fun enterFullscreen(): Boolean {
