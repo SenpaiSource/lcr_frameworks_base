@@ -5,8 +5,12 @@
 
 package com.android.wm.shell.lmofreeform
 
+import android.app.ActivityManager.RunningTaskInfo
 import android.app.ActivityTaskManager
 import android.app.PendingIntent
+import android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+import android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED
 import android.content.Context
 import android.graphics.Rect
 import android.hardware.input.InputManager
@@ -33,12 +37,15 @@ import com.android.wm.shell.common.DisplayChangeController
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.common.ShellExecutor
+import com.android.wm.shell.splitscreen.SplitScreenController
 import com.android.wm.shell.sysui.ConfigurationChangeListener
 import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
 import com.libremobileos.freeform.ILMOFreeformShellController
 import com.libremobileos.freeform.ILMOFreeformUIService
+import dagger.Lazy
+import java.util.Optional
 
 class LmoFreeformController(
     val context: Context,
@@ -49,6 +56,7 @@ class LmoFreeformController(
     val displayController: DisplayController,
     val mainExecutor: ShellExecutor,
     private val bgExecutor: ShellExecutor,
+    private val splitScreenController: Lazy<Optional<SplitScreenController>>,
 ) : Transitions.TransitionHandler, Transitions.TransitionObserver,
     DisplayChangeController.OnDisplayChangingListener, ConfigurationChangeListener {
 
@@ -56,7 +64,14 @@ class LmoFreeformController(
 
     private class PendingAction(val window: LmoFreeformWindow, val action: Action)
 
+    private class ReadyTransition(
+        val windows: List<LmoFreeformWindow>,
+        val info: TransitionInfo,
+        val startT: SurfaceControl.Transaction,
+    )
+
     private val windows = ArrayList<LmoFreeformWindow>()
+    private val ready = ArrayMap<IBinder, ReadyTransition>()
     private val pending = ArrayMap<IBinder, PendingAction>()
     private val activityTaskManager = ActivityTaskManager.getService()
     private var registerAttempts = 0
@@ -173,6 +188,11 @@ class LmoFreeformController(
             )
             return true
         }
+        if (windows.any { it.ownsAllChanges(info) }) {
+            startTransaction.apply()
+            finishCallback.onTransitionFinished(null)
+            return true
+        }
         val window = windows.firstOrNull { it.isClosedBy(info) } ?: return false
         window.startAnimation(
             Action.TASK_GONE, info, startTransaction, finishTransaction, finishCallback
@@ -196,11 +216,26 @@ class LmoFreeformController(
         finishTransaction: SurfaceControl.Transaction,
     ) {
         if (windows.isEmpty()) return
-        for (change in info.changes) {
-            val taskId = change.taskInfo?.taskId ?: continue
-            windows.firstOrNull { it.rootTaskId == taskId }
-                ?.onRootTransitionReady(change, info, startTransaction, finishTransaction)
+        val participants = windows.filter {
+            it.participatesIn(info) &&
+                    it.onParticipantTransitionReady(info, startTransaction, finishTransaction)
         }
+        if (participants.isNotEmpty()) {
+            ready[transition] = ReadyTransition(participants, info, startTransaction)
+        }
+    }
+
+    override fun onTransitionStarting(transition: IBinder) {
+        val entry = ready[transition] ?: return
+        entry.windows.forEach { it.onParticipantTransitionStarting(entry.info, entry.startT) }
+    }
+
+    override fun onTransitionMerged(merged: IBinder, playing: IBinder) {
+        ready.remove(merged)
+    }
+
+    override fun onTransitionFinished(transition: IBinder, aborted: Boolean) {
+        ready.remove(transition)?.windows?.forEach { it.onParticipantTransitionFinished() }
     }
 
     override fun onDisplayChange(
@@ -238,6 +273,29 @@ class LmoFreeformController(
             insets.left, insets.top,
             layout.width() - insets.right, layout.height() - insets.bottom
         )
+    }
+
+    fun taskBehind(window: LmoFreeformWindow): RunningTaskInfo? =
+        taskOrganizer.getRunningTasks(Display.DEFAULT_DISPLAY).firstOrNull {
+            it.taskId != window.rootTaskId && it.isVisible &&
+                    it.parentTaskId == ActivityTaskManager.INVALID_TASK_ID &&
+                    it.activityType == ACTIVITY_TYPE_STANDARD &&
+                    (it.windowingMode == WINDOWING_MODE_FULLSCREEN ||
+                            it.windowingMode == WINDOWING_MODE_UNDEFINED)
+        }
+
+    fun canSplit(task: RunningTaskInfo, behind: RunningTaskInfo): Boolean =
+        task.supportsMultiWindow && behind.supportsMultiWindow &&
+                ActivityTaskManager.supportsSplitScreenMultiWindow(context) &&
+                splitScreenController.get().isPresent
+
+    fun enterSplit(task: RunningTaskInfo): Boolean {
+        val controller = splitScreenController.get().orElse(null) ?: return false
+        val wct = WindowContainerTransaction()
+            .setTaskForceExcludedFromRecents(task.token, false)
+        return runCatching { controller.enterSplitScreen(task.taskId, false, wct) }
+            .onFailure { Slog.e(TAG, "Could not move task ${task.taskId} to split", it) }
+            .isSuccess
     }
 
     fun focusTask(taskId: Int) {

@@ -5,11 +5,9 @@
 
 package com.android.wm.shell.lmofreeform
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -18,15 +16,12 @@ import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.util.Slog
 import android.util.TypedValue
-import android.view.Choreographer
-import android.view.ContextThemeWrapper
 import android.view.Display
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.MenuInflater
 import android.view.MotionEvent
 import android.view.SurfaceControl
 import android.view.SurfaceControlViewHost
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -36,7 +31,6 @@ import android.view.WindowManager
 import android.view.WindowlessWindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.PopupMenu
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -52,6 +46,18 @@ class LmoFreeformDecor(
         Close("ic_close"),
         Fullscreen("ic_maximize"),
         Minimize("ic_minimize"),
+    }
+
+    class Layout {
+        var width = 0
+        var height = 0
+        var scaleX = 1f
+        var scaleY = 1f
+        var ring = 0f
+        var veil = 0f
+        var bars = 1f
+        var leftArc = 0f
+        var rightArc = 0f
     }
 
     private class Host(
@@ -77,18 +83,15 @@ class LmoFreeformDecor(
             }
         }
 
-        fun setWindowSize(width: Int, height: Int) {
+        fun setSize(width: Int, height: Int) {
             if (width == windowWidth && height == windowHeight) return
             windowWidth = width
             windowHeight = height
+            content.layoutParams = content.layoutParams.apply {
+                this.width = width
+                this.height = height
+            }
             viewHost.relayout(params(width, height))
-        }
-
-        fun setContentWidth(width: Int) {
-            val params = content.layoutParams ?: return
-            if (params.width == width) return
-            params.width = width
-            content.layoutParams = params
         }
 
         fun release(t: SurfaceControl.Transaction) {
@@ -100,29 +103,52 @@ class LmoFreeformDecor(
 
     private val context: Context = controller.context
     private val res = controller.resources
-    private val windowManager = context.getSystemService(WindowManager::class.java)
-    private val transaction = SurfaceControl.Transaction()
+    private val hosts = ArrayList<Host>()
+    private val layers = ArrayList<SurfaceControl>()
     private var topHost: Host? = null
     private var bottomHost: Host? = null
     private var iconHost: Host? = null
-    private var veil: SurfaceControl? = null
+    private var leftHost: Host? = null
+    private var rightHost: Host? = null
+    private var miniHost: Host? = null
+    private var ringLayer: SurfaceControl? = null
+    private var backdropLayer: SurfaceControl? = null
+    private var veilLayer: SurfaceControl? = null
+    private var leftCorner: LmoFreeformCornerView? = null
+    private var rightCorner: LmoFreeformCornerView? = null
+    private var moveHandle: View? = null
     private var moveHandleIcon: ImageView? = null
+    private var menu: LmoFreeformMenu? = null
     private var iconSize = 0
-    private var width = 0
-    private var height = 0
-    private var resizing = false
-    private var veilVisible = false
-    private var veilAnimator: ValueAnimator? = null
-    private var menu: PopupMenu? = null
-    private var menuAnchor: View? = null
-    private val anchorRect = Rect()
+    private val crop = Rect()
+    private val cornerRadius = dpF(CORNER_RADIUS_DP)
+    private val miniRadius = dpF(MINI_RADIUS_DP)
+    private val shadowRadius = dpF(SHADOW_RADIUS_DP)
+    private val borderWidth = dpF(BORDER_WIDTH_DP).coerceAtLeast(1f)
+    private val miniRingWidth = dpF(MINI_RING_DP)
+    private val cornerSize = dpF(LmoFreeformCornerView.SIZE_DP).roundToInt()
+    private val cornerOutset = dpF(LmoFreeformCornerView.OUTSET_DP).roundToInt()
+    private val veilBlurRadius = dpF(VEIL_BLUR_DP)
+    private val veilBlurEnabled = context.getSystemService(WindowManager::class.java)
+        .isCrossWindowBlurEnabled
 
     var topInset = 0
         private set
     var bottomInset = 0
         private set
 
+    val outset: Int
+        get() = cornerOutset
+
     fun attach(leash: SurfaceControl, width: Int, height: Int): Boolean {
+        val attached = runCatching { createLayers(leash, width) }
+            .onFailure { Slog.e(TAG, "Could not create the window controls", it) }
+            .getOrDefault(false)
+        if (!attached) release()
+        return attached
+    }
+
+    private fun createLayers(leash: SurfaceControl, width: Int): Boolean {
         val display = controller.displayController.getDisplay(Display.DEFAULT_DISPLAY)
             ?: return false
         val content = res.inflate(FREEFORM_LAYOUT) ?: return false
@@ -131,8 +157,6 @@ class LmoFreeformDecor(
         val handle = res.child<View>(content, "moveHandle") ?: return false
         val handleIcon = res.child<ImageView>(content, "moveHandleIcon") ?: return false
         val veilIcon = res.child<ImageView>(content, "veilAppIcon") ?: return false
-        val leftScale = res.child<View>(content, "leftScaleView") ?: return false
-        val rightScale = res.child<View>(content, "rightScaleView") ?: return false
         val pillTouch = res.child<View>(content, "gesturePillTouchView") ?: return false
         val pill = res.child<View>(content, "gesturePill") ?: return false
         val arrowBack = res.child<View>(content, "arrowBack") ?: return false
@@ -145,10 +169,8 @@ class LmoFreeformDecor(
         detach(veilIcon)
         veilIcon.setImageDrawable(appIcon())
 
-        handle.setOnClickListener { showActions(it) }
-        handle.setOnTouchListener(MoveTouchListener())
-        leftScale.setOnTouchListener(ResizeTouchListener(anchorRight = true))
-        rightScale.setOnTouchListener(ResizeTouchListener(anchorRight = false))
+        handle.setOnClickListener { window.showActions() }
+        handle.setOnTouchListener(MoveTouchListener(isMini = false))
         val bottomTarget = if (isGestureMode()) {
             pillTouch.setOnClickListener { window.goBack() }
             pillTouch.setOnTouchListener(PillGestureController(pill))
@@ -159,53 +181,82 @@ class LmoFreeformDecor(
             arrowBack.setOnClickListener { window.goBack() }
             arrowBack
         }
+        val left = LmoFreeformCornerView(context, isLeft = true)
+        val right = LmoFreeformCornerView(context, isLeft = false)
+        left.setOnTouchListener(ResizeTouchListener(anchorRight = true))
+        right.setOnTouchListener(ResizeTouchListener(anchorRight = false))
+        val miniTouch = View(context)
+        miniTouch.contentDescription = appLabel()
+        miniTouch.setOnClickListener { window.expandFromMini() }
+        miniTouch.setOnTouchListener(MoveTouchListener(isMini = true))
 
         val t = SurfaceControl.Transaction()
-        val top = createHost(
-            "LmoFreeformTopBar", leash, display, topBar, width, topInset,
-            TOP_BAR_LAYER, listOf(handle, leftScale, rightScale), t
+        val surfaceColor = Color.valueOf(res.color("color_surface") ?: Color.BLACK)
+        val surfaceRgb = floatArrayOf(
+            surfaceColor.red(), surfaceColor.green(), surfaceColor.blue()
         )
-        val bottom = createHost(
+        ringLayer = createColorLayer("LmoFreeformRing", leash, RING_LAYER, RING_RGB, t)
+        backdropLayer =
+            createColorLayer("LmoFreeformBackdrop", leash, BACKDROP_LAYER, surfaceRgb, t)
+        veilLayer = createColorLayer("LmoFreeformVeil", leash, VEIL_LAYER, surfaceRgb, t)
+
+        topHost = createHost(
+            "LmoFreeformTopBar", leash, display, topBar, width, topInset,
+            TOP_BAR_LAYER, listOf(handle), t
+        ) ?: return false
+        bottomHost = createHost(
             "LmoFreeformBottomBar", leash, display, bottomBar, width, bottomInset,
             BOTTOM_BAR_LAYER, listOf(bottomTarget), t
-        )
-        val icon = createHost(
+        ) ?: return false
+        iconHost = createHost(
             "LmoFreeformVeilIcon", leash, display, veilIcon, iconSize, iconSize,
             VEIL_ICON_LAYER, emptyList(), t
-        )
-        if (top == null || bottom == null || icon == null) {
-            top?.release(t)
-            bottom?.release(t)
-            icon?.release(t)
-            t.apply()
-            return false
-        }
-        val veilSurface = SurfaceControl.Builder()
-            .setName("LmoFreeformVeil")
-            .setColorLayer()
-            .setParent(leash)
-            .setCallsite("LmoFreeformDecor.attach")
-            .build()
-        val color = Color.valueOf(res.color("color_surface") ?: Color.BLACK)
-        t.setColor(veilSurface, floatArrayOf(color.red(), color.green(), color.blue()))
-            .setLayer(veilSurface, VEIL_LAYER)
-            .hide(veilSurface)
-            .hide(icon.surface)
-            .setPosition(bottom.surface, 0f, (height - bottomInset).toFloat())
-            .apply()
+        ) ?: return false
+        miniHost = createHost(
+            "LmoFreeformMiniTouch", leash, display, miniTouch, 1, 1,
+            MINI_TOUCH_LAYER, listOf(miniTouch), t
+        ) ?: return false
+        leftHost = createHost(
+            "LmoFreeformLeftCorner", leash, display, left, cornerSize, cornerSize,
+            CORNER_LAYER, listOf(left), t
+        ) ?: return false
+        rightHost = createHost(
+            "LmoFreeformRightCorner", leash, display, right, cornerSize, cornerSize,
+            CORNER_LAYER, listOf(right), t
+        ) ?: return false
 
-        topHost = top
-        bottomHost = bottom
-        iconHost = icon
-        veil = veilSurface
+        veilLayer?.let { t.hide(it) }
+        iconHost?.let { t.hide(it.surface) }
+        miniHost?.let { t.hide(it.surface) }
+        t.apply()
+
+        leftCorner = left
+        rightCorner = right
+        moveHandle = handle
         moveHandleIcon = handleIcon
-        this.width = width
-        this.height = height
         return true
     }
 
     private fun detach(view: View) {
         (view.parent as? ViewGroup)?.removeView(view)
+    }
+
+    private fun createColorLayer(
+        name: String,
+        leash: SurfaceControl,
+        layer: Int,
+        color: FloatArray,
+        t: SurfaceControl.Transaction,
+    ): SurfaceControl {
+        val surface = SurfaceControl.Builder()
+            .setName(name)
+            .setColorLayer()
+            .setParent(leash)
+            .setCallsite("LmoFreeformDecor.createColorLayer")
+            .build()
+        layers.add(surface)
+        t.setColor(surface, color).setLayer(surface, layer).show(surface)
+        return surface
     }
 
     private fun createHost(
@@ -245,10 +296,12 @@ class LmoFreeformDecor(
         } catch (e: RuntimeException) {
             Slog.e(TAG, "Could not add $name", e)
             host.release(t)
+            t.apply()
             return null
         }
         host.windowWidth = width
         host.windowHeight = height
+        hosts.add(host)
         t.setLayer(surface, layer).setTrustedOverlay(surface, true).show(surface)
         return host
     }
@@ -264,231 +317,147 @@ class LmoFreeformDecor(
             title = name
         }
 
-    fun setSize(width: Int, height: Int, t: SurfaceControl.Transaction? = null) {
-        if (resizing || (width == this.width && height == this.height)) return
-        this.width = width
-        this.height = height
+    fun contentRadius(ring: Float): Float = cornerRadius + (miniRadius - cornerRadius) * ring
+
+    fun setContentWidth(width: Int) {
+        topHost?.setSize(width, topInset)
+        bottomHost?.setSize(width, bottomInset)
+    }
+
+    fun setMini(mini: Boolean, width: Int, height: Int) {
+        val host = miniHost ?: return
+        if (mini) host.setSize(width.coerceAtLeast(1), height.coerceAtLeast(1))
+        val t = SurfaceControl.Transaction()
+        if (mini) t.show(host.surface) else t.hide(host.surface)
+        t.apply()
+    }
+
+    fun applyLayout(t: SurfaceControl.Transaction, layout: Layout) {
+        val ring = layout.ring.coerceIn(0f, 1f)
+        val radius = contentRadius(ring)
+        val thickness = borderWidth + (miniRingWidth - borderWidth) * ring
+        val ringPixels = thickness.roundToInt().coerceAtLeast(1)
+        ringLayer?.let {
+            crop.set(0, 0, layout.width + 2 * ringPixels, layout.height + 2 * ringPixels)
+            t.setPosition(it, -ringPixels.toFloat(), -ringPixels.toFloat())
+                .setWindowCrop(it, crop)
+                .setCornerRadius(it, radius + ringPixels)
+                .setAlpha(it, RING_ALPHA)
+        }
+        crop.set(0, 0, layout.width, layout.height)
+        backdropLayer?.let {
+            t.setWindowCrop(it, crop)
+                .setCornerRadius(it, radius)
+                .setShadowRadius(it, shadowRadius)
+        }
+        applyVeil(t, layout, radius)
+
+        val bars = layout.bars.coerceIn(0f, 1f)
         topHost?.let {
-            it.setContentWidth(width)
-            it.setWindowSize(width, topInset)
+            t.setPosition(it.surface, 0f, 0f)
+                .setMatrix(it.surface, layout.scaleX, 0f, 0f, layout.scaleY)
+                .setAlpha(it.surface, bars)
         }
-        val bottom = bottomHost ?: return
-        bottom.setContentWidth(width)
-        bottom.setWindowSize(width, bottomInset)
-        val target = t ?: transaction
-        target.setPosition(bottom.surface, 0f, (height - bottomInset).toFloat())
-        if (t == null) transaction.apply()
-    }
-
-    fun beginResize(maxWidth: Int) {
-        resizing = true
-        val windowWidth = max(maxWidth, width)
-        topHost?.setWindowSize(windowWidth, topInset)
-        bottomHost?.setWindowSize(windowWidth, bottomInset)
-        showVeil()
-    }
-
-    fun resizeTo(t: SurfaceControl.Transaction, width: Int, height: Int) {
-        this.width = width
-        this.height = height
-        topHost?.setContentWidth(width)
         bottomHost?.let {
-            it.setContentWidth(width)
-            t.setPosition(it.surface, 0f, (height - bottomInset).toFloat())
+            t.setPosition(it.surface, 0f, layout.height - bottomInset * layout.scaleY)
+                .setMatrix(it.surface, layout.scaleX, 0f, 0f, layout.scaleY)
+                .setAlpha(it.surface, bars)
         }
-        updateVeil(t)
+
+        val cornerTop = (layout.height - cornerSize + cornerOutset).toFloat()
+        leftHost?.let {
+            t.setPosition(it.surface, -cornerOutset.toFloat(), cornerTop)
+                .setAlpha(it.surface, layout.leftArc.coerceIn(0f, 1f))
+        }
+        rightHost?.let {
+            t.setPosition(
+                it.surface, (layout.width - cornerSize + cornerOutset).toFloat(), cornerTop
+            ).setAlpha(it.surface, layout.rightArc.coerceIn(0f, 1f))
+        }
+        leftCorner?.ring = ring
+        rightCorner?.ring = ring
     }
 
-    fun endResize(width: Int, height: Int) {
-        resizing = false
-        this.width = -1
-        setSize(width, height)
-    }
-
-    private fun showVeil() {
-        val surface = veil ?: return
-        val icon = iconHost ?: return
-        veilAnimator?.cancel()
-        veilVisible = true
-        updateVeil(transaction)
-        transaction.setAlpha(surface, 1f)
-            .setAlpha(icon.surface, 1f)
-            .show(surface)
-            .show(icon.surface)
-            .apply()
-    }
-
-    private fun updateVeil(t: SurfaceControl.Transaction) {
-        if (!veilVisible) return
-        val surface = veil ?: return
-        val icon = iconHost ?: return
-        t.setWindowCrop(surface, width, height)
-            .setPosition(
-                icon.surface,
-                ((width - iconSize) / 2).toFloat(),
-                ((height - iconSize) / 2).toFloat()
-            )
-    }
-
-    fun hideVeil(animate: Boolean) {
-        if (!veilVisible) return
-        val surface = veil ?: return
-        val icon = iconHost ?: return
-        veilAnimator?.cancel()
-        if (!animate) {
-            veilVisible = false
-            transaction.hide(surface).hide(icon.surface).apply()
+    private fun applyVeil(t: SurfaceControl.Transaction, layout: Layout, radius: Float) {
+        val surface = veilLayer ?: return
+        val icon = iconHost?.surface ?: return
+        val veil = layout.veil.coerceIn(0f, 1f)
+        if (veil <= 0f) {
+            t.hide(surface).hide(icon)
             return
         }
-        val anim = ValueAnimator.ofFloat(1f, 0f)
-        anim.duration = VEIL_FADE_MS
-        anim.addUpdateListener {
-            val alpha = it.animatedValue as Float
-            transaction.setAlpha(surface, alpha)
-                .setAlpha(icon.surface, alpha)
-                .setFrameTimelineVsync(Choreographer.getInstance().vsyncId)
-                .apply()
-        }
-        anim.addListener(object : AnimatorListenerAdapter() {
-            private var cancelled = false
+        t.setWindowCrop(surface, crop)
+            .setCornerRadius(surface, radius)
+            .setAlpha(surface, veil * if (veilBlurEnabled) VEIL_BLUR_ALPHA else 1f)
+            .setBackgroundBlurRadius(
+                surface, if (veilBlurEnabled) (veilBlurRadius * veil).roundToInt() else 0
+            )
+            .show(surface)
+        val iconScale = VEIL_ICON_START_SCALE + (1f - VEIL_ICON_START_SCALE) * veil
+        val scaled = iconSize * iconScale
+        t.setMatrix(icon, iconScale, 0f, 0f, iconScale)
+            .setPosition(icon, (layout.width - scaled) / 2f, (layout.height - scaled) / 2f)
+            .setAlpha(icon, veil)
+            .show(icon)
+    }
 
-            override fun onAnimationCancel(animation: Animator) {
-                cancelled = true
-            }
-
-            override fun onAnimationEnd(animation: Animator) {
-                if (veilAnimator === animation) veilAnimator = null
-                if (cancelled || veil == null) return
-                veilVisible = false
-                transaction.hide(surface).hide(icon.surface).apply()
-            }
-        })
-        veilAnimator = anim
-        anim.start()
+    fun setLightAppearance(light: Boolean) {
+        moveHandleIcon?.imageTintList =
+            ColorStateList.valueOf(if (light) LIGHT_BAR_ICON_COLOR else Color.WHITE)
     }
 
     fun showActionIcon(action: WindowAction?) {
-        moveHandleIcon?.setImageDrawable(res.drawable(action?.icon ?: "ic_move_handle"))
+        moveHandleIcon?.setImageDrawable(res.drawable(action?.icon ?: "ic_freeform_dots"))
     }
 
-    private fun showActions(anchor: View) {
-        val root = topHost?.root ?: return
-        anchorRect.set(0, 0, anchor.width, anchor.height)
-        root.offsetDescendantRectToMyCoords(anchor, anchorRect)
-        window.showActions(
-            anchorRect.left, anchorRect.top, anchorRect.width(), anchorRect.height()
-        )
+    fun showMenu(centerX: Int, top: Int, items: List<LmoFreeformMenu.Item>) {
+        if (menu != null) return
+        lateinit var next: LmoFreeformMenu
+        next = LmoFreeformMenu(controller) {
+            if (menu === next) menu = null
+            moveHandle?.animate()?.alpha(1f)?.setDuration(HANDLE_FADE_MS)?.start()
+        }
+        if (!next.show(centerX, top, items)) return
+        menu = next
+        moveHandle?.animate()?.alpha(0f)?.setDuration(HANDLE_FADE_MS)?.start()
     }
 
-    fun showMenu(x: Int, y: Int, width: Int, height: Int) {
-        if (menu != null || menuAnchor != null) return
-        val packageContext = res.packageContext ?: return
-        val menuId = res.menu(ACTIONS_MENU)
-        if (menuId == 0) {
-            Slog.w(TAG, "Missing window actions menu")
-            return
-        }
-        val anchor = View(context)
-        val params = WindowManager.LayoutParams(
-            width.coerceAtLeast(1), height.coerceAtLeast(1),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSPARENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
-            this.x = x
-            this.y = y
-            title = "LmoFreeformMenuAnchor"
-            layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            setFitInsetsTypes(0)
-        }
-        try {
-            windowManager.addView(anchor, params)
-        } catch (e: RuntimeException) {
-            Slog.w(TAG, "Could not show window actions", e)
-            return
-        }
-        menuAnchor = anchor
-        anchor.post {
-            if (menuAnchor !== anchor) return@post
-            val popup = PopupMenu(
-                ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault_DayNight),
-                anchor, Gravity.END
-            )
-            MenuInflater(packageContext).inflate(menuId, popup.menu)
-            val resources = packageContext.resources
-            for (index in 0 until popup.menu.size()) {
-                val item = popup.menu.getItem(index)
-                when (resources.getResourceEntryName(item.itemId)) {
-                    "freeform_fullscreen" -> item.isVisible = window.canEnterFullscreen
-                    "freeform_minimize" -> item.isVisible = window.canMinimize
-                }
-            }
-            popup.setOnMenuItemClickListener {
-                when (resources.getResourceEntryName(it.itemId)) {
-                    "freeform_minimize" -> window.minimize()
-                    "freeform_fullscreen" -> window.enterFullscreen()
-                    "freeform_close" -> window.close()
-                    else -> return@setOnMenuItemClickListener false
-                }
-                true
-            }
-            popup.setOnDismissListener {
-                if (menu === popup) menu = null
-                removeMenuAnchor(anchor)
-            }
-            try {
-                popup.show()
-                menu = popup
-            } catch (e: RuntimeException) {
-                Slog.w(TAG, "Could not show window actions", e)
-                removeMenuAnchor(anchor)
-            }
-        }
-    }
-
-    fun dismissMenu() {
-        menu?.let {
-            menu = null
-            it.dismiss()
-        }
-        menuAnchor?.let { removeMenuAnchor(it) }
-    }
-
-    private fun removeMenuAnchor(anchor: View) {
-        if (menuAnchor === anchor) menuAnchor = null
-        if (anchor.parent != null) {
-            try {
-                windowManager.removeViewImmediate(anchor)
-            } catch (e: RuntimeException) {
-                Slog.w(TAG, "Could not remove the menu anchor", e)
-            }
-        }
+    fun dismissMenu(animate: Boolean = true) {
+        menu?.dismiss(animate)
     }
 
     fun release() {
-        dismissMenu()
-        veilAnimator?.cancel()
-        veilAnimator = null
+        dismissMenu(animate = false)
         val t = SurfaceControl.Transaction()
-        topHost?.release(t)
-        bottomHost?.release(t)
-        iconHost?.release(t)
-        veil?.let { t.remove(it) }
+        hosts.forEach { it.release(t) }
+        layers.forEach { t.remove(it) }
         t.apply()
+        hosts.clear()
+        layers.clear()
         topHost = null
         bottomHost = null
         iconHost = null
-        veil = null
+        leftHost = null
+        rightHost = null
+        miniHost = null
+        ringLayer = null
+        backdropLayer = null
+        veilLayer = null
+        leftCorner = null
+        rightCorner = null
+        moveHandle = null
         moveHandleIcon = null
-        veilVisible = false
     }
 
     private fun appIcon(): Drawable? = runCatching {
         context.packageManager.getApplicationIcon(window.request.packageName)
+    }.getOrNull()
+
+    private fun appLabel(): CharSequence? = runCatching {
+        val packageManager = context.packageManager
+        packageManager.getApplicationLabel(
+            packageManager.getApplicationInfo(window.request.packageName, 0)
+        )
     }.getOrNull()
 
     private fun isGestureMode(): Boolean {
@@ -500,25 +469,35 @@ class LmoFreeformDecor(
     private fun isSwipeMinimizeEnabled(): Boolean =
         Settings.System.getInt(context.contentResolver, SWIPE_MINIMIZE_SETTING, 1) != 0
 
-    private fun dp(value: Int): Int = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), context.resources.displayMetrics
-    ).roundToInt()
+    private fun dpF(value: Float): Float = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics
+    )
 
-    private inner class MoveTouchListener : View.OnTouchListener {
+    private inner class MoveTouchListener(private val isMini: Boolean) : View.OnTouchListener {
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        private var velocityTracker: VelocityTracker? = null
         private var startX = 0f
         private var startY = 0f
         private var dragging = false
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
-            if (!window.canInteract) return true
+            if (!window.canInteract || window.isMini != isMini) {
+                reset(v)
+                return true
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = event.rawX
                     startY = event.rawY
                     dragging = false
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain()
+                    track(event)
+                    v.isPressed = true
+                    if (isMini) window.setMiniPressed(true)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    track(event)
                     if (!dragging) {
                         if (hypot(event.rawX - startX, event.rawY - startY) <= touchSlop) {
                             return true
@@ -526,27 +505,50 @@ class LmoFreeformDecor(
                         dragging = true
                         startX = event.rawX
                         startY = event.rawY
+                        v.isPressed = false
                         window.beginMove()
                     }
-                    window.moveBy(
-                        (event.rawX - startX).roundToInt(),
-                        (event.rawY - startY).roundToInt()
-                    )
+                    window.moveBy(event.rawX - startX, event.rawY - startY)
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (dragging) {
-                        window.endMove()
-                    } else if (hypot(event.rawX - startX, event.rawY - startY) <= touchSlop) {
+                    track(event)
+                    val wasDragging = dragging
+                    val tapped = !dragging &&
+                            hypot(event.rawX - startX, event.rawY - startY) <= touchSlop
+                    val tracker = velocityTracker
+                    tracker?.computeCurrentVelocity(1000)
+                    val velocityX = tracker?.xVelocity ?: 0f
+                    val velocityY = tracker?.yVelocity ?: 0f
+                    reset(v)
+                    if (wasDragging) {
+                        window.endMove(velocityX, velocityY)
+                    } else if (tapped) {
                         v.performClick()
                     }
-                    dragging = false
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) window.endMove()
-                    dragging = false
+                    val wasDragging = dragging
+                    reset(v)
+                    if (wasDragging) window.endMove(0f, 0f)
                 }
             }
             return true
+        }
+
+        private fun track(event: MotionEvent) {
+            val tracker = velocityTracker ?: return
+            val raw = MotionEvent.obtain(event)
+            raw.offsetLocation(event.rawX - event.x, event.rawY - event.y)
+            tracker.addMovement(raw)
+            raw.recycle()
+        }
+
+        private fun reset(v: View) {
+            dragging = false
+            v.isPressed = false
+            velocityTracker?.recycle()
+            velocityTracker = null
+            if (isMini) window.setMiniPressed(false)
         }
     }
 
@@ -555,9 +557,6 @@ class LmoFreeformDecor(
     ) : View.OnTouchListener {
         private var startX = 0f
         private var startY = 0f
-        private var width = 0
-        private var height = 0
-        private var minimizeTriggered = false
         private var active = false
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
@@ -569,59 +568,20 @@ class LmoFreeformDecor(
                 MotionEvent.ACTION_DOWN -> {
                     startX = event.rawX
                     startY = event.rawY
-                    width = window.width
-                    height = window.height
-                    minimizeTriggered = false
                     active = true
-                    window.beginResize()
+                    window.beginResize(anchorRight)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!active) return true
-                    val xDelta = if (anchorRight) startX - event.rawX else event.rawX - startX
-                    val yDelta = startY - event.rawY
-                    val maxWidth = window.maxResizeWidth()
-                    val maxHeight = window.maxResizeHeight()
-                    val thresholdWidth = max(window.minimizeThreshold(), MIN_THRESHOLD_WIDTH_PX)
-                    val thresholdHeight = max(window.minimizeThreshold(), MIN_THRESHOLD_HEIGHT_PX)
-                    val minWidth =
-                        max(window.minResizeSize(), (thresholdWidth * 0.75f).roundToInt())
-                    val minHeight =
-                        max(window.minResizeSize(), (thresholdHeight * 0.75f).roundToInt())
-
-                    val effectiveX =
-                        if (width <= thresholdWidth && xDelta < 0) xDelta * 0.3f else xDelta
-                    val effectiveY =
-                        if (height <= thresholdHeight && yDelta < 0) yDelta * 0.3f else yDelta
-                    var targetWidth = (width + effectiveX).roundToInt()
-                    var targetHeight = (height + effectiveY).roundToInt()
-                    if (targetWidth > targetHeight) {
-                        if (xDelta < 0) targetWidth = targetHeight else targetHeight = targetWidth
-                    }
-                    targetWidth = targetWidth.coerceIn(minWidth.coerceAtMost(maxWidth), maxWidth)
-                    targetHeight =
-                        targetHeight.coerceIn(minHeight.coerceAtMost(maxHeight), maxHeight)
-                    width = targetWidth
-                    height = targetHeight
-                    window.resizeTo(targetWidth, targetHeight, anchorRight)
-
-                    val shouldMinimize = window.canMinimize &&
-                            (targetWidth <= thresholdWidth || targetHeight <= thresholdHeight)
-                    if (shouldMinimize != minimizeTriggered) {
-                        minimizeTriggered = shouldMinimize
+                    val deltaX = if (anchorRight) startX - event.rawX else event.rawX - startX
+                    if (window.resizeBy(deltaX, event.rawY - startY)) {
                         v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        showActionIcon(if (shouldMinimize) WindowAction.Minimize else null)
                     }
-                    startX = event.rawX
-                    startY = event.rawY
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!active) return true
                     active = false
-                    showActionIcon(null)
-                    window.endResize(
-                        minimizeTriggered && event.actionMasked == MotionEvent.ACTION_UP
-                    )
-                    minimizeTriggered = false
+                    window.endResize()
                 }
             }
             return true
@@ -630,14 +590,14 @@ class LmoFreeformDecor(
 
     private inner class PillGestureController(private val pill: View) : View.OnTouchListener {
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-        private val swipeThreshold = max(dp(MIN_SWIPE_DP), touchSlop)
+        private val swipeThreshold = max(dpF(MIN_SWIPE_DP).roundToInt(), touchSlop)
         private var startX = 0f
         private var startY = 0f
         private var activeAction: WindowAction? = null
         private var swipeUpAction = WindowAction.Close
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
-            if (!window.canInteract) return true
+            if (!window.canInteract || window.isMini) return true
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     swipeUpAction = if (window.canMinimize && isSwipeMinimizeEnabled()) {
@@ -706,22 +666,34 @@ class LmoFreeformDecor(
         }
     }
 
-    private companion object {
-        const val TAG = LmoFreeformController.TAG
-        const val FREEFORM_LAYOUT = "view_freeform"
-        const val ACTIONS_MENU = "freeform_window_actions"
-        const val VEIL_LAYER = 100000
-        const val VEIL_ICON_LAYER = 100001
-        const val TOP_BAR_LAYER = 100002
-        const val BOTTOM_BAR_LAYER = 100003
-        const val VEIL_FADE_MS = 150L
-        const val PILL_PRESS_MS = 120L
-        const val MIN_SWIPE_DP = 40
-        const val MIN_THRESHOLD_WIDTH_PX = 300
-        const val MIN_THRESHOLD_HEIGHT_PX = 400
-        const val CONTROL_MODE_SETTING = "freeform_control_mode"
-        const val SWIPE_MINIMIZE_SETTING = "freeform_swipe_minimize_to_recents"
-        const val CONTROL_MODE_BUTTON = "Button"
-        const val LEGACY_BUTTON_MODE = "0"
+    companion object {
+        const val CORNER_RADIUS_DP = 20f
+        const val MINI_RADIUS_DP = 8f
+        const val MINI_RING_DP = 7f
+        private const val TAG = LmoFreeformController.TAG
+        private const val FREEFORM_LAYOUT = "view_freeform_shell"
+        private const val BORDER_WIDTH_DP = 1f
+        private const val SHADOW_RADIUS_DP = 20f
+        private const val VEIL_BLUR_DP = 40f
+        private const val VEIL_BLUR_ALPHA = 0.88f
+        private const val VEIL_ICON_START_SCALE = 0.75f
+        private const val RING_ALPHA = 0.5f
+        private val RING_RGB = floatArrayOf(0.5f, 0.5f, 0.5f)
+        private val LIGHT_BAR_ICON_COLOR = 0xFF2A2A2A.toInt()
+        private const val RING_LAYER = -2
+        private const val BACKDROP_LAYER = -1
+        private const val TOP_BAR_LAYER = 99998
+        private const val BOTTOM_BAR_LAYER = 99999
+        private const val VEIL_LAYER = 100000
+        private const val VEIL_ICON_LAYER = 100001
+        private const val MINI_TOUCH_LAYER = 100002
+        private const val CORNER_LAYER = 100003
+        private const val HANDLE_FADE_MS = 160L
+        private const val PILL_PRESS_MS = 120L
+        private const val MIN_SWIPE_DP = 40f
+        private const val CONTROL_MODE_SETTING = "freeform_control_mode"
+        private const val SWIPE_MINIMIZE_SETTING = "freeform_swipe_minimize_to_recents"
+        private const val CONTROL_MODE_BUTTON = "Button"
+        private const val LEGACY_BUTTON_MODE = "0"
     }
 }

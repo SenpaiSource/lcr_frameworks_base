@@ -31,12 +31,12 @@ import android.view.Choreographer
 import android.view.Display
 import android.view.SurfaceControl
 import android.view.WindowInsets
+import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.view.WindowManager.TRANSIT_CLOSE
 import android.view.WindowManager.TRANSIT_OPEN
 import android.view.WindowManager.TRANSIT_TO_BACK
 import android.view.WindowManager.TRANSIT_TO_FRONT
-import android.view.animation.DecelerateInterpolator
 import android.view.animation.Interpolator
 import android.view.animation.PathInterpolator
 import android.window.TaskOrganizer.CreateRootTaskRequest
@@ -48,9 +48,12 @@ import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.lmofreeform.LmoFreeformController.Action
 import com.android.wm.shell.shared.TransitionUtil
 import com.android.wm.shell.transition.Transitions
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 class LmoFreeformWindow(
     private val controller: LmoFreeformController,
@@ -66,21 +69,40 @@ class LmoFreeformWindow(
     private val leaves = ArrayList<RunningTaskInfo>()
     private val leafLeashes = SparseArray<SurfaceControl>()
     private val bounds = Rect()
-    private val visualBounds = Rect()
-    private val gestureStartBounds = Rect()
+    private val placement = Rect()
+    private val normalPlacement = Rect()
+    private val resizeStart = Rect()
+    private var pendingBounds: Rect? = null
+    private var contentWidth = 1
+    private var contentHeight = 1
+    private var referenceSize = 1
     private var densityDpi = 0
     private var decor: LmoFreeformDecor? = null
     private var minimizedIcon: LmoFreeformMinimizedIcon? = null
     private var animator: ValueAnimator? = null
     private val transaction = SurfaceControl.Transaction()
+    private val motion = LmoFreeformMotion(::onMotionFrame)
+    private val layout = LmoFreeformDecor.Layout()
+    private val rootCrop = Rect()
     private val insetsOwner = Binder()
-    private var pillScale = 1f
-    private var pillOffsetY = 0f
+    private var pivotY = 0.5f
+    private var moveStartLeft = 0f
+    private var moveStartTop = 0f
+    private var resizing = false
+    private var resizeAnchorRight = false
+    private var resizeKeepsContent = true
+    private var arcsHighlighted = false
+    private val arcsIdleRunnable = Runnable {
+        arcsHighlighted = false
+        updateArcs()
+    }
     private var closeFromSwipe = false
+    private var movingToSplit = false
     private var fullscreenTaskId = INVALID_TASK_ID
     var minimizedY: Int? = null
-    private val cornerRadius = dp(CORNER_RADIUS_DP)
-    private val shadowRadius = dp(SHADOW_RADIUS_DP)
+
+    var isMini = false
+        private set
 
     val rootTaskId: Int
         get() = rootInfo?.taskId ?: INVALID_TASK_ID
@@ -96,12 +118,6 @@ class LmoFreeformWindow(
 
     val canEnterFullscreen: Boolean
         get() = !request.isSidebarAllApps
-
-    val width: Int
-        get() = visualBounds.width()
-
-    val height: Int
-        get() = visualBounds.height()
 
     fun matches(other: LaunchRequest): Boolean {
         if (state == State.CLOSING || state == State.RELEASED || state == State.FULLSCREEN) {
@@ -120,6 +136,7 @@ class LmoFreeformWindow(
             return
         }
         computeInitialBounds(layout)
+        resetToPlacement()
         controller.taskOrganizer.createRootTask(
             CreateRootTaskRequest()
                 .setName("LmoFreeform")
@@ -141,7 +158,11 @@ class LmoFreeformWindow(
         ).coerceAtLeast(1f)
         densityDpi = (baseDensity / scale).roundToInt().coerceAtLeast(MIN_DENSITY_DPI)
 
-        val stable = controller.stableBounds(layout)
+        referenceSize = min(size.x, size.y).coerceAtLeast(1)
+        contentWidth = size.x
+        contentHeight = size.y
+
+        val stable = windowArea(layout)
         val left: Int
         val top: Int
         if (displayWidth > displayHeight) {
@@ -151,9 +172,10 @@ class LmoFreeformWindow(
             left = (displayWidth - size.x) / 2
             top = displayHeight / 2 - displayHeight / 8 - size.y / 2
         }
-        bounds.set(left, top, left + size.x, top + size.y)
-        clampInto(bounds, stable)
-        visualBounds.set(bounds)
+        placement.set(left, top, left + size.x, top + size.y)
+        clampInto(placement, stable)
+        normalPlacement.set(placement)
+        bounds.set(placement)
     }
 
     private fun defaultSize(displayWidth: Int, displayHeight: Int): Point {
@@ -201,6 +223,7 @@ class LmoFreeformWindow(
         }
         val index = leaves.indexOfFirst { it.taskId == taskInfo.taskId }
         if (index >= 0) leaves[index] = taskInfo
+        updateAppearance()
     }
 
     override fun onBackPressedOnTaskRoot(taskInfo: RunningTaskInfo) {
@@ -235,7 +258,7 @@ class LmoFreeformWindow(
             return
         }
         val decor = LmoFreeformDecor(this, controller)
-        if (!decor.attach(leash, bounds.width(), bounds.height())) {
+        if (!decor.attach(leash, contentWidth, contentHeight)) {
             Slog.e(TAG, "Could not create the window controls for ${request.freeformId}")
             abort()
             return
@@ -333,6 +356,13 @@ class LmoFreeformWindow(
         controller.taskOrganizer.applyTransaction(
             WindowContainerTransaction().setTaskForceExcludedFromRecents(taskInfo.token, true)
         )
+        updateAppearance()
+        if (state == State.OPEN) motion.wake()
+    }
+
+    private fun updateAppearance() {
+        val appearance = leaves.lastOrNull()?.taskDescription?.systemBarsAppearance ?: 0
+        decor?.setLightAppearance(appearance and APPEARANCE_LIGHT_STATUS_BARS != 0)
     }
 
     fun startAnimation(
@@ -357,41 +387,84 @@ class LmoFreeformWindow(
         when (action) {
             Action.OPEN -> if (state == State.OPENING) {
                 state = if (leaves.isEmpty()) State.CLOSING else State.OPEN
+                if (state == State.OPEN) updateArcs()
                 deleteRootIfIdle()
             }
-            Action.BOUNDS -> decor?.hideVeil(animate = false)
+            Action.BOUNDS -> {
+                pendingBounds?.let { applyContentBounds(it) }
+                pendingBounds = null
+                hideVeil()
+            }
             Action.MINIMIZE -> if (state == State.MINIMIZED) showMinimizedIcon()
             Action.TO_RECENTS -> releaseToRecents()
-            Action.RESTORE -> Unit
+            Action.RESTORE -> motion.wake()
             Action.CLOSE, Action.TASK_GONE, Action.FULLSCREEN -> deleteRootIfIdle()
         }
     }
 
-    fun onRootTransitionReady(
-        change: TransitionInfo.Change,
+    fun participatesIn(info: TransitionInfo): Boolean = info.changes.any {
+        val taskId = it.taskInfo?.taskId ?: return@any false
+        taskId == rootTaskId || leafLeashes.indexOfKey(taskId) >= 0
+    }
+
+    fun onParticipantTransitionReady(
         info: TransitionInfo,
         startT: SurfaceControl.Transaction,
         finishT: SurfaceControl.Transaction,
-    ) {
-        if (state == State.CLOSING || state == State.RELEASED || state == State.FULLSCREEN) return
-        if (TransitionUtil.isClosingMode(change.mode)) return
-        val leash = rootLeash ?: return
-        val end = change.endAbsBounds
-        if (!end.isEmpty && end != bounds && animator == null) {
-            bounds.set(end)
-            visualBounds.set(end)
+    ): Boolean {
+        val root = rootLeash ?: return false
+        if (movingToSplit) {
+            val leaving = info.changes.filter {
+                val task = it.taskInfo
+                task != null && task.parentTaskId != rootTaskId &&
+                        leafLeashes.indexOfKey(task.taskId) >= 0
+            }
+            if (leaving.isNotEmpty()) {
+                for (change in leaving) {
+                    val taskId = change.taskInfo?.taskId ?: continue
+                    startT.setMatrix(change.leash, 1f, 0f, 0f, 1f)
+                        .setCornerRadius(change.leash, 0f)
+                    leafLeashes.remove(taskId)
+                }
+                startT.hide(root)
+                finishT.hide(root)
+                return false
+            }
         }
-        decor?.setSize(bounds.width(), bounds.height(), startT)
-        val leaving = info.changes.mapNotNullTo(HashSet()) { other ->
-            other.taskInfo?.takeIf {
-                it.parentTaskId != rootTaskId && leafLeashes.indexOfKey(it.taskId) >= 0
-            }?.taskId
+        if (state != State.OPEN) return false
+        val change = info.changes.firstOrNull { it.taskInfo?.taskId == rootTaskId }
+        if (change != null) {
+            if (TransitionUtil.isClosingMode(change.mode)) return false
+            val end = change.endAbsBounds
+            if (!end.isEmpty && pendingBounds == null &&
+                (end.width() != bounds.width() || end.height() != bounds.height())
+            ) {
+                applyContentBounds(end)
+            }
         }
-        for (t in arrayOf(startT, finishT)) {
-            cropLeaves(t, bounds.width(), bounds.height(), leaving)
-            t.setWindowCrop(leash, bounds.width(), bounds.height())
-                .setCornerRadius(leash, cornerRadius)
-                .setShadowRadius(leash, shadowRadius)
+        writeCurrent(startT, info)
+        writeCurrent(finishT, info)
+        return true
+    }
+
+    fun onParticipantTransitionStarting(info: TransitionInfo, startT: SurfaceControl.Transaction) {
+        if (state != State.OPEN) return
+        writeCurrent(startT, info)
+        motion.wake()
+    }
+
+    fun onParticipantTransitionFinished() {
+        if (state != State.OPEN || rootLeash == null) return
+        writeCurrent(transaction)
+        transaction.apply()
+    }
+
+    fun ownsAllChanges(info: TransitionInfo): Boolean {
+        if (state != State.OPEN || info.changes.isEmpty()) return false
+        return info.changes.all {
+            val task = it.taskInfo
+            task != null && it.mode == TRANSIT_CHANGE &&
+                    (task.taskId == rootTaskId || task.parentTaskId == rootTaskId)
         }
     }
 
@@ -438,20 +511,33 @@ class LmoFreeformWindow(
             deleteRootIfIdle()
             return
         }
+        state = State.OPEN
+        pivotY = 0.5f
+        motion.scale.snapTo(OPEN_START_SCALE)
+        motion.alpha.snapTo(0f)
+        motion.configure(OPEN_RESPONSE, OPEN_DAMPING, FADE_IN_RESPONSE)
+        motion.scale.target = 1f
+        motion.alpha.target = 1f
+        updateArcs()
+        playOpening(leash, info, startT, finishT, finishCallback)
+    }
+
+    private fun playOpening(
+        leash: SurfaceControl,
+        info: TransitionInfo,
+        startT: SurfaceControl.Transaction,
+        finishT: SurfaceControl.Transaction,
+        finishCallback: Transitions.TransitionFinishCallback,
+    ) {
         prepareTaskSurfaces(info, startT, finishT)
-        applyWindowSurface(startT, visualBounds, OPEN_START_SCALE, 0f)
-        applyWindowSurface(finishT, visualBounds, 1f, 1f)
+        writeCurrent(startT, info)
+        writeRest(finishT, info)
         startT.show(leash)
         finishT.show(leash)
         startT.apply()
-        state = State.OPEN
-        runAnimation(OPEN_DURATION_MS, DecelerateInterpolator(2f), { fraction ->
-            applyWindowSurface(
-                transaction, visualBounds,
-                OPEN_START_SCALE + (1f - OPEN_START_SCALE) * fraction, fraction
-            )
-        }) {
+        motion.start {
             finishCallback.onTransitionFinished(null)
+            motion.wake()
         }
     }
 
@@ -461,15 +547,32 @@ class LmoFreeformWindow(
         finishT: SurfaceControl.Transaction,
         finishCallback: Transitions.TransitionFinishCallback,
     ) {
-        prepareTaskSurfaces(info, startT, finishT)
-        if (animator == null) {
-            visualBounds.set(bounds)
-            applyWindowSurface(startT, bounds, 1f, 1f)
-            applyWindowSurface(finishT, bounds, 1f, 1f)
+        val end = info.changes.firstOrNull { it.taskInfo?.taskId == rootTaskId }?.endAbsBounds
+            ?.takeIf { !it.isEmpty } ?: pendingBounds
+        if (end != null) {
+            applyContentBounds(end)
+            if (pendingBounds == end) pendingBounds = null
         }
+        prepareTaskSurfaces(info, startT, finishT)
+        writeCurrent(startT, info)
+        writeCurrent(finishT, info)
         startT.apply()
         finishCallback.onTransitionFinished(null)
-        decor?.hideVeil(animate = true)
+        if (pendingBounds == null) hideVeil()
+        motion.wake()
+    }
+
+    private fun applyContentBounds(next: Rect) {
+        bounds.set(next)
+        contentWidth = next.width().coerceAtLeast(1)
+        contentHeight = next.height().coerceAtLeast(1)
+        decor?.setContentWidth(contentWidth)
+    }
+
+    private fun hideVeil() {
+        if (resizing) return
+        motion.veil.target = 0f
+        motion.wake()
     }
 
     private fun animateClose(
@@ -489,30 +592,18 @@ class LmoFreeformWindow(
         }
         finishT.hide(leash)
         startT.apply()
-        val swipe = closeFromSwipe
-        val startScale = pillScale
-        val startOffset = pillOffsetY
-        val travel = -dp(SWIPE_CLOSE_TRAVEL_DP)
-        cancelAnimation()
-        runAnimation(
-            if (swipe) SWIPE_CLOSE_DURATION_MS else CLOSE_DURATION_MS,
-            CLOSE_INTERPOLATOR,
-            { fraction ->
-                if (swipe) {
-                    applyPillTransform(
-                        transaction,
-                        startScale + (SWIPE_CLOSE_SCALE - startScale) * fraction,
-                        startOffset + travel * fraction,
-                        (1f - fraction) * min(startScale, 1f)
-                    )
-                } else {
-                    applyWindowSurface(
-                        transaction, visualBounds,
-                        1f + (CLOSE_SCALE - 1f) * fraction, 1f - fraction
-                    )
-                }
-            }
-        ) {
+        motion.cancel()
+        if (closeFromSwipe) {
+            motion.configure(SWIPE_CLOSE_RESPONSE, 1f, FADE_OUT_RESPONSE)
+            motion.scale.target = min(motion.scale.value, 1f) * SWIPE_CLOSE_SCALE
+            motion.shiftY.target = motion.shiftY.value - dp(SWIPE_CLOSE_TRAVEL_DP)
+        } else {
+            pivotY = 0.5f
+            motion.configure(CLOSE_RESPONSE, 1f, FADE_OUT_RESPONSE)
+            motion.scale.target = CLOSE_SCALE
+        }
+        motion.alpha.target = 0f
+        motion.start(until = { motion.alpha.value < HIDDEN_ALPHA }) {
             finishCallback.onTransitionFinished(null)
             onFinished()
         }
@@ -529,29 +620,23 @@ class LmoFreeformWindow(
             finishCallback.onTransitionFinished(null)
             return
         }
+        writeRest(finishT)
         finishT.hide(leash)
-            .setMatrix(leash, 1f, 0f, 0f, 1f)
-            .setAlpha(leash, 1f)
-            .setPosition(leash, bounds.left.toFloat(), bounds.top.toFloat())
         startT.apply()
-        val display = controller.displayLayout()
-        val targetX = (display?.width() ?: visualBounds.right).toFloat()
-        val targetY = visualBounds.exactCenterY()
-        runAnimation(MINIMIZE_DURATION_MS, CLOSE_INTERPOLATOR, { fraction ->
-            val scale = 1f + (MINIMIZE_SCALE - 1f) * fraction
-            val width = visualBounds.width() * scale
-            val height = visualBounds.height() * scale
-            val centerX = visualBounds.exactCenterX() +
-                    (targetX - visualBounds.exactCenterX()) * fraction
-            val centerY = visualBounds.exactCenterY() +
-                    (targetY - visualBounds.exactCenterY()) * fraction
-            transaction.setMatrix(leash, scale, 0f, 0f, scale)
-                .setPosition(leash, centerX - width / 2f, centerY - height / 2f)
-                .setAlpha(leash, 1f - fraction)
-            applyFrame(transaction)
-        }) {
+        motion.cancel()
+        settleScale()
+        val icon = minimizedIconCenter()
+        motion.configure(MINIMIZE_RESPONSE, 1f)
+        motion.left.target = icon.x - placement.width() / 2f
+        motion.top.target = icon.y - placement.height() / 2f
+        motion.scale.target = minimizedScale()
+        motion.alpha.target = 0f
+        motion.start(until = { motion.alpha.value < HIDDEN_ALPHA }) {
             finishCallback.onTransitionFinished(null)
-            if (state == State.MINIMIZED) showMinimizedIcon()
+            if (state == State.MINIMIZED) {
+                resetToPlacement()
+                showMinimizedIcon()
+            }
         }
     }
 
@@ -567,21 +652,33 @@ class LmoFreeformWindow(
             finishCallback.onTransitionFinished(null)
             return
         }
-        prepareTaskSurfaces(info, startT, finishT)
-        applyWindowSurface(startT, visualBounds, OPEN_START_SCALE, 0f)
-        applyWindowSurface(finishT, visualBounds, 1f, 1f)
-        startT.show(leash)
-        finishT.show(leash)
-        startT.apply()
-        runAnimation(OPEN_DURATION_MS, DecelerateInterpolator(2f), { fraction ->
-            applyWindowSurface(
-                transaction, visualBounds,
-                OPEN_START_SCALE + (1f - OPEN_START_SCALE) * fraction, fraction
-            )
-        }) {
-            finishCallback.onTransitionFinished(null)
-        }
+        resetToPlacement()
+        val icon = minimizedIconCenter()
+        motion.left.snapTo(icon.x - placement.width() / 2f)
+        motion.top.snapTo(icon.y - placement.height() / 2f)
+        motion.scale.snapTo(minimizedScale())
+        motion.alpha.snapTo(0f)
+        motion.configure(OPEN_RESPONSE, OPEN_DAMPING, FADE_IN_RESPONSE)
+        motion.left.target = placement.left.toFloat()
+        motion.top.target = placement.top.toFloat()
+        motion.scale.target = 1f
+        motion.alpha.target = 1f
+        playOpening(leash, info, startT, finishT, finishCallback)
     }
+
+    private fun minimizedIconCenter(): Point {
+        val display = controller.displayLayout()
+        val displayWidth = display?.width() ?: placement.right
+        val displayHeight = display?.height() ?: placement.bottom
+        val offset = minimizedY ?: (-displayHeight * 0.35f).roundToInt()
+        return Point(
+            displayWidth - dp(MINIMIZED_ICON_INSET_DP).roundToInt(), displayHeight / 2 + offset
+        )
+    }
+
+    private fun minimizedScale(): Float =
+        (dp(MINIMIZED_ICON_SIZE_DP) / max(placement.width(), placement.height()))
+            .coerceIn(0.05f, 1f)
 
     private fun animateFullscreen(
         info: TransitionInfo,
@@ -607,6 +704,7 @@ class LmoFreeformWindow(
         val end = Rect(change.endAbsBounds)
         val endOffset = change.endRelOffset
         val start = currentVisualRect()
+        motion.cancel()
         finishT.setMatrix(leash, 1f, 0f, 0f, 1f)
             .setPosition(leash, endOffset.x.toFloat(), endOffset.y.toFloat())
             .setWindowCrop(leash, end.width(), end.height())
@@ -636,11 +734,20 @@ class LmoFreeformWindow(
         val top = start.top + (end.top - start.top) * fraction
         val width = start.width() + (end.width() - start.width()) * fraction
         val height = start.height() + (end.height() - start.height()) * fraction
-        val scaleX = width / end.width().coerceAtLeast(1)
-        val scaleY = height / end.height().coerceAtLeast(1)
-        t.setMatrix(leash, scaleX, 0f, 0f, scaleY)
+        val scale = max(
+            width / end.width().coerceAtLeast(1),
+            height / end.height().coerceAtLeast(1) * fraction
+        ).coerceAtLeast(0.01f)
+        t.setMatrix(leash, scale, 0f, 0f, scale)
             .setPosition(leash, left, top)
-            .setCornerRadius(leash, cornerRadius * (1f - fraction) / max(scaleX, 0.01f))
+            .setWindowCrop(
+                leash,
+                min((width / scale).roundToInt(), end.width()),
+                min((height / scale).roundToInt(), end.height())
+            )
+            .setCornerRadius(
+                leash, dp(LmoFreeformDecor.CORNER_RADIUS_DP) * (1f - fraction) / scale
+            )
     }
 
     private fun prepareTaskSurfaces(
@@ -656,70 +763,116 @@ class LmoFreeformWindow(
             for (t in arrayOf(startT, finishT)) {
                 t.show(change.leash)
                     .setAlpha(change.leash, 1f)
-                    .setMatrix(change.leash, 1f, 0f, 0f, 1f)
-                    .setPosition(change.leash, 0f, 0f)
-                    .setWindowCrop(change.leash, bounds.width(), bounds.height())
             }
         }
     }
 
-    private fun applyWindowSurface(
+    private fun resetToPlacement() {
+        pivotY = 0.5f
+        motion.left.snapTo(placement.left.toFloat())
+        motion.top.snapTo(placement.top.toFloat())
+        motion.width.snapTo(placement.width().toFloat())
+        motion.height.snapTo(placement.height().toFloat())
+        motion.scale.snapTo(1f)
+        motion.shiftY.snapTo(0f)
+        motion.alpha.snapTo(1f)
+    }
+
+    private fun onMotionFrame() {
+        if (state == State.MINIMIZED && !motion.isAnimating) return
+        if (state == State.RELEASED || state == State.FULLSCREEN || rootLeash == null) return
+        writeCurrent(transaction)
+        applyFrame(transaction)
+    }
+
+    private fun writeCurrent(t: SurfaceControl.Transaction, info: TransitionInfo? = null) {
+        layout.width = motion.width.value.roundToInt().coerceAtLeast(1)
+        layout.height = motion.height.value.roundToInt().coerceAtLeast(1)
+        layout.ring = motion.ring.value
+        layout.veil = motion.veil.value
+        layout.bars = motion.bars.value
+        layout.leftArc = motion.leftArc.value
+        layout.rightArc = motion.rightArc.value
+        writeWindow(
+            t, info, motion.left.value, motion.top.value,
+            motion.scale.value, motion.shiftY.value, motion.alpha.value
+        )
+    }
+
+    private fun writeRest(t: SurfaceControl.Transaction, info: TransitionInfo? = null) {
+        layout.width = placement.width().coerceAtLeast(1)
+        layout.height = placement.height().coerceAtLeast(1)
+        layout.ring = motion.ring.target
+        layout.veil = motion.veil.target
+        layout.bars = motion.bars.target
+        layout.leftArc = motion.leftArc.target
+        layout.rightArc = motion.rightArc.target
+        writeWindow(
+            t, info, placement.left.toFloat(), placement.top.toFloat(), 1f, 0f, 1f
+        )
+    }
+
+    private fun writeWindow(
         t: SurfaceControl.Transaction,
-        rect: Rect,
+        info: TransitionInfo?,
+        left: Float,
+        top: Float,
         scale: Float,
+        shiftY: Float,
         alpha: Float,
     ) {
         val leash = rootLeash ?: return
-        val left = rect.left + rect.width() * (1f - scale) / 2f
-        val top = rect.top + rect.height() * (1f - scale) / 2f
-        t.setPosition(leash, left, top)
+        val decor = decor ?: return
+        layout.scaleX = layout.width.toFloat() / contentWidth
+        layout.scaleY = layout.height.toFloat() / contentHeight
+        val outset = decor.outset
+        rootCrop.set(-outset, -outset, layout.width + outset, layout.height + outset)
+        t.setPosition(
+            leash,
+            left + layout.width * (1f - scale) / 2f,
+            top + layout.height * (1f - scale) * pivotY + shiftY
+        )
             .setMatrix(leash, scale, 0f, 0f, scale)
-            .setWindowCrop(leash, rect.width(), rect.height())
-            .setCornerRadius(leash, cornerRadius)
-            .setShadowRadius(leash, shadowRadius)
-            .setAlpha(leash, alpha)
-        cropLeaves(t, rect.width(), rect.height())
-        if (t === transaction) applyFrame(t)
-    }
-
-    private fun cropLeaves(
-        t: SurfaceControl.Transaction,
-        width: Int,
-        height: Int,
-        skip: Set<Int> = emptySet(),
-    ) {
-        for (i in 0 until leafLeashes.size()) {
-            if (leafLeashes.keyAt(i) in skip) continue
-            t.setPosition(leafLeashes.valueAt(i), 0f, 0f)
-                .setWindowCrop(leafLeashes.valueAt(i), width, height)
-        }
-    }
-
-    private fun applyPillTransform(
-        t: SurfaceControl.Transaction,
-        scale: Float,
-        offsetY: Float,
-        alpha: Float,
-    ) {
-        val leash = rootLeash ?: return
-        val width = visualBounds.width() * scale
-        val height = visualBounds.height() * scale
-        t.setMatrix(leash, scale, 0f, 0f, scale)
-            .setPosition(
-                leash,
-                visualBounds.exactCenterX() - width / 2f,
-                visualBounds.bottom - height + offsetY
-            )
+            .setWindowCrop(leash, rootCrop)
+            .setCornerRadius(leash, 0f)
+            .setShadowRadius(leash, 0f)
             .setAlpha(leash, alpha.coerceIn(0f, 1f))
-        if (t === transaction) applyFrame(t)
+
+        val radius = decor.contentRadius(layout.ring.coerceIn(0f, 1f)) /
+                sqrt(layout.scaleX * layout.scaleY).coerceAtLeast(0.01f)
+        for (i in 0 until leafLeashes.size()) {
+            val taskId = leafLeashes.keyAt(i)
+            val leaving = info?.changes?.any {
+                it.taskInfo?.taskId == taskId && it.taskInfo?.parentTaskId != rootTaskId
+            } ?: false
+            if (!leaving) writeLeaf(t, leafLeashes.valueAt(i), radius)
+        }
+        info?.changes?.forEach {
+            if (it.taskInfo?.parentTaskId == rootTaskId) writeLeaf(t, it.leash, radius)
+        }
+        decor.applyLayout(t, layout)
+    }
+
+    private fun writeLeaf(t: SurfaceControl.Transaction, leaf: SurfaceControl, radius: Float) {
+        t.setPosition(leaf, 0f, 0f)
+            .setMatrix(leaf, layout.scaleX, 0f, 0f, layout.scaleY)
+            .setWindowCrop(leaf, contentWidth, contentHeight)
+            .setCornerRadius(leaf, radius)
+    }
+
+    private fun resetLeaf(t: SurfaceControl.Transaction, leaf: SurfaceControl) {
+        t.setPosition(leaf, 0f, 0f)
+            .setMatrix(leaf, 1f, 0f, 0f, 1f)
+            .setWindowCrop(leaf, null)
+            .setCornerRadius(leaf, 0f)
     }
 
     private fun currentVisualRect(): RectF {
-        if (pillScale == 1f && pillOffsetY == 0f) return RectF(visualBounds)
-        val width = visualBounds.width() * pillScale
-        val height = visualBounds.height() * pillScale
-        val left = visualBounds.exactCenterX() - width / 2f
-        val top = visualBounds.bottom - height + pillOffsetY
+        val scale = motion.scale.value
+        val width = motion.width.value * scale
+        val height = motion.height.value * scale
+        val left = motion.left.value + (motion.width.value - width) / 2f
+        val top = motion.top.value + (motion.height.value - height) * pivotY + motion.shiftY.value
         return RectF(left, top, left + width, top + height)
     }
 
@@ -734,7 +887,7 @@ class LmoFreeformWindow(
         update: (Float) -> Unit,
         end: (cancelled: Boolean) -> Unit,
     ) {
-        cancelAnimation()
+        cancelTimedAnimation()
         val anim = ValueAnimator.ofFloat(0f, 1f)
         anim.duration = duration
         anim.interpolator = interpolator
@@ -756,138 +909,303 @@ class LmoFreeformWindow(
         anim.start()
     }
 
-    fun cancelAnimation() {
+    private fun cancelTimedAnimation() {
         animator?.let {
             animator = null
             it.cancel()
         }
     }
 
+    fun cancelAnimation() {
+        cancelTimedAnimation()
+        motion.cancel()
+    }
+
     fun onDecorTouched() {
         if (state != State.OPEN) return
-        controller.focusTask(topLeafTaskId)
+        if (!isMini) controller.focusTask(topLeafTaskId)
+    }
+
+    fun setMiniPressed(pressed: Boolean) {
+        if (!canInteract || !isMini) return
+        motion.scale.configure(PRESS_RESPONSE, 1f)
+        motion.scale.target = if (pressed) MINI_PRESSED_SCALE else 1f
+        motion.wake()
     }
 
     fun beginMove() {
+        if (!canInteract) return
         cancelAnimation()
-        gestureStartBounds.set(visualBounds)
+        settleScale()
+        moveStartLeft = motion.left.value
+        moveStartTop = motion.top.value
     }
 
-    fun moveBy(dx: Int, dy: Int) {
+    fun moveBy(dx: Float, dy: Float) {
         if (!canInteract) return
-        visualBounds.offsetTo(gestureStartBounds.left + dx, gestureStartBounds.top + dy)
-        rootLeash?.let {
-            transaction.setPosition(it, visualBounds.left.toFloat(), visualBounds.top.toFloat())
-            applyFrame(transaction)
-        }
+        motion.left.snapTo(moveStartLeft + dx)
+        motion.top.snapTo(moveStartTop + dy)
+        motion.wake()
     }
 
-    fun endMove() {
+    fun endMove(velocityX: Float, velocityY: Float) {
         if (!canInteract) return
-        settleAndCommit()
+        val left = motion.left.value + velocityX * FLING_SECONDS
+        val top = motion.top.value + velocityY * FLING_SECONDS
+        placement.offsetTo(left.roundToInt(), top.roundToInt())
+        if (isMini) {
+            snapMiniToEdge()
+        } else {
+            clampInto(placement, windowArea())
+            normalPlacement.set(placement)
+        }
+        motion.left.velocity = velocityX
+        motion.top.velocity = velocityY
+        settle()
     }
 
-    private fun settleAndCommit() {
-        val target = Rect(visualBounds)
-        clampInto(target, controller.stableBounds())
-        if (target == visualBounds) {
-            commitBounds()
-            return
-        }
-        val from = Rect(visualBounds)
-        val leash = rootLeash ?: return
-        runAnimation(SETTLE_DURATION_MS, DecelerateInterpolator(), { fraction ->
-            visualBounds.offsetTo(
-                from.left + ((target.left - from.left) * fraction).roundToInt(),
-                from.top + ((target.top - from.top) * fraction).roundToInt()
-            )
-            transaction.setPosition(leash, visualBounds.left.toFloat(), visualBounds.top.toFloat())
-            applyFrame(transaction)
-        }) { cancelled ->
-            if (!cancelled) commitBounds()
-        }
+    fun beginResize(anchorRight: Boolean) {
+        if (!canInteract) return
+        cancelAnimation()
+        settleScale()
+        decor?.dismissMenu()
+        resizing = true
+        resizeAnchorRight = anchorRight
+        resizeKeepsContent = true
+        val left = motion.left.value.roundToInt()
+        val top = motion.top.value.roundToInt()
+        resizeStart.set(
+            left, top,
+            left + motion.width.value.roundToInt(), top + motion.height.value.roundToInt()
+        )
+        motion.configure(FOLLOW_RESPONSE, 1f)
+        motion.scale.target = 1f
+        motion.alpha.target = 1f
+        updateArcs()
+        motion.wake()
     }
 
-    private fun commitBounds() {
+    fun resizeBy(dx: Float, dy: Float): Boolean {
+        if (!canInteract || !resizing) return false
+        val display = displaySize()
+        val area = windowArea()
+        val rawWidth = (resizeStart.width() + dx).coerceAtLeast(1f)
+        val rawHeight = (resizeStart.height() + dy).coerceAtLeast(1f)
+        val contentRatio = contentRatio()
+        var ratio = (rawWidth / rawHeight).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+        resizeKeepsContent = abs(ln(ratio / contentRatio)) < ASPECT_LOCK_TOLERANCE
+        if (resizeKeepsContent) ratio = contentRatio
+
+        val wasMini = isMini
+        val requested = sqrt(rawWidth * rawHeight)
+        if (canMinimize) {
+            val threshold = display * if (isMini) MINI_EXIT_SIZE else MINI_ENTER_SIZE
+            isMini = requested < threshold
+        }
+        val minimum = display * if (canMinimize) MINI_MIN_SIZE else NORMAL_MIN_SIZE
+        val size = fitSize(max(requested, minimum), ratio, area)
+        motion.width.target = size.x.toFloat()
+        motion.height.target = size.y.toFloat()
+        motion.left.target =
+            (if (resizeAnchorRight) resizeStart.right - size.x else resizeStart.left).toFloat()
+        motion.top.target = resizeStart.top.toFloat()
+        motion.veil.target = if (resizeKeepsContent) 0f else 1f
+        if (wasMini != isMini) updateMiniChrome()
+        motion.wake()
+        return wasMini != isMini
+    }
+
+    fun endResize() {
+        if (!resizing) return
+        resizing = false
+        if (!canInteract) return
+        val area = windowArea()
+        val ratio = motion.width.target / motion.height.target.coerceAtLeast(1f)
+        val current = sqrt(motion.width.target * motion.height.target)
+        val wanted = displaySize() * if (isMini) MINI_SIZE else NORMAL_MIN_SIZE
+        val size = fitSize(if (isMini) wanted else max(current, wanted), ratio, area)
+        val left = if (resizeAnchorRight) resizeStart.right - size.x else resizeStart.left
+        placement.set(left, resizeStart.top, left + size.x, resizeStart.top + size.y)
+        if (isMini) {
+            snapMiniToEdge()
+        } else {
+            clampInto(placement, area)
+            normalPlacement.set(placement)
+        }
+        highlightArcs()
+        settle(keepContent = resizeKeepsContent)
+    }
+
+    fun expandFromMini() {
+        if (!canInteract || !isMini) return
+        cancelAnimation()
+        settleScale()
+        val area = windowArea()
+        val ratio = contentRatio()
+        val wanted = max(
+            sqrt(normalPlacement.width().toFloat() * normalPlacement.height()),
+            displaySize() * NORMAL_MIN_SIZE
+        )
+        val size = fitSize(wanted, ratio, area)
+        val centerX = normalPlacement.centerX()
+        val top = normalPlacement.top
+        val left = centerX - size.x / 2
+        isMini = false
+        placement.set(left, top, left + size.x, top + size.y)
+        clampInto(placement, area)
+        normalPlacement.set(placement)
+        updateMiniChrome()
+        highlightArcs()
+        settle()
+        controller.focusTask(topLeafTaskId)
+    }
+
+    private fun settleScale() {
+        pivotY = 0.5f
+        motion.shiftY.snapTo(0f)
+        motion.alpha.snapTo(1f)
+        motion.scale.target = 1f
+    }
+
+    private fun settle(keepContent: Boolean = true) {
+        motion.configure(SETTLE_RESPONSE, SETTLE_DAMPING)
+        targetPlacement()
+        motion.scale.target = 1f
+        updateArcs()
+        decor?.setMini(isMini, placement.width(), placement.height())
+        motion.wake()
+        commitBounds(keepContent)
+    }
+
+    private fun targetPlacement() {
+        motion.left.target = placement.left.toFloat()
+        motion.top.target = placement.top.toFloat()
+        motion.width.target = placement.width().toFloat()
+        motion.height.target = placement.height().toFloat()
+    }
+
+    private fun commitBounds(keepContent: Boolean) {
         if (state != State.OPEN) return
         val root = rootInfo ?: return
-        if (visualBounds == bounds) {
-            decor?.hideVeil(animate = true)
+        val current = pendingBounds ?: bounds
+        val next = Rect(0, 0, current.width(), current.height())
+        if (!keepContent) {
+            val scale = min(placement.width(), placement.height()).toFloat() / referenceSize
+            next.set(
+                0, 0,
+                (placement.width() / scale).roundToInt().coerceAtLeast(1),
+                (placement.height() / scale).roundToInt().coerceAtLeast(1)
+            )
+        }
+        next.offsetTo(placement.left, placement.top)
+        if (next.width() != placement.width() || next.height() != placement.height()) {
+            clampInto(next, controller.stableBounds())
+        }
+        if (next == current) {
+            if (pendingBounds == null) hideVeil()
             return
         }
-        bounds.set(visualBounds)
+        pendingBounds = next
         controller.startTransition(
             TRANSIT_CHANGE,
-            WindowContainerTransaction().setBounds(root.token, bounds),
+            WindowContainerTransaction().setBounds(root.token, next),
             this, Action.BOUNDS
         )
     }
 
-    fun beginResize() {
-        cancelAnimation()
-        gestureStartBounds.set(visualBounds)
-        controller.displayLayout()?.let { decor?.beginResize(it.width()) }
+    private fun contentRatio(): Float {
+        val content = pendingBounds ?: bounds
+        return content.width().toFloat() / content.height().coerceAtLeast(1)
     }
 
-    fun resizeTo(width: Int, height: Int, anchorRight: Boolean) {
-        if (!canInteract) return
-        val left = if (anchorRight) gestureStartBounds.right - width else gestureStartBounds.left
-        val bottom = gestureStartBounds.bottom
-        visualBounds.set(left, bottom - height, left + width, bottom)
-        val leash = rootLeash ?: return
-        transaction.setPosition(leash, visualBounds.left.toFloat(), visualBounds.top.toFloat())
-            .setWindowCrop(leash, width, height)
-        cropLeaves(transaction, width, height)
-        decor?.resizeTo(transaction, width, height)
-        applyFrame(transaction)
+    private fun fitSize(size: Float, ratio: Float, area: Rect): Point {
+        val width = size * sqrt(ratio)
+        val height = size / sqrt(ratio)
+        val fit = min(
+            1f,
+            min(area.width() / width, area.height() * MAX_HEIGHT_FRACTION / height)
+        )
+        return Point(
+            (width * fit).roundToInt().coerceAtLeast(1),
+            (height * fit).roundToInt().coerceAtLeast(1)
+        )
     }
 
-    fun endResize(minimize: Boolean) {
-        if (!canInteract) return
-        if (minimize) {
-            visualBounds.set(bounds)
-            applyWindowSurface(transaction, bounds, 1f, 1f)
-            decor?.endResize(bounds.width(), bounds.height())
-            decor?.hideVeil(animate = false)
-            minimize()
-            return
+    private fun displaySize(): Float {
+        val display = controller.displayLayout() ?: return referenceSize.toFloat()
+        return sqrt(display.width().toFloat() * display.height())
+    }
+
+    private fun windowArea(layout: DisplayLayout? = controller.displayLayout()): Rect {
+        val area = controller.stableBounds(layout)
+        val margin = dp(WINDOW_MARGIN_DP).roundToInt()
+        if (area.width() > 2 * margin && area.height() > 2 * margin) area.inset(margin, margin)
+        return area
+    }
+
+    private fun snapMiniToEdge() {
+        val area = windowArea()
+        val ring = dp(LmoFreeformDecor.MINI_RING_DP).roundToInt()
+        area.inset(ring, ring)
+        val left = if (placement.centerX() < area.centerX()) {
+            area.left
+        } else {
+            area.right - placement.width()
         }
-        decor?.endResize(visualBounds.width(), visualBounds.height())
-        settleAndCommit()
+        placement.offsetTo(left, placement.top)
+        clampInto(placement, area)
     }
 
-    fun maxResizeWidth(): Int = controller.stableBounds().width()
+    private fun updateMiniChrome() {
+        motion.ring.target = if (isMini) 1f else 0f
+        motion.bars.target = if (isMini) 0f else 1f
+        if (isMini) decor?.dismissMenu()
+        if (!isMini) decor?.setMini(false, 0, 0)
+        motion.wake()
+    }
 
-    fun maxResizeHeight(): Int = (controller.stableBounds().height() * 0.9f).roundToInt()
+    private fun highlightArcs() {
+        arcsHighlighted = true
+        controller.mainExecutor.removeCallbacks(arcsIdleRunnable)
+        controller.mainExecutor.executeDelayed(arcsIdleRunnable, ARC_HIGHLIGHT_MS)
+    }
 
-    fun minResizeSize(): Int = dp(MIN_WINDOW_SIZE_DP).roundToInt()
-
-    fun minimizeThreshold(): Int = dp(MINIMIZE_THRESHOLD_DP).roundToInt()
+    private fun updateArcs() {
+        if (state == State.RELEASED) return
+        val display = controller.displayLayout()
+        val leftIsPrimary = display == null || placement.exactCenterX() >= display.width() / 2f
+        val primary = if (isMini || arcsHighlighted) 1f else IDLE_ARC_ALPHA
+        val secondary = if (arcsHighlighted && !isMini) 1f else 0f
+        if (resizing) {
+            motion.leftArc.target = if (resizeAnchorRight) 1f else 0f
+            motion.rightArc.target = if (resizeAnchorRight) 0f else 1f
+        } else {
+            motion.leftArc.target = if (leftIsPrimary) primary else secondary
+            motion.rightArc.target = if (leftIsPrimary) secondary else primary
+        }
+        motion.wake()
+    }
 
     fun updatePillDrag(deltaY: Float) {
         if (!canInteract) return
         cancelAnimation()
-        val distance = max(visualBounds.height().toFloat(), dp(PILL_SCALE_DISTANCE_DP))
+        pivotY = 1f
+        val distance = max(motion.height.value, dp(PILL_SCALE_DISTANCE_DP))
         val delta = if (canEnterFullscreen) deltaY else deltaY.coerceAtMost(0f)
-        pillScale = max(0.01f, 1f + delta / distance)
-        pillOffsetY = if (pillScale < 1f) deltaY * 0.12f else 0f
-        applyPillTransform(transaction, pillScale, pillOffsetY, min(pillScale, 1f))
+        val scale = max(0.01f, 1f + delta / distance)
+        motion.scale.snapTo(scale)
+        motion.shiftY.snapTo(if (scale < 1f) deltaY * 0.12f else 0f)
+        motion.alpha.snapTo(min(scale, 1f))
+        motion.wake()
     }
 
     fun resetPillDrag() {
-        val startScale = pillScale
-        val startOffset = pillOffsetY
-        if (startScale == 1f && startOffset == 0f) return
-        runAnimation(PILL_RESET_DURATION_MS, DecelerateInterpolator(), { fraction ->
-            pillScale = startScale + (1f - startScale) * fraction
-            pillOffsetY = startOffset * (1f - fraction)
-            applyPillTransform(transaction, pillScale, pillOffsetY, min(pillScale, 1f))
-        }) { cancelled ->
-            if (!cancelled) {
-                pillScale = 1f
-                pillOffsetY = 0f
-            }
-        }
+        motion.configure(SETTLE_RESPONSE, SETTLE_DAMPING)
+        targetPlacement()
+        motion.scale.target = 1f
+        motion.shiftY.target = 0f
+        motion.alpha.target = 1f
+        motion.wake()
     }
 
     fun goBack() {
@@ -895,10 +1213,46 @@ class LmoFreeformWindow(
         controller.sendBack(topLeafTaskId)
     }
 
-    fun showActions(anchorX: Int, anchorY: Int, anchorWidth: Int, anchorHeight: Int) {
-        if (!canInteract) return
+    fun showActions() {
+        if (!canInteract || isMini) return
+        val behind = controller.taskBehind(this)
+        val leaf = leaves.lastOrNull()
+        val canSplit = canEnterFullscreen && behind != null && leaf != null &&
+                controller.canSplit(leaf, behind)
+        val canSwap = canEnterFullscreen && behind != null
         decor?.showMenu(
-            visualBounds.left + anchorX, visualBounds.top + anchorY, anchorWidth, anchorHeight
+            placement.centerX(), placement.top + dp(MENU_OFFSET_DP).roundToInt(),
+            listOf(
+                LmoFreeformMenu.Item(LmoFreeformMenu.ITEM_FULLSCREEN, canEnterFullscreen) {
+                    enterFullscreen()
+                },
+                LmoFreeformMenu.Item(LmoFreeformMenu.ITEM_SPLIT, canSplit) { enterSplit() },
+                LmoFreeformMenu.Item(LmoFreeformMenu.ITEM_MINIMIZE, canMinimize) { minimize() },
+                LmoFreeformMenu.Item(LmoFreeformMenu.ITEM_CLOSE, true) { close() },
+                LmoFreeformMenu.Item(LmoFreeformMenu.ITEM_SWAP, canSwap) { swapWithBehind() }
+            )
+        )
+    }
+
+    private fun enterSplit() {
+        if (!canInteract) return
+        val leaf = leaves.lastOrNull() ?: return
+        val behind = controller.taskBehind(this) ?: return
+        if (!controller.canSplit(leaf, behind)) return
+        movingToSplit = true
+        if (!controller.enterSplit(leaf)) movingToSplit = false
+    }
+
+    private fun swapWithBehind() {
+        if (!canInteract) return
+        val behind = controller.taskBehind(this) ?: return
+        val component = behind.realActivity ?: behind.baseActivity ?: return
+        if (!enterFullscreen()) return
+        controller.startApp(
+            LaunchRequest(
+                component.packageName, component.className, behind.userId, behind.taskId,
+                null, request.densityDpi
+            )
         )
     }
 
@@ -907,6 +1261,7 @@ class LmoFreeformWindow(
             State.MINIMIZED -> restore()
             State.OPEN -> {
                 val root = rootInfo ?: return
+                expandFromMini()
                 controller.taskOrganizer.applyTransaction(
                     WindowContainerTransaction().reorder(root.token, true)
                 )
@@ -999,7 +1354,8 @@ class LmoFreeformWindow(
             val t = SurfaceControl.Transaction()
             for (i in 0 until leafLeashes.size()) {
                 val leash = leafLeashes.valueAt(i)
-                t.setPosition(leash, 0f, 0f).setWindowCrop(leash, null).hide(leash)
+                resetLeaf(t, leash)
+                t.hide(leash)
             }
             t.apply()
             val wct = WindowContainerTransaction()
@@ -1037,18 +1393,26 @@ class LmoFreeformWindow(
         val root = rootInfo ?: return
         if (state != State.OPEN && state != State.MINIMIZED) return
         cancelAnimation()
+        resizing = false
         val size = defaultSize(layout.width(), layout.height())
-        val stable = controller.stableBounds(layout)
         val oldLayout = controller.displayLayout()
         val oldWidth = oldLayout?.width()?.coerceAtLeast(1) ?: layout.width()
         val oldHeight = oldLayout?.height()?.coerceAtLeast(1) ?: layout.height()
-        val centerX = bounds.exactCenterX() / oldWidth * layout.width()
-        val centerY = bounds.exactCenterY() / oldHeight * layout.height()
+        val centerX = placement.exactCenterX() / oldWidth * layout.width()
+        val centerY = placement.exactCenterY() / oldHeight * layout.height()
         val left = (centerX - size.x / 2f).roundToInt()
         val top = (centerY - size.y / 2f).roundToInt()
-        bounds.set(left, top, left + size.x, top + size.y)
-        clampInto(bounds, stable)
-        visualBounds.set(bounds)
+        referenceSize = min(size.x, size.y).coerceAtLeast(1)
+        placement.set(left, top, left + size.x, top + size.y)
+        clampInto(placement, windowArea(layout))
+        normalPlacement.set(placement)
+        pendingBounds = null
+        applyContentBounds(placement)
+        isMini = false
+        updateMiniChrome()
+        motion.veil.snapTo(0f)
+        resetToPlacement()
+        updateArcs()
         wct.setBounds(root.token, bounds)
         minimizedIcon?.onDisplayChanged(layout)
     }
@@ -1059,12 +1423,15 @@ class LmoFreeformWindow(
         decor?.dismissMenu()
         val old = decor
         val next = LmoFreeformDecor(this, controller)
-        if (!next.attach(leash, visualBounds.width(), visualBounds.height())) {
-            next.release()
-            return
-        }
+        if (!next.attach(leash, contentWidth, contentHeight)) return
         decor = next
         old?.release()
+        updateAppearance()
+        if (state == State.OPEN) {
+            if (resizing) endResize() else settle()
+        } else {
+            next.setMini(isMini, placement.width(), placement.height())
+        }
         if (state == State.MINIMIZED) {
             minimizedIcon?.remove()
             minimizedIcon = null
@@ -1079,7 +1446,8 @@ class LmoFreeformWindow(
 
     private fun deleteRootIfIdle() {
         if (state != State.CLOSING && state != State.FULLSCREEN) return
-        if (leaves.isNotEmpty() || animator != null || controller.hasPendingTransition(this)) return
+        if (leaves.isNotEmpty() || animator != null || motion.isAnimating) return
+        if (controller.hasPendingTransition(this)) return
         deleteRoot()
     }
 
@@ -1095,7 +1463,9 @@ class LmoFreeformWindow(
     private fun release() {
         if (state == State.RELEASED) return
         state = State.RELEASED
-        cancelAnimation()
+        controller.mainExecutor.removeCallbacks(arcsIdleRunnable)
+        cancelTimedAnimation()
+        motion.release()
         decor?.release()
         decor = null
         minimizedIcon?.remove()
@@ -1119,8 +1489,8 @@ class LmoFreeformWindow(
         rect.offset(dx, dy)
     }
 
-    private fun dp(value: Int): Float = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), context.resources.displayMetrics
+    private fun dp(value: Float): Float = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics
     )
 
     override fun toString(): String = "LmoFreeformWindow{${request.freeformId} root=$rootTaskId}"
@@ -1129,24 +1499,41 @@ class LmoFreeformWindow(
         const val TAG = LmoFreeformController.TAG
         const val MIN_DENSITY_DPI = 120
         const val SIDE_MARGIN_PX = 80
-        const val CORNER_RADIUS_DP = 16
-        const val SHADOW_RADIUS_DP = 24
-        const val MIN_WINDOW_SIZE_DP = 110
-        const val MINIMIZE_THRESHOLD_DP = 160
-        const val PILL_SCALE_DISTANCE_DP = 180
-        const val SWIPE_CLOSE_TRAVEL_DP = 24
-        const val OPEN_START_SCALE = 0.9f
-        const val CLOSE_SCALE = 0.85f
-        const val SWIPE_CLOSE_SCALE = 0.01f
-        const val MINIMIZE_SCALE = 0.3f
-        const val OPEN_DURATION_MS = 300L
-        const val CLOSE_DURATION_MS = 200L
-        const val SWIPE_CLOSE_DURATION_MS = 120L
-        const val MINIMIZE_DURATION_MS = 220L
-        const val FULLSCREEN_DURATION_MS = 350L
-        const val SETTLE_DURATION_MS = 250L
-        const val PILL_RESET_DURATION_MS = 180L
-        val CLOSE_INTERPOLATOR = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
+        const val WINDOW_MARGIN_DP = 8f
+        const val MENU_OFFSET_DP = 10f
+        const val PILL_SCALE_DISTANCE_DP = 180f
+        const val SWIPE_CLOSE_TRAVEL_DP = 48f
+        const val MINIMIZED_ICON_INSET_DP = 32f
+        const val MINIMIZED_ICON_SIZE_DP = 64f
+        const val MIN_ASPECT_RATIO = 0.5f
+        const val MAX_ASPECT_RATIO = 1.78f
+        const val ASPECT_LOCK_TOLERANCE = 0.2f
+        const val MAX_HEIGHT_FRACTION = 0.9f
+        const val MINI_MIN_SIZE = 0.19f
+        const val MINI_SIZE = 0.215f
+        const val MINI_ENTER_SIZE = 0.31f
+        const val MINI_EXIT_SIZE = 0.345f
+        const val NORMAL_MIN_SIZE = 0.35f
+        const val MINI_PRESSED_SCALE = 0.95f
+        const val OPEN_START_SCALE = 0.8f
+        const val CLOSE_SCALE = 0.8f
+        const val SWIPE_CLOSE_SCALE = 0.4f
+        const val HIDDEN_ALPHA = 0.02f
+        const val IDLE_ARC_ALPHA = 0.7f
+        const val FLING_SECONDS = 0.1f
+        const val OPEN_RESPONSE = 0.38f
+        const val OPEN_DAMPING = 0.82f
+        const val FADE_IN_RESPONSE = 0.2f
+        const val FADE_OUT_RESPONSE = 0.2f
+        const val CLOSE_RESPONSE = 0.3f
+        const val SWIPE_CLOSE_RESPONSE = 0.3f
+        const val MINIMIZE_RESPONSE = 0.32f
+        const val SETTLE_RESPONSE = 0.36f
+        const val SETTLE_DAMPING = 0.8f
+        const val FOLLOW_RESPONSE = 0.16f
+        const val PRESS_RESPONSE = 0.22f
+        const val ARC_HIGHLIGHT_MS = 1200L
+        const val FULLSCREEN_DURATION_MS = 380L
         val EMPHASIZED_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
 }
