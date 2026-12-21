@@ -169,13 +169,10 @@ constructor(
 
                 if (sbn.key == recorderNotifKey) {
                     recorderNotifKey = null
-                    val currentState = _audioRecordingEvent.value?.state
-                    if (currentState == RecordingState.SAVED) {
-                        recorderPackage = null
-                        _audioRecordingEvent.value = null
-                        pauseStartMs = 0L
-                        accumulatedPauseMs = 0L
-                    }
+                    recorderPackage = null
+                    _audioRecordingEvent.value = null
+                    pauseStartMs = 0L
+                    accumulatedPauseMs = 0L
                 }
 
                 _callEvents.value =
@@ -276,40 +273,63 @@ constructor(
                         Notification.EXTRA_MEDIA_SESSION
                     ) == true
                 if (sbn.isOngoing && !isMedia && "audio_recording" !in disabledTypes) {
-                    val actionIntentMap = allActions.associateWith { actionIntentString(it) }
-                    val iconResMap = allActions.associateWith { actionIconResName(it, pkg)?.lowercase() }
+                    val isKnownRecorder = pkg in RECORDER_PACKAGES
+                    val actionIntentMap =
+                        allActions.associateWith { actionIntentString(it)?.lowercase().orEmpty() }
+                    val iconResMap =
+                        allActions.associateWith { actionIconResName(it, pkg)?.lowercase().orEmpty() }
                     val recActions = allActions.filter { a ->
-                        val intent = actionIntentMap[a]
-                        val icon = iconResMap[a] ?: ""
-                        when {
-                            intent == "STOP" || intent == "PAUSE" || intent == "RESUME" -> true
-                            icon.matchesMaterial(MaterialIconSet.Stop) -> true
-                            icon.matchesMaterial(MaterialIconSet.Pause) -> true
-                            icon.matchesMaterial(MaterialIconSet.Play) -> true
-                            else -> {
-                                val lbl = a.title?.toString()?.lowercase() ?: ""
-                                lbl.contains("stop") || lbl.contains("pause") || lbl.contains("resume")
-                            }
-                        }
+                        val intent = actionIntentMap[a].orEmpty()
+                        val icon = iconResMap[a].orEmpty()
+                        val lbl = a.title?.toString()?.lowercase().orEmpty()
+                        intent.contains("stop") ||
+                            intent.contains("pause") ||
+                            intent.contains("resume") ||
+                            intent.contains("save") ||
+                            intent.contains("finish") ||
+                            intent.contains("done") ||
+                            icon.matchesMaterial(MaterialIconSet.Stop) ||
+                            icon.matchesMaterial(MaterialIconSet.Pause) ||
+                            icon.matchesMaterial(MaterialIconSet.Play) ||
+                            lbl.contains("stop") ||
+                            lbl.contains("pause") ||
+                            lbl.contains("resume") ||
+                            lbl.contains("save") ||
+                            lbl.contains("finish") ||
+                            lbl.contains("done")
                     }
                     val hasStop = recActions.any { a ->
-                        actionIntentMap[a] == "STOP" ||
-                            (iconResMap[a] ?: "").matchesMaterial(MaterialIconSet.Stop) ||
-                            (a.title?.toString()?.lowercase() ?: "").contains("stop")
+                        val intent = actionIntentMap[a].orEmpty()
+                        val lbl = a.title?.toString()?.lowercase().orEmpty()
+                        intent.contains("stop") ||
+                            intent.contains("save") ||
+                            intent.contains("finish") ||
+                            intent.contains("done") ||
+                            iconResMap[a].orEmpty().matchesMaterial(MaterialIconSet.Stop) ||
+                            lbl.contains("stop") ||
+                            lbl.contains("save") ||
+                            lbl.contains("finish") ||
+                            lbl.contains("done")
                     }
-                    if (hasStop && recActions.size >= 2) {
-                        val hasResumeAction = recActions.any { actionIntentMap[it] == "RESUME" }
-                        val hasPauseAction = recActions.any { actionIntentMap[it] == "PAUSE" }
+                    if (isKnownRecorder || (hasStop && recActions.size >= 2)) {
+                        val hasResumeAction = recActions.any {
+                            actionIntentMap[it].orEmpty().contains("resume")
+                        }
+                        val hasPauseAction = recActions.any {
+                            actionIntentMap[it].orEmpty().contains("pause")
+                        }
                         val isPaused = when {
                             hasResumeAction -> true
                             hasPauseAction -> false
                             else -> recActions.any { a ->
-                                (iconResMap[a] ?: "").matchesMaterial(MaterialIconSet.Play) ||
-                                    (a.title?.toString()?.lowercase() ?: "").contains("resume")
+                                iconResMap[a].orEmpty().matchesMaterial(MaterialIconSet.Play) ||
+                                    a.title?.toString()?.lowercase().orEmpty().contains("resume")
                             }
                         }
+                        val selectedActions =
+                            if (recActions.isNotEmpty()) recActions else allActions.toList()
                         val notifActions =
-                            recActions.mapNotNull { a ->
+                            selectedActions.mapNotNull { a ->
                                 a.title?.let {
                                     IslandEvent.NotificationAction(label = it, action = a)
                                 }
@@ -323,8 +343,8 @@ constructor(
                             parsedElapsedMs != null -> now - parsedElapsedMs
                             existing != null && existing.state != RecordingState.SAVED &&
                                 recorderNotifKey == sbn.key -> existing.startTimeMs
-                            sbn.notification?.extras?.getBoolean("android.showChronometer") == true ->
-                                sbn.notification.`when`
+                            sbn.notification?.extras?.getBoolean("android.showChronometer") == true &&
+                                sbn.notification.`when` > 0L -> sbn.notification.`when`
                             else -> now
                         }
 
@@ -342,6 +362,7 @@ constructor(
                                     else RecordingState.RECORDING,
                                 startTimeMs = startTime,
                                 actions = notifActions,
+                                appIcon = loadNotificationIcon(sbn, pkg),
                                 pausedDurationMs = 0L,
                             )
                         return

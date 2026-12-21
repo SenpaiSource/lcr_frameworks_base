@@ -113,6 +113,16 @@ sealed interface PopupContentModel {
         val chargingDetails: List<ChargingDetailModel> = emptyList(),
         val appIcon: Icon? = null,
         val reply: NotificationReplyModel? = null,
+        val recordingStartTimeMs: Long? = null,
+        val recordingPausedDurationMs: Long = 0L,
+        val isNavigation: Boolean = false,
+        val ringerMode: Int? = null,
+        val callPhoneNumber: String? = null,
+        val callContactUri: String? = null,
+        val callHasRealPhoto: Boolean = false,
+        val callRecordingActive: Boolean = false,
+        val callAudioRoute: Int? = null,
+        val callAudioMuted: Boolean? = null,
     ) : PopupContentModel
 
     data object None : PopupContentModel

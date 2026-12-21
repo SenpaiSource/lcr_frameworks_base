@@ -211,10 +211,6 @@ internal fun LunarisBarStackedPopupMotion(
             targetTop + visibleStackHeightPx,
         )
     val currentFrame by rememberUpdatedState(stackFrame)
-    val compactShape =
-        remember(settings.expandedShape, settings.cornerRadius) {
-            lunarisBarCompactShape(settings)
-        }
     val leftPadDp = with(density) { targetLeft.coerceAtLeast(0f).toDp() }
     val rightPadDp =
         with(density) {
@@ -326,10 +322,20 @@ internal fun LunarisBarStackedPopupMotion(
                                         transformOrigin = TransformOrigin(0.5f, 0f)
                                     }
                         ) {
+                            val itemShape =
+                                remember(
+                                    settings.isCustomRadius,
+                                    settings.expandedShape,
+                                    settings.cornerRadius,
+                                    chip.popupContent,
+                                    chip.chipId,
+                                ) {
+                                    lunarisBarExpandedShape(settings, chip.popupContent, chip.chipId)
+                                }
                             LunarisBarContentTheme(chip.popupContent, chip.chipId) {
                                 LunarisBarSurface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = compactShape,
+                                    shape = itemShape,
                                 ) {
                                     CompositionLocalProvider(
                                         LocalIslandPopupContentOnly provides true,
