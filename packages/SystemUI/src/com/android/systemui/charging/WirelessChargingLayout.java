@@ -59,11 +59,14 @@ final class WirelessChargingLayout extends FrameLayout {
     private static final int RIPPLE_SHAPE_CIRCLE = 0;
     private static final int RIPPLE_SHAPE_ROUNDED_BOX = 1;
     private static final int RIPPLE_SHAPE_WATER = 2;
+    private static final int RIPPLE_SHAPE_GLOW = 3;
+    private static final int RIPPLE_SHAPE_DEFAULT = RIPPLE_SHAPE_GLOW;
     
     private RippleView mRippleView;
     private RippleShader.SizeAtProgress[] mSizeAtProgressArray;
     private WaterRippleView mWaterRippleView;
     private boolean mUseWaterRipple;
+    private boolean mUseGlow;
     private boolean mWaterRippleStarted;
     private long mAttachedAt;
     private final Runnable mStartWaterRipple = this::startWaterRipple;
@@ -94,7 +97,7 @@ final class WirelessChargingLayout extends FrameLayout {
         int shapeValue = Settings.System.getIntForUser(
                 context.getContentResolver(),
                 Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE,
-                RIPPLE_SHAPE_CIRCLE,
+                RIPPLE_SHAPE_DEFAULT,
                 UserHandle.USER_CURRENT);
         
         switch (shapeValue) {
@@ -119,6 +122,9 @@ final class WirelessChargingLayout extends FrameLayout {
     }
 
     long getWindowDuration() {
+        if (mUseGlow) {
+            return ChargingGlowView.DURATION + 150;
+        }
         return mUseWaterRipple ? WATER_RIPPLE_ANIMATION_DURATION + 100
                 : WirelessChargingAnimation.DURATION;
     }
@@ -155,9 +161,16 @@ final class WirelessChargingLayout extends FrameLayout {
         int shapeValue = Settings.System.getIntForUser(
                 context.getContentResolver(),
                 Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE,
-                RIPPLE_SHAPE_CIRCLE,
+                RIPPLE_SHAPE_DEFAULT,
                 UserHandle.USER_CURRENT);
         
+        mUseGlow = shapeValue == RIPPLE_SHAPE_GLOW;
+        if (mUseGlow) {
+            addView(new ChargingGlowView(context, !Utilities.isLargeScreen(context)),
+                    new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            return;
+        }
+
         final long animationDuration = getAnimationDuration(shapeValue);
         mUseWaterRipple = shapeValue == RIPPLE_SHAPE_WATER;
         rippleShape = getRippleShapeFromSettings(context);

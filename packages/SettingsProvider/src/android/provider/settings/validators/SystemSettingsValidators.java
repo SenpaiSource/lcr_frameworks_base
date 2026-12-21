@@ -230,7 +230,7 @@ public class SystemSettingsValidators {
         VALIDATORS.put(System.LOCKSCREEN_UNLOCK_EFFECT_HFR, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.LOCKSCREEN_WATER_RIPPLE_FULLSCREEN, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.WIRELESS_CHARGING_RIPPLE_SHAPE,
-                new DiscreteValueValidator(new String[] {"0", "1", "2"}));
+                new DiscreteValueValidator(new String[] {"0", "1", "2", "3"}));
         VALIDATORS.put(System.LOCKSCREEN_DISABLED, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.LOCKSCREEN_CHARGING_TIME, BOOLEAN_VALIDATOR);
         VALIDATORS.put(System.SIP_RECEIVE_CALLS, BOOLEAN_VALIDATOR);
