@@ -497,6 +497,9 @@ class LmoFreeformDecor(
                 mode == LEGACY_BUTTON_MODE)
     }
 
+    private fun isSwipeMinimizeEnabled(): Boolean =
+        Settings.System.getInt(context.contentResolver, SWIPE_MINIMIZE_SETTING, 1) != 0
+
     private fun dp(value: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), context.resources.displayMetrics
     ).roundToInt()
@@ -631,11 +634,17 @@ class LmoFreeformDecor(
         private var startX = 0f
         private var startY = 0f
         private var activeAction: WindowAction? = null
+        private var swipeUpAction = WindowAction.Close
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             if (!window.canInteract) return true
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    swipeUpAction = if (window.canMinimize && isSwipeMinimizeEnabled()) {
+                        WindowAction.Minimize
+                    } else {
+                        WindowAction.Close
+                    }
                     startX = event.rawX
                     startY = event.rawY
                     updateAction(null)
@@ -651,6 +660,7 @@ class LmoFreeformDecor(
                     animatePressed(false)
                     when (swipeAction(deltaX, deltaY)) {
                         WindowAction.Close -> window.close(fromSwipe = true)
+                        WindowAction.Minimize -> window.minimizeToRecents()
                         WindowAction.Fullscreen -> if (!window.enterFullscreen()) {
                             updateAction(null)
                             window.resetPillDrag()
@@ -675,7 +685,7 @@ class LmoFreeformDecor(
 
         private fun swipeAction(deltaX: Float, deltaY: Float): WindowAction? = when {
             abs(deltaY) <= abs(deltaX) -> null
-            deltaY < -swipeThreshold -> WindowAction.Close
+            deltaY < -swipeThreshold -> swipeUpAction
             deltaY > swipeThreshold && window.canEnterFullscreen -> WindowAction.Fullscreen
             else -> null
         }
@@ -710,6 +720,7 @@ class LmoFreeformDecor(
         const val MIN_THRESHOLD_WIDTH_PX = 300
         const val MIN_THRESHOLD_HEIGHT_PX = 400
         const val CONTROL_MODE_SETTING = "freeform_control_mode"
+        const val SWIPE_MINIMIZE_SETTING = "freeform_swipe_minimize_to_recents"
         const val CONTROL_MODE_BUTTON = "Button"
         const val LEGACY_BUTTON_MODE = "0"
     }

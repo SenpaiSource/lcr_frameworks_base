@@ -52,7 +52,7 @@ class LmoFreeformController(
 ) : Transitions.TransitionHandler, Transitions.TransitionObserver,
     DisplayChangeController.OnDisplayChangingListener, ConfigurationChangeListener {
 
-    enum class Action { OPEN, BOUNDS, CLOSE, MINIMIZE, RESTORE, FULLSCREEN, TASK_GONE }
+    enum class Action { OPEN, BOUNDS, CLOSE, MINIMIZE, TO_RECENTS, RESTORE, FULLSCREEN, TASK_GONE }
 
     private class PendingAction(val window: LmoFreeformWindow, val action: Action)
 
