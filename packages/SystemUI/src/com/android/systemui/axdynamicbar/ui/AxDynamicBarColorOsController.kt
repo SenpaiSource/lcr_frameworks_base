@@ -381,6 +381,7 @@ constructor(
         private val _hidingClockNotificationsStatic = MutableStateFlow(false)
         private val _hidingClockMediaStatic = MutableStateFlow(false)
         private val _mediaBlurFractionStatic = MutableStateFlow(1f)
+        private val _revealFractionStatic = MutableStateFlow(0f)
 
         val hidingClockNotificationsFlow: StateFlow<Boolean> =
             _hidingClockNotificationsStatic.asStateFlow()
@@ -390,6 +391,13 @@ constructor(
 
         val mediaBlurFractionFlow: StateFlow<Float> =
             _mediaBlurFractionStatic.asStateFlow()
+
+        val revealFractionFlow: StateFlow<Float> = _revealFractionStatic.asStateFlow()
+
+        @JvmStatic
+        fun updateRevealFraction(fraction: Float) {
+            _revealFractionStatic.value = fraction.coerceIn(0f, 1f)
+        }
 
         @JvmStatic
         fun updateMediaBlurFraction(fraction: Float) {

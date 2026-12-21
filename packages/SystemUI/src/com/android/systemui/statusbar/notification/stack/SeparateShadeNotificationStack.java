@@ -28,7 +28,7 @@ import com.android.systemui.statusbar.notification.footer.ui.view.FooterView;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
 
-class SeparateShadeNotificationStack {
+class SeparateShadeNotificationStack implements NotificationStackOccluders {
     static final int MAX_PEEK_CARDS = 2;
     static final float MAX_Z_LEVELS = 3f;
     private static final float HIDE_DEPTH = MAX_PEEK_CARDS + 1f;
@@ -63,23 +63,23 @@ class SeparateShadeNotificationStack {
                 resources.getDimensionPixelSize(R.dimen.notification_min_height));
     }
 
-    boolean hasOccluders() {
-        return !mOccluders.isEmpty();
-    }
-
-    int getOccluderCount() {
+    @Override
+    public int getOccluderCount() {
         return mOccluders.size();
     }
 
-    ExpandableNotificationRow getOccludedRowAt(int index) {
+    @Override
+    public ExpandableNotificationRow getOccludedRowAt(int index) {
         return mOccluders.keyAt(index);
     }
 
-    ExpandableNotificationRow getOccluderAt(int index) {
+    @Override
+    public ExpandableNotificationRow getOccluderAt(int index) {
         return mOccluders.valueAt(index);
     }
 
-    ExpandableNotificationRow getOccluder(ExpandableNotificationRow child) {
+    @Override
+    public ExpandableNotificationRow getOccluder(ExpandableNotificationRow child) {
         return mOccluders.get(child);
     }
 
