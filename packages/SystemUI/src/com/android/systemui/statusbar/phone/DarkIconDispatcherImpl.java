@@ -24,6 +24,7 @@ import android.database.ContentObserver;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.ArrayMap;
@@ -90,7 +91,7 @@ public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
         mConfigurationController = configurationController;
         
         // Create ContentObserver to watch for setting changes
-        mSettingsObserver = new ContentObserver(new Handler()) {
+        mSettingsObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override
             public void onChange(boolean selfChange) {
                 // Re-apply dark intensity when setting changes
@@ -122,7 +123,7 @@ public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
         
         // Apply initial tinting to ensure persistence after reboot
         // Use a post to ensure ContentResolver is fully initialized
-        new Handler().post(() -> applyDarkIntensity(0.0f));
+        new Handler(Looper.getMainLooper()).post(() -> applyDarkIntensity(0.0f));
     }
 
     @Override
