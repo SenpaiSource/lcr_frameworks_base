@@ -106,6 +106,8 @@ internal fun LunarisCosMediaPlayer(
                     motionArt = motionArt,
                     motionArtPlaying = motionArtPlaying,
                     cornerRadius = 12.dp,
+                    placeholderBackground = colors.foreground.copy(alpha = 0.12f),
+                    placeholderTint = colors.foreground,
                 )
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
