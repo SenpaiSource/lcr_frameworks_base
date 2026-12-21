@@ -20777,6 +20777,11 @@ public final class Settings {
 	public static final String LUNARIS_LUMINOUS_ANIMATIONS = "lunaris_luminous_animations";
 
         /**
+         * @hide
+         */
+        public static final String GAME_VULKAN_DRIVERS = "game_vulkan_drivers";
+
+        /**
          * Scaling factor for normal window animations. Setting to 0 will
          * disable window animations.
          *
