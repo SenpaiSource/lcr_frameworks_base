@@ -41,6 +41,7 @@ import android.graphics.Color;
 import android.graphics.Path;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.graphics.RenderEffect;
 import android.graphics.drawable.AnimatedVectorDrawable;
 import android.graphics.drawable.AnimationDrawable;
 import android.graphics.drawable.Drawable;
@@ -1929,6 +1930,16 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
     }
 
+    public void setTransientContentEffect(@Nullable RenderEffect effect) {
+        final NotificationContentView showing = getShowingLayout();
+        for (NotificationContentView layout : mLayouts) {
+            layout.setRenderEffect(layout == showing ? effect : null);
+        }
+        if (mChildrenContainer != null) {
+            mChildrenContainer.setRenderEffect(effect);
+        }
+    }
+
     @Override
     protected boolean isAxBlurKeyguardVisible() {
         return super.isAxBlurKeyguardVisible()
@@ -3129,6 +3140,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             getViewState().cancelAnimations(this);
             if (getViewState().lockscreenStackScaleApplied) {
                 setScaleX(1f);
+                setScaleY(1f);
                 getViewState().lockscreenStackScaleApplied = false;
             }
             setLockscreenStackContentAlpha(1f);
