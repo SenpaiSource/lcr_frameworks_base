@@ -16357,6 +16357,24 @@ public final class Settings {
         public static final String SMART_PIXEL_FILTER_PERCENT = "smart_pixel_filter_percent";
 
         /**
+         * Whether selected apps keep playing on the speaker while Bluetooth audio is connected
+         * @hide
+         */
+        public static final String SEPARATE_APP_SOUND_ENABLED = "separate_app_sound_enabled";
+
+        /**
+         * Colon-separated packages that separate app sound keeps on the speaker
+         * @hide
+         */
+        public static final String SEPARATE_APP_SOUND_APPS = "separate_app_sound_apps";
+
+        /**
+         * Whether separate app sound only applies while a game is running
+         * @hide
+         */
+        public static final String SEPARATE_APP_SOUND_GAMES_ONLY = "separate_app_sound_games_only";
+
+        /**
          * Whether to use PixelProps spoof for google apps
          * @hide
          */

@@ -1312,6 +1312,7 @@ public class AudioService extends IAudioService.Stub
 
     // The main default MediaFocusControl. Associated to the null focus environment token.
     private final MediaFocusControl mMediaFocusControl;
+    private final SeparateAppSoundController mSeparateAppSoundController;
 
     // Lock for synchronizing access to the focus environments map
     private final Object mFocusEnvironmentsLock = new Object();
@@ -1914,6 +1915,8 @@ public class AudioService extends IAudioService.Stub
         mDisplayManager = context.getSystemService(DisplayManager.class);
 
         mMusicFxHelper = new MusicFxHelper(mContext, mAudioHandler);
+        mSeparateAppSoundController =
+                new SeparateAppSoundController(mContext, mAudioHandler, mMediaFocusControl);
 
         mHardeningEnforcer = new HardeningEnforcer(mContext, isPlatformAutomotive(),
                 mHardeningOverride,
@@ -2211,6 +2214,8 @@ public class AudioService extends IAudioService.Stub
 
         updateVibratorInfos();
 
+        mSeparateAppSoundController.onSystemReady();
+
         synchronized (mSupportedSystemUsagesLock) {
             AudioSystem.setSupportedSystemUsages(mSupportedSystemUsages);
         }
@@ -2430,6 +2435,8 @@ public class AudioService extends IAudioService.Stub
 
         // Restore setParameters and other queued setters.
         mRestorableParameters.restoreAll();
+
+        mSeparateAppSoundController.onAudioServerDied();
 
         final int forDock = mDockAudioMediaEnabled ?
                 AudioSystem.FORCE_DIGITAL_DOCK : AudioSystem.FORCE_NONE;
@@ -14849,6 +14856,7 @@ public class AudioService extends IAudioService.Stub
         pw.println();
         mMediaFocusControl.dump(pw);
         dumpAdditionalFocusEnvironments(pw);
+        mSeparateAppSoundController.dump(pw);
 
         pw.println("\n# Routing");
         pw.println("## AudioDeviceBroker");
