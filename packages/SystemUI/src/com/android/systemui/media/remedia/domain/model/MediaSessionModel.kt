@@ -34,6 +34,8 @@ interface MediaSessionModel {
 
     val packageName: String
 
+    val packageName: String
+
     val appName: String
 
     val appIcon: Icon
