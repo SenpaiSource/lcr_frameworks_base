@@ -78,7 +78,6 @@ internal object LockscreenHighResArtworkLoader {
     private const val MAX_LOOKUPS = 256
     private const val MAX_CANDIDATES = 4
     private const val MISS_TTL_MS = 30L * 60 * 1000
-    private const val FALLBACK_RETRY_MS = 30L * 60 * 1000
     private const val STALE_PART_MS = 5L * 60 * 1000
 
     private const val SIGNATURE_GRID = 12
@@ -87,9 +86,6 @@ internal object LockscreenHighResArtworkLoader {
     private const val FLAT_MATCH_MAE = 24f
     private const val MATCH_MAX_MAE = 48f
     private const val MATCH_MIN_CORR = 0.72f
-
-    private const val TIDAL_SEARCH = "https://api.tidal.com/v1/search"
-    private const val TIDAL_TOKEN = "vNVdglQOjFJJGG2U"
 
     private val ARTIST_SEPARATORS =
         Regex(
@@ -109,7 +105,6 @@ internal object LockscreenHighResArtworkLoader {
     private val SYMBOLS = Regex("[^\\p{L}\\p{N}]")
     private val ITUNES_SIZE_SEGMENT =
         Regex("/\\d+x\\d+[^/]*\\.(jpg|jpeg|png|webp)$", RegexOption.IGNORE_CASE)
-    private val TIDAL_COVER = Regex("[0-9a-fA-F]+(?:-[0-9a-fA-F]+){4}")
     private val COMPILATION_MARKERS = listOf("playlist", "essentials", "dj mix", "mixed by")
     private val LOCAL_SCHEMES =
         setOf(
@@ -141,7 +136,6 @@ internal object LockscreenHighResArtworkLoader {
 
     private val cacheLock = Mutex()
     private val missLookups = LinkedHashMap<String, Long>(MAX_LOOKUPS, 0.75f, true)
-    @Volatile private var tidalRetryTime = 0L
 
     suspend fun load(
         context: Context,
@@ -454,46 +448,21 @@ internal object LockscreenHighResArtworkLoader {
         title: String,
         album: String,
     ): List<Candidate> {
-        val now = SystemClock.elapsedRealtime()
-        if (now < tidalRetryTime) return emptyList()
-        val country = Locale.getDefault().country.uppercase(Locale.ROOT).ifEmpty { "US" }
-        val query = URLEncoder.encode("$artist $title", "UTF-8")
-        val json =
-            try {
-                fetchString(
-                    "$TIDAL_SEARCH?query=$query&limit=10&types=TRACKS&countryCode=$country",
-                    mapOf("X-Tidal-Token" to TIDAL_TOKEN),
-                )
-            } catch (e: IOException) {
-                tidalRetryTime = now + FALLBACK_RETRY_MS
-                throw e
-            }
-
-        val items =
-            JSONObject(json).optJSONObject("tracks")?.optJSONArray("items") ?: return emptyList()
         val normAlbum = normalise(album)
         val seen = HashSet<String>()
         val candidates = ArrayList<Candidate>()
 
-        for (i in 0 until items.length()) {
-            val track = items.optJSONObject(i) ?: continue
-            val artistsJson = track.optJSONArray("artists")
-            val credits =
-                (0 until (artistsJson?.length() ?: 0)).mapNotNull {
-                    artistsJson?.optJSONObject(it)?.optString("name")
-                }
-            if (!matches(track.optString("title"), credits, artist, title)) continue
-
-            val albumObj = track.optJSONObject("album") ?: continue
-            val cover = albumObj.optString("cover")
-            if (!TIDAL_COVER.matches(cover) || !seen.add(cover)) continue
+        for (track in TidalSearch.find(artist, title, ::fetchString)) {
+            if (!matches(track.title, track.artists, artist, title)) continue
+            val cover = track.cover ?: continue
+            if (!seen.add(cover)) continue
 
             val path = cover.replace('-', '/')
             val thumbUrl = "https://resources.tidal.com/images/$path/160x160.jpg"
             val highResUrl = "https://resources.tidal.com/images/$path/1280x1280.jpg"
-            val albumTitle = albumObj.optString("title")
-            val albumMatches = normAlbum.isNotEmpty() && normalise(albumTitle) == normAlbum
-            val isCompilation = COMPILATION_MARKERS.any(albumTitle.lowercase(Locale.ROOT)::contains)
+            val albumMatches = normAlbum.isNotEmpty() && normalise(track.albumTitle) == normAlbum
+            val isCompilation =
+                COMPILATION_MARKERS.any(track.albumTitle.lowercase(Locale.ROOT)::contains)
 
             candidates.add(Candidate(thumbUrl, highResUrl, albumMatches, isCompilation))
         }
