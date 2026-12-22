@@ -852,7 +852,7 @@ public final class CutoutRingView extends View {
 
         if (!shouldDraw) {
             if (showCharging) {
-                drawChargingRing(canvas);
+                if (!mDozing) drawChargingRing(canvas);
             } else if (showBatteryIndicator) {
                 drawBatteryIndicatorRing(canvas);
             } else if (showMusicRing) {
