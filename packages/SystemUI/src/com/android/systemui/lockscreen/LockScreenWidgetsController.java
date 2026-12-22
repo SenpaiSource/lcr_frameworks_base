@@ -85,7 +85,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import com.android.internal.util.lunaris.OmniJawsClient;
 
@@ -108,6 +110,10 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
             
     private static final String LOCKSCREEN_WIDGETS_TRANSPARENCY =
             "lockscreen_widgets_transparency";
+
+    private static final String[] LIVE_WIDGETS = {
+            "wifi", "data", "bt", "torch", "ringer", "hotspot", "media", "weather"
+    };
 
     private static final int[] MAIN_WIDGETS_VIEW_IDS = {
             R.id.main_kg_item_placeholder1,
@@ -184,6 +190,8 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
     private List<String> mMainWidgetsList = new ArrayList<>();
     private List<String> mSecondaryWidgetsList = new ArrayList<>();
     private String mWidgetImagePath;
+    private final Set<String> mListeningWidgets = new HashSet<>();
+    private boolean mCallbacksRegistered = false;
 
     private AudioManager mAudioManager;
     private String mLastTrackTitle = null;
@@ -249,9 +257,6 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
                 mCameraId = cameraIds[0];
             }
         } catch (Exception e) {}
-
-        IntentFilter ringerFilter = new IntentFilter(AudioManager.INTERNAL_RINGER_MODE_CHANGED_ACTION);
-        mContext.registerReceiver(mRingerModeReceiver, ringerFilter);
     }
 
     private final StatusBarStateController.StateListener mStatusBarStateListener =
@@ -259,7 +264,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         @Override
         public void onStateChanged(int newState) {
             if (newState == StatusBarState.KEYGUARD) {
-                syncAllTileStatesOnKeyguard();
+                refreshWidgetStates();
             }
         }
         @Override
@@ -271,28 +276,108 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         }
     };
 
-    private void syncAllTileStatesOnKeyguard() {
-        if (isWidgetEnabled("wifi")) {
-            mNetworkController.removeCallback(mWifiSignalCallback);
-            mNetworkController.addCallback(mWifiSignalCallback);
+    private void refreshWidgetStates() {
+        for (String widget : mListeningWidgets) {
+            refreshWidgetState(widget);
         }
-        if (isWidgetEnabled("data")) {
-            mNetworkController.removeCallback(mCellSignalCallback);
-            mNetworkController.addCallback(mCellSignalCallback);
-            updateMobileDataState(isMobileDataEnabled());
+    }
+
+    private void refreshWidgetState(String widget) {
+        switch (widget) {
+            case "wifi":
+                updateWiFiButtonState(mWifiSignalCallback.mInfo.enabled);
+                break;
+            case "data":
+                updateMobileDataState(isMobileDataEnabled());
+                break;
+            case "bt":
+                updateBtState();
+                break;
+            case "torch":
+                isFlashOn = mFlashlightController.isEnabled();
+                updateTorchButtonState();
+                break;
+            case "ringer":
+                updateRingerButtonState();
+                break;
+            case "hotspot":
+                updateHotspotState();
+                break;
+            case "media":
+                updateMediaPlaybackState();
+                break;
         }
-        if (isWidgetEnabled("bt")) {
-            updateBtState();
+    }
+
+    private void updateWidgetListeners() {
+        for (String widget : LIVE_WIDGETS) {
+            boolean listen = mCallbacksRegistered && mLockscreenWidgetsEnabled
+                    && isWidgetEnabled(widget);
+            if (listen && mListeningWidgets.add(widget)) {
+                startListening(widget);
+                refreshWidgetState(widget);
+            } else if (!listen && mListeningWidgets.remove(widget)) {
+                stopListening(widget);
+            }
         }
-        if (isWidgetEnabled("torch")) {
-            isFlashOn = mFlashlightController.isEnabled();
-            updateTorchButtonState();
+    }
+
+    private void startListening(String widget) {
+        switch (widget) {
+            case "wifi":
+                mNetworkController.addCallback(mWifiSignalCallback);
+                break;
+            case "data":
+                mNetworkController.addCallback(mCellSignalCallback);
+                break;
+            case "bt":
+                mBluetoothController.addCallback(mBtCallback);
+                break;
+            case "torch":
+                mFlashlightController.addCallback(mFlashlightCallback);
+                break;
+            case "ringer":
+                mContext.registerReceiver(mRingerModeReceiver,
+                        new IntentFilter(AudioManager.INTERNAL_RINGER_MODE_CHANGED_ACTION));
+                break;
+            case "hotspot":
+                mHotspotController.addCallback(mHotspotCallback);
+                break;
+            case "media":
+                mMediaSessionManagerHelper.addMediaMetadataListener(this);
+                break;
+            case "weather":
+                enableWeatherUpdates();
+                break;
         }
-        if (isWidgetEnabled("ringer")) {
-            updateRingerButtonState();
-        }
-        if (isWidgetEnabled("hotspot")) {
-            updateHotspotState();
+    }
+
+    private void stopListening(String widget) {
+        switch (widget) {
+            case "wifi":
+                mNetworkController.removeCallback(mWifiSignalCallback);
+                break;
+            case "data":
+                mNetworkController.removeCallback(mCellSignalCallback);
+                break;
+            case "bt":
+                mBluetoothController.removeCallback(mBtCallback);
+                break;
+            case "torch":
+                mFlashlightController.removeCallback(mFlashlightCallback);
+                break;
+            case "ringer":
+                mContext.unregisterReceiver(mRingerModeReceiver);
+                break;
+            case "hotspot":
+                mHotspotController.removeCallback(mHotspotCallback);
+                break;
+            case "media":
+                mMediaSessionManagerHelper.removeMediaMetadataListener(this);
+                break;
+            case "weather":
+                disableWeatherUpdates();
+                break;
         }
     }
 
@@ -327,60 +412,20 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
     }
 
     public void registerCallbacks() {
-        if (isWidgetEnabled("hotspot")) {
-            mHotspotController.addCallback(mHotspotCallback);
-        }
-        if (isWidgetEnabled("wifi")) {
-            mNetworkController.addCallback(mWifiSignalCallback);
-        }
-        if (isWidgetEnabled("data")) {
-            mNetworkController.addCallback(mCellSignalCallback);
-        }
-        if (isWidgetEnabled("bt")) {
-            mBluetoothController.addCallback(mBtCallback);
-        }
-        if (isWidgetEnabled("torch")) {
-            mFlashlightController.addCallback(mFlashlightCallback);
-            isFlashOn = mFlashlightController.isEnabled();
-            updateTorchButtonState();
-        }
+        mCallbacksRegistered = true;
         mConfigurationController.addCallback(mConfigurationListener);
         mStatusBarStateController.addCallback(mStatusBarStateListener);
         mStatusBarStateListener.onDozingChanged(mStatusBarStateController.isDozing());
-        mMediaSessionManagerHelper.addMediaMetadataListener(this);
         mLockscreenWidgetsObserver.observe();
-        updateWidgetViews();
-        updateMediaPlaybackState();
     }
 
     public void unregisterCallbacks() {
-        if (isWidgetEnabled("weather")) {
-            disableWeatherUpdates();
-        }
-        if (isWidgetEnabled("wifi")) {
-            mNetworkController.removeCallback(mWifiSignalCallback);
-        }
-        if (isWidgetEnabled("data")) {
-            mNetworkController.removeCallback(mCellSignalCallback);
-        }
-        if (isWidgetEnabled("bt")) {
-            mBluetoothController.removeCallback(mBtCallback);
-        }
-        if (isWidgetEnabled("torch")) {
-            mFlashlightController.removeCallback(mFlashlightCallback);
-        }
-        if (isWidgetEnabled("hotspot")) {
-            mHotspotController.removeCallback(mHotspotCallback);
-        }
+        mCallbacksRegistered = false;
+        updateWidgetListeners();
         mConfigurationController.removeCallback(mConfigurationListener);
         mStatusBarStateController.removeCallback(mStatusBarStateListener);
-        try {
-            mContext.unregisterReceiver(mRingerModeReceiver);
-        } catch (IllegalArgumentException e) {
-        }
         mLockscreenWidgetsObserver.unobserve();
         mHandler.removeCallbacksAndMessages(null);
-        mMediaSessionManagerHelper.removeMediaMetadataListener(this);
         releaseAllBlurDrawables();
     }
 
@@ -413,6 +458,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
             mView.setVisibility(View.GONE);
             return;
         }
+        clearWidgetButtons();
         if (mMainWidgetViews != null && mMainWidgetsList != null) {
             for (int i = 0; i < mMainWidgetViews.length; i++) {
                 if (mMainWidgetViews[i] != null) {
@@ -442,6 +488,17 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
             }
         }
         updateContainerVisibility();
+        refreshWidgetStates();
+        if (mListeningWidgets.contains("weather")) {
+            queryAndUpdateWeather();
+        }
+    }
+
+    private void clearWidgetButtons() {
+        wifiButton = dataButton = ringerButton = btButton = hotspotButton = null;
+        mediaButton = torchButton = weatherButton = null;
+        wifiButtonFab = dataButtonFab = ringerButtonFab = btButtonFab = hotspotButtonFab = null;
+        mediaButtonFab = torchButtonFab = weatherButtonFab = null;
     }
 
     private void updateMainWidgetResources(LaunchableFAB efab, boolean active) {
@@ -599,7 +656,6 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
                 stringRes = R.string.weather_data_unavailable;
                 if (iv != null) weatherButton = iv;
                 if (efab != null) weatherButtonFab = efab;
-                enableWeatherUpdates();
                 break;
             case "hotspot":
                 clickListener = v -> toggleHotspot();
@@ -1204,6 +1260,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
                 mSecondaryWidgetsList = Arrays.asList(mSecondaryLockscreenWidgetsList.split(","));
             }
             updateWidgetViews();
+            updateWidgetListeners();
         }
     }
 
