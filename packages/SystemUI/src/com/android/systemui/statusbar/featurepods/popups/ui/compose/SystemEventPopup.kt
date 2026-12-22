@@ -1029,88 +1029,14 @@ private fun IosOngoingPopup(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (model.live != null) {
+        LiveActivityPopup(model, model.live, compact, onDismiss, modifier)
+        return
+    }
     val primary = iosPrimaryText()
     val secondary = iosSecondaryText()
     val openAction = model.actions.firstOrNull { it.role == PopupActionRole.OpenApp }
     val nonOpenActions = model.actions.filter { it.role != PopupActionRole.OpenApp }
-
-    if (model.isNavigation) {
-        val endAction =
-            nonOpenActions.firstOrNull {
-                val l = it.label.lowercase()
-                l.contains("exit") || l.contains("end") || l.contains("stop") || l.contains("cancel")
-            } ?: nonOpenActions.firstOrNull()
-        Column(
-            modifier =
-                modifier
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth()
-                    .clickable(enabled = openAction != null) {
-                        onDismiss()
-                        openAction?.onClick?.invoke()
-                    }
-                    .padding(
-                        horizontal = if (compact) 16.dp else 18.dp,
-                        vertical = if (compact) 12.dp else 16.dp,
-                    ),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                    if (model.icon != null) {
-                        StatusBarIcon(
-                            icon = model.icon,
-                            tint =
-                                if (model.icon is IconModel.Loaded) Color.Unspecified else primary,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    } else {
-                        IosNavigationArrowGlyph(color = primary, size = 28.dp)
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Text(
-                        text = model.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (model.text.isNotBlank() && model.text != model.title) {
-                        Text(
-                            text = model.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = secondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            if (endAction != null) {
-                IosPillButton(
-                    label = endAction.label.ifBlank { stringResource(R.string.lunaris_bar_end_route) },
-                    containerColor = IosColors.RedSoftBg,
-                    contentColor = IosColors.RedText,
-                    fullWidth = true,
-                    height = if (compact) 42.dp else 46.dp,
-                    onClick = {
-                        onDismiss()
-                        endAction.onClick()
-                    },
-                )
-            }
-        }
-        return
-    }
 
     if (model.progress != null || model.indeterminate) {
         val cancelAction = nonOpenActions.firstOrNull()

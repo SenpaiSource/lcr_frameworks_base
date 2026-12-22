@@ -177,6 +177,7 @@ constructor(
         system.onRingerChanged = { event -> expire(event, 2_500L, system::clearRinger) }
         biometric.onBiometricUnlock = { event -> expire(event, 10_000L, biometric::clear) }
         notifications.updateVisibleNotifications = true
+        notifications.detectLiveActivities = true
         notifications.acceptNotification = { sbn ->
             sbn.userId == UserHandle.USER_ALL || lockscreenUserManager.isCurrentProfile(sbn.userId)
         }

@@ -21,6 +21,7 @@ import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.islandevents.shared.CallNotificationInfo
+import com.android.systemui.islandevents.shared.LiveActivityType
 import com.android.systemui.islandevents.shared.isSportsNotification
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.util.ScrimUtils
@@ -100,6 +101,7 @@ constructor(
     var acceptNotification: (StatusBarNotification) -> Boolean = { true }
     /** FeaturePods keeps already-visible cards current without treating updates as new alerts. */
     var updateVisibleNotifications: Boolean = false
+    var detectLiveActivities: Boolean = false
 
     @Volatile var disabledTypes: Set<String> = emptySet()
 
@@ -272,7 +274,21 @@ constructor(
                     sbn.notification?.extras?.containsKey(
                         Notification.EXTRA_MEDIA_SESSION
                     ) == true
-                if (sbn.isOngoing && !isMedia && "audio_recording" !in disabledTypes) {
+                val liveType =
+                    if (
+                        detectLiveActivities &&
+                            sbn.isOngoing &&
+                            !isMedia &&
+                            pkg !in SUPPRESSED_PACKAGES
+                    )
+                        LiveActivityExtractor.classify(sbn, isPromotable(sbn, extras))
+                    else null
+                if (
+                    sbn.isOngoing &&
+                        !isMedia &&
+                        liveType == null &&
+                        "audio_recording" !in disabledTypes
+                ) {
                     val isKnownRecorder = pkg in RECORDER_PACKAGES
                     val actionIntentMap =
                         allActions.associateWith { actionIntentString(it)?.lowercase().orEmpty() }
@@ -411,10 +427,12 @@ constructor(
 
                 if (
                     sbn.isOngoing &&
-                        (sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
+                        (liveType != null ||
+                            sbn.notification.category == Notification.CATEGORY_NAVIGATION ||
                             isPromotable(sbn, extras))
                 ) {
-                    if ("promoted_ongoing" !in disabledTypes) handlePromotedOngoing(sbn, extras, pkg)
+                    if ("promoted_ongoing" !in disabledTypes)
+                        handlePromotedOngoing(sbn, extras, pkg, liveType)
                     return
                 }
 
@@ -1015,7 +1033,12 @@ constructor(
         return notification.hasPromotableCharacteristics()
     }
 
-    private fun handlePromotedOngoing(sbn: StatusBarNotification, extras: Bundle, pkg: String) {
+    private fun handlePromotedOngoing(
+        sbn: StatusBarNotification,
+        extras: Bundle,
+        pkg: String,
+        liveType: LiveActivityType? = null,
+    ) {
         val shortCritical =
             try {
                 sbn.notification?.shortCriticalText?.toString()
@@ -1049,6 +1072,18 @@ constructor(
                 actions = actions,
                 progress = progress,
                 isIndeterminate = indeterminate,
+                live =
+                    liveType?.let {
+                        LiveActivityExtractor.extract(
+                            context = context,
+                            sbn = sbn,
+                            type = it,
+                            shortText = shortCritical,
+                            appName = appName,
+                            progress = progress.takeIf { value -> value >= 0f && !indeterminate },
+                            indeterminate = indeterminate,
+                        )
+                    },
             )
 
         val current = _promotedOngoingEvents.value.toMutableList()

@@ -737,37 +737,6 @@ internal fun IosTimerRingGlyph(
 }
 
 @Composable
-internal fun IosNavigationArrowGlyph(
-    color: Color = IosColors.Blue,
-    size: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val shaftPath = remember { Path() }
-    val headPath = remember { Path() }
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val sw = (w * 0.12f).coerceAtLeast(1.6.dp.toPx())
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        shaftPath.apply {
-            rewind()
-            moveTo(w * 0.28f, h * 0.80f)
-            lineTo(w * 0.28f, h * 0.44f)
-            quadraticTo(w * 0.28f, h * 0.32f, w * 0.42f, h * 0.32f)
-            lineTo(w * 0.76f, h * 0.32f)
-        }
-        drawPath(shaftPath, color, style = stroke)
-        headPath.apply {
-            rewind()
-            moveTo(w * 0.58f, h * 0.16f)
-            lineTo(w * 0.78f, h * 0.32f)
-            lineTo(w * 0.58f, h * 0.48f)
-        }
-        drawPath(headPath, color, style = stroke)
-    }
-}
-
-@Composable
 internal fun IosTransferArcsGlyph(
     color: Color = IosColors.Blue,
     size: Dp,
@@ -1012,12 +981,8 @@ internal fun IosMinimalChipGlyph(
                     return true
                 }
                 SystemEventKind.Ongoing -> {
-                    if (content.isNavigation) {
-                        IosNavigationArrowGlyph(
-                            color = IosColors.Blue,
-                            size = size,
-                            modifier = modifier,
-                        )
+                    if (content.live != null) {
+                        LiveActivityChipGlyph(content.live, size, animated, modifier)
                         return true
                     }
                     if (content.progress != null || content.indeterminate) {
