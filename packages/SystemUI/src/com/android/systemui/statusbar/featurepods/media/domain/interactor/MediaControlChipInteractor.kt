@@ -286,8 +286,8 @@ constructor(
                 val jsonArray = org.json.JSONArray(response)
                 if (jsonArray.length() > 0) {
                     val bestMatch = jsonArray.getJSONObject(0)
-                    val plainLyrics = bestMatch.optString("plainLyrics", "")
-                    val syncedLyrics = bestMatch.optString("syncedLyrics", "")
+                    val plainLyrics = bestMatch.lyricText("plainLyrics")
+                    val syncedLyrics = bestMatch.lyricText("syncedLyrics")
 
                     if (plainLyrics.isNotBlank() || syncedLyrics.isNotBlank()) {
                         currentLyrics.value = plainLyrics.takeIf { it.isNotBlank() }
@@ -300,6 +300,9 @@ constructor(
         }
     }
 }
+
+private fun org.json.JSONObject.lyricText(key: String): String =
+    if (isNull(key)) "" else optString(key)
 
 private fun MediaDataModel.toMediaControlState(
     context: Context,
