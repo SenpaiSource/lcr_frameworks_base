@@ -22,6 +22,7 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.display.domain.interactor.DisplayStateInteractor
 import com.android.systemui.keyguard.WakefulnessLifecycle
+import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeViewController
 import com.android.systemui.shade.domain.interactor.ShadeLockscreenInteractor
@@ -91,6 +92,17 @@ constructor(
      */
     private var decidedToAnimateGoingToSleep: Boolean? = null
 
+    private var hideNotificationsUntilDozed = false
+
+    private val dozeAmountListener =
+        object : StatusBarStateController.StateListener {
+            override fun onDozeAmountChanged(linear: Float, eased: Float) {
+                if (linear == 1f) {
+                    hideNotificationsUntilDozed = false
+                }
+            }
+        }
+
     private val lightRevealAnimator =
         ValueAnimator.ofFloat(1f, 0f).apply {
             duration = LIGHT_REVEAL_ANIMATION_DURATION
@@ -148,6 +160,7 @@ constructor(
             animatorDurationScaleObserver,
         )
         wakefulnessLifecycle.addObserver(this)
+        statusBarStateControllerImpl.addCallback(dozeAmountListener)
     }
 
     fun updateAnimatorDurationScale() {
@@ -165,6 +178,9 @@ constructor(
     override fun onStartedWakingUp() {
         // Waking up, so reset this flag.
         decidedToAnimateGoingToSleep = null
+        if (!statusBarStateControllerImpl.isDozing) {
+            hideNotificationsUntilDozed = false
+        }
 
         shouldAnimateInKeyguard = false
         DejankUtils.removeCallbacks(startLightRevealCallback)
@@ -188,10 +204,12 @@ constructor(
     }
 
     override fun startAnimation(): Boolean {
+        hideNotificationsUntilDozed = false
         if (wakefulnessLifecycle.lastSleepReason ==
             PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE
         ) {
             decidedToAnimateGoingToSleep = false
+            hideNotificationsUntilDozed = dozeParameters.get().canControlUnlockedScreenOff()
             return false
         }
         if (shouldPlayUnlockedScreenOffAnimation()) {
@@ -319,7 +337,15 @@ constructor(
     override fun shouldHideScrimOnWakeUp(): Boolean = isScreenOffLightRevealAnimationPlaying()
 
     override fun overrideNotificationsDozeAmount(): Boolean =
-        shouldPlayUnlockedScreenOffAnimation() && isAnimationPlaying()
+        shouldHideNotificationsUntilDozed() ||
+            (shouldPlayUnlockedScreenOffAnimation() && isAnimationPlaying())
+
+    private fun shouldHideNotificationsUntilDozed(): Boolean =
+        hideNotificationsUntilDozed &&
+            (statusBarStateControllerImpl.isDozing ||
+                wakefulnessLifecycle.wakefulness == WakefulnessLifecycle.WAKEFULNESS_ASLEEP ||
+                wakefulnessLifecycle.wakefulness ==
+                    WakefulnessLifecycle.WAKEFULNESS_GOING_TO_SLEEP)
 
     override fun shouldShowAodIconsWhenShade(): Boolean = isAnimationPlaying()
 
