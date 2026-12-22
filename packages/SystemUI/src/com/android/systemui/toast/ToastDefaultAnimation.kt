@@ -77,13 +77,16 @@ class ToastDefaultAnimation {
         private val COEF_B_TY_DP = (VELOCITY_TRANSLATION_Y_DP - DECAY_TY * COEF_A_TY_DP) / OMEGA_D_TY
 
         // total duration shouldn't exceed NotificationManagerService's delay for "in" animation
-        fun toastIn(view: View): AnimatorSet? {
+        fun toastIn(view: View, bounceEnabled: Boolean): AnimatorSet? {
             val icon: View? = view.findViewById(com.android.systemui.res.R.id.icon)
             val text: View? = view.findViewById(com.android.systemui.res.R.id.text)
             if (icon == null || text == null) {
                 return null
             }
             val content: View = view.findViewById(com.android.systemui.res.R.id.toast_content) ?: view
+            if (!bounceEnabled) {
+                return stockToastIn(content, icon, text)
+            }
             val density = content.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
             val startTy = START_TRANSLATION_Y_DP * density
 
@@ -161,6 +164,37 @@ class ToastDefaultAnimation {
                         }
                     }
                 })
+            }
+        }
+
+        private fun stockToastIn(content: View, icon: View, text: View): AnimatorSet {
+            val scaleInterp = PathInterpolator(0f, 0f, 0f, 1f)
+            val sX = ObjectAnimator.ofFloat(content, View.SCALE_X, 0.9f, 1f).apply {
+                interpolator = scaleInterp
+                duration = 333
+            }
+            val sY = ObjectAnimator.ofFloat(content, View.SCALE_Y, 0.9f, 1f).apply {
+                interpolator = scaleInterp
+                duration = 333
+            }
+            val vA = ObjectAnimator.ofFloat(content, View.ALPHA, 0f, 1f).apply {
+                interpolator = LINEAR_INTERP
+                duration = 66
+            }
+            text.alpha = 0f
+            val tA = ObjectAnimator.ofFloat(text, View.ALPHA, 0f, 1f).apply {
+                interpolator = LINEAR_INTERP
+                duration = 283
+                startDelay = 50
+            }
+            icon.alpha = 0f
+            val iA = ObjectAnimator.ofFloat(icon, View.ALPHA, 0f, 1f).apply {
+                interpolator = LINEAR_INTERP
+                duration = 283
+                startDelay = 50
+            }
+            return AnimatorSet().apply {
+                playTogether(sX, sY, vA, tA, iA)
             }
         }
 

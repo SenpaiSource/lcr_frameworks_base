@@ -8757,6 +8757,14 @@ public final class Settings {
         public static final String DIALOG_BLUR_ENABLED = "dialog_blur_enabled";
 
         /**
+         * Whether dialogs and toasts should use the bounce enter animation.
+         *   0 = disabled, use the stock animation
+         *   1 = enabled (default)
+         * @hide
+         */
+        public static final String DIALOG_BOUNCE_ANIMATION = "dialog_bounce_animation";
+
+        /**
          * Whether system toasts should use background blur.
          *   0 = disabled
          *   1 = enabled (default)
@@ -8969,6 +8977,7 @@ public final class Settings {
             PRIVATE_SETTINGS.add(EGG_MODE);
             PRIVATE_SETTINGS.add(SHOW_BATTERY_PERCENT);
             PRIVATE_SETTINGS.add(DIALOG_BLUR_ENABLED);
+            PRIVATE_SETTINGS.add(DIALOG_BOUNCE_ANIMATION);
             PRIVATE_SETTINGS.add(TOAST_BLUR_ENABLED);
             PRIVATE_SETTINGS.add(POWER_MENU_BLUR_ENABLED);
             PRIVATE_SETTINGS.add(DISPLAY_COLOR_MODE);

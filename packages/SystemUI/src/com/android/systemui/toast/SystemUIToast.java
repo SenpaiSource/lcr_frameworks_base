@@ -33,6 +33,7 @@ import android.content.res.Resources;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.UserHandle;
+import android.provider.Settings;
 import android.util.IconDrawableFactory;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -239,7 +240,10 @@ public class SystemUIToast implements ToastPlugin.Toast {
             return mPluginToast.getInAnimation();
         }
 
-        return ToastDefaultAnimation.Companion.toastIn(getView());
+        final boolean bounceEnabled = Settings.System.getIntForUser(
+                mContext.getContentResolver(), Settings.System.DIALOG_BOUNCE_ANIMATION,
+                1, UserHandle.USER_CURRENT) != 0;
+        return ToastDefaultAnimation.Companion.toastIn(getView(), bounceEnabled);
     }
 
     private Animator createOutAnimator() {
