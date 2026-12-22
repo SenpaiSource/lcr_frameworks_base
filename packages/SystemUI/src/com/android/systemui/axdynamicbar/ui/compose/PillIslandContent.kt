@@ -1532,7 +1532,7 @@ fun PulsingDot(color: Color, size: Dp = 8.dp, durationMs: Int = 600, minAlpha: F
                 infiniteRepeatable(tween(durationMs, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "pulse_alpha",
         )
-    Box(modifier = Modifier.size(size).clip(CircleShape).background(color.copy(alpha = alpha)))
+    Canvas(modifier = Modifier.size(size)) { drawCircle(color.copy(alpha = alpha)) }
 }
 
 @Composable
