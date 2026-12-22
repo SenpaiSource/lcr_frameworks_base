@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,7 +92,6 @@ import com.android.systemui.qs.panels.ui.compose.AxNotificationMediaCornerRadius
 import com.android.systemui.qs.panels.ui.compose.AxQsControlCornerRadius
 import com.android.systemui.qs.panels.ui.compose.AxTileDefaults
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsCosTileBackground
-import com.android.systemui.qs.panels.ui.compose.MaterialMediaExpandedPopup
 import com.android.systemui.qs.panels.ui.compose.animateAxQsTileShape
 import com.android.systemui.qs.panels.ui.compose.axQsControlShape
 import com.android.systemui.qs.panels.ui.compose.lunarisQsCosTileBorder
@@ -101,7 +99,6 @@ import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackground
 import com.android.systemui.qs.panels.ui.compose.hasCustomRadius
 import com.android.systemui.qs.panels.ui.compose.lunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.surfaceShape
-import com.android.systemui.qs.panels.ui.compose.rememberMediaState
 import com.android.systemui.qs.panels.ui.viewmodel.AxMediaViewModel
 import com.android.systemui.res.R
 
@@ -784,12 +781,14 @@ private fun AxMediaCard(
         }
     }
     if (!isLandscape && showExpandedPopup && session != null) {
-        AxMediaExpandedPopupHost(
+        LunarisExpandedMediaPopup(
+            session = session,
+            viewModel = viewModel,
             onDismiss = {
                 showExpandedPopup = false
                 pendingPopupExpandable = null
             },
-            onFallbackOpen = {
+            onOpenApp = {
                 showExpandedPopup = false
                 val exp = pendingPopupExpandable
                 pendingPopupExpandable = null
@@ -800,31 +799,6 @@ private fun AxMediaCard(
             motionArtEnabled = motionArtEnabled && motionArtVisible,
             motionArtPlaying = motionArtAllowedToPlay && !isShadeInteracting,
         )
-    }
-}
-
-@Composable
-private fun AxMediaExpandedPopupHost(
-    onDismiss: () -> Unit,
-    onFallbackOpen: () -> Unit,
-    motionArtEnabled: Boolean,
-    motionArtPlaying: Boolean,
-) {
-    val expandedMediaState = rememberMediaState()
-    var initialized by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        initialized = true
-        onDispose {}
-    }
-    if (expandedMediaState.controller != null) {
-        MaterialMediaExpandedPopup(
-            mediaState = expandedMediaState,
-            onDismiss = onDismiss,
-            motionArtEnabled = motionArtEnabled,
-            motionArtPlaying = motionArtPlaying,
-        )
-    } else if (initialized) {
-        LaunchedEffect(Unit) { onFallbackOpen() }
     }
 }
 

@@ -236,7 +236,6 @@ constructor(
 
             override val uid: Int
                 get() = dataModel.appUid
-
             override val packageName: String
                 get() = dataModel.packageName
 
