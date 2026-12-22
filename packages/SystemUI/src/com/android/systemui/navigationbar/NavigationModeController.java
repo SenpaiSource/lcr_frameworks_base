@@ -48,6 +48,8 @@ import com.android.systemui.dump.DumpManager;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 
+import lineageos.providers.LineageSettings;
+
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.concurrent.Executor;
@@ -134,7 +136,7 @@ public class NavigationModeController implements Dumpable {
         mContext.registerReceiverAsUser(mReceiver, UserHandle.ALL, overlayFilter, null, null);
 
         mContext.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.NAVIGATION_BAR_HINT),
+                Settings.System.getUriFor(LineageSettings.System.NAVIGATION_BAR_HINT),
                 false,
                 mContentObserver,
                 UserHandle.USER_ALL);
@@ -157,9 +159,9 @@ public class NavigationModeController implements Dumpable {
         mUiBgExecutor.execute(() -> {
             final int userId = mUserTracker.getUserId();
             final int mode = getCurrentInteractionMode(mCurrentUserContext);
-            final boolean isHintDisabled = Settings.Secure.getIntForUser(
+            final boolean isHintDisabled = Settings.System.getIntForUser(
                     mCurrentUserContext.getContentResolver(),
-                    Settings.Secure.NAVIGATION_BAR_HINT, 0, userId) != 0;
+                    LineageSettings.System.NAVIGATION_BAR_HINT, 1, userId) == 0;
             final boolean state = mode == NAV_BAR_MODE_GESTURAL && isHintDisabled;
             try {
                 mOverlayManager.setEnabled(OVERLAY_NAVIGATION_HIDE_HINT, state, userId);

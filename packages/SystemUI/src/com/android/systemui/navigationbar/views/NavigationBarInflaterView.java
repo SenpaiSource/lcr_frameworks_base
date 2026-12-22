@@ -48,6 +48,8 @@ import com.android.systemui.navigationbar.views.buttons.ReverseLinearLayout.Reve
 import com.android.systemui.res.R;
 import com.android.systemui.shared.system.QuickStepContract;
 
+import lineageos.providers.LineageSettings;
+
 import java.io.PrintWriter;
 import java.lang.ref.WeakReference;
 import java.util.Objects;
@@ -87,7 +89,7 @@ public class NavigationBarInflaterView extends FrameLayout {
     private static final String ABSOLUTE_VERTICAL_CENTERED_SUFFIX = "C";
 
     private static final String KEY_NAVIGATION_HINT =
-            Settings.Secure.NAVIGATION_BAR_HINT;
+            LineageSettings.System.NAVIGATION_BAR_HINT;
 
     private static class Listener implements NavigationModeController.ModeChangedListener {
         private final WeakReference<NavigationBarInflaterView> mSelf;
@@ -139,10 +141,10 @@ public class NavigationBarInflaterView extends FrameLayout {
         mContentObserver = new ContentObserver(null) {
             @Override
             public void onChange(boolean selfChange, @Nullable Uri uri) {
-                if (Settings.Secure.getUriFor(
-                        Settings.Secure.NAVIGATION_BAR_HINT).equals(uri)) {
-                    mIsHintDisabled = Settings.Secure.getInt(mContext.getContentResolver(),
-                            Settings.Secure.NAVIGATION_BAR_HINT, 0) != 0;
+                if (Settings.System.getUriFor(
+                        LineageSettings.System.NAVIGATION_BAR_HINT).equals(uri)) {
+                    mIsHintDisabled = Settings.System.getInt(mContext.getContentResolver(),
+                            LineageSettings.System.NAVIGATION_BAR_HINT, 1) == 0;
                     mContext.getMainExecutor().execute(() -> {
                         onLikelyDefaultLayoutChange();
                     });
@@ -198,8 +200,8 @@ public class NavigationBarInflaterView extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        Uri navigationBarHint = Settings.Secure.getUriFor(
-                Settings.Secure.NAVIGATION_BAR_HINT);
+        Uri navigationBarHint = Settings.System.getUriFor(
+                LineageSettings.System.NAVIGATION_BAR_HINT);
         mContext.getContentResolver().registerContentObserver(navigationBarHint, false,
                 mContentObserver);
         mContentObserver.onChange(true, navigationBarHint);

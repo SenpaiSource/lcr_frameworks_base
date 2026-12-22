@@ -1089,6 +1089,9 @@ public class DisplayPolicy {
     }
 
     void systemReady() {
+        if (mDisplayContent.isDefaultDisplay) {
+            updateSettings();
+        }
         if (!com.android.window.flags.Flags.enableTransientGestureInSystemUi()) {
             mSystemGestures.systemReady();
         }
@@ -1100,9 +1103,10 @@ public class DisplayPolicy {
     public void updateSettings() {
         ContentResolver resolver = mContext.getContentResolver();
 
-        mHasNavigationBar = LineageSettings.System.getIntForUser(resolver,
-                LineageSettings.System.FORCE_SHOW_NAVBAR, Utils.hasNavbarByDefault(mContext) ? 1 : 0,
-                UserHandle.USER_CURRENT) != 0;
+        mHasNavigationBar = Utils.hasNavbarByDefault(mContext)
+                || LineageSettings.System.getIntForUser(resolver,
+                        LineageSettings.System.FORCE_SHOW_NAVBAR, 0,
+                        UserHandle.USER_CURRENT) != 0;
         mTaskBarEnabled = LineageSettings.System.getIntForUser(resolver,
                 LineageSettings.System.ENABLE_TASKBAR, isTablet() ? 1 : 0,
                 UserHandle.USER_CURRENT) != 0;
