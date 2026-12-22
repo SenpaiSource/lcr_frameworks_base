@@ -873,7 +873,11 @@ private fun ContentScope.AxLiveTile(
         }
     }
     val deviceArtwork =
-        if (large && tile.spec.spec == "bt" && listening()) {
+        if (
+            tile.spec.spec == "bt" &&
+                (large || item.span == AxQsSpan.TileWideDefault) &&
+                listening()
+        ) {
             val artwork by axQsViewModel.bluetoothArtwork.collectAsStateWithLifecycle()
             artwork
         } else {
