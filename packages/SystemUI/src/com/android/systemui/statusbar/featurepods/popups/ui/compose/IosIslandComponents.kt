@@ -737,29 +737,30 @@ internal fun IosTimerRingGlyph(
 }
 
 @Composable
-internal fun IosTransferArcsGlyph(
+internal fun IosDownloadArrowGlyph(
     color: Color = IosColors.Blue,
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
+    val head = remember { Path() }
     Canvas(modifier = modifier.size(size)) {
-        val cx = this.size.width / 2f
-        val cy = this.size.height / 2f
-        val sw = (this.size.width * 0.085f).coerceAtLeast(1.3.dp.toPx())
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round)
-        for (i in 1..3) {
-            val r = this.size.minDimension * (0.14f * i)
-            drawArc(
-                color = color,
-                startAngle = 135f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = Offset(cx - r, cy - r),
-                size = Size(r * 2f, r * 2f),
-                style = stroke,
-            )
+        val w = this.size.width
+        val h = this.size.height
+        val sw = (w * 0.16f).coerceAtLeast(1.5.dp.toPx())
+        val cx = w / 2f
+        val tip = h * 0.88f
+        drawLine(color, Offset(cx, h * 0.12f), Offset(cx, tip), sw, StrokeCap.Round)
+        head.apply {
+            rewind()
+            moveTo(w * 0.18f, h * 0.56f)
+            lineTo(cx, tip)
+            lineTo(w * 0.82f, h * 0.56f)
         }
-        drawCircle(color = color, radius = sw * 0.65f, center = Offset(cx, cy))
+        drawPath(
+            head,
+            color,
+            style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
@@ -986,11 +987,20 @@ internal fun IosMinimalChipGlyph(
                         return true
                     }
                     if (content.progress != null || content.indeterminate) {
-                        IosTransferArcsGlyph(
+                        val spinning =
+                            content.indeterminate &&
+                                animated &&
+                                !LocalLunarisBarState.current.settings.isReducedMotion
+                        IosCircularProgressRing(
+                            progress = content.progress.takeIf { !content.indeterminate } ?: 0.3f,
                             color = IosColors.Blue,
                             size = size,
+                            strokeWidth = 2.dp,
+                            indeterminate = spinning,
                             modifier = modifier,
-                        )
+                        ) {
+                            IosDownloadArrowGlyph(color = IosColors.Blue, size = size * 0.5f)
+                        }
                         return true
                     }
                     return false

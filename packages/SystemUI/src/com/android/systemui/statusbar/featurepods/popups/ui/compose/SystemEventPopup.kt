@@ -1064,7 +1064,13 @@ private fun IosOngoingPopup(
                         modifier = Modifier.size(34.dp).clip(CircleShape),
                     )
                 } else {
-                    IosTransferArcsGlyph(color = IosColors.Blue, size = 34.dp)
+                    Box(
+                        modifier =
+                            Modifier.size(34.dp).clip(CircleShape).background(IosColors.BlueSoftBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IosDownloadArrowGlyph(color = IosColors.Blue, size = 17.dp)
+                    }
                 }
             }
             Column(
