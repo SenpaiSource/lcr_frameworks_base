@@ -49,7 +49,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -82,6 +81,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -151,60 +152,47 @@ private fun EqualizerBars(
         derivedStateOf { qsMotion == null || qsMotion.expansion() > 0.05f }
     }
     val animateBars = isPlaying && isPanelVisible
-    val h1: () -> Float
-    val h2: () -> Float
-    val h3: () -> Float
-    if (animateBars) {
-        val inf = rememberInfiniteTransition(label = "eq")
-        val s1 = inf.animateFloat(
-            initialValue = 0.30f, targetValue = 1.00f,
-            animationSpec = infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "b1",
-        )
-        val s2 = inf.animateFloat(
-            initialValue = 0.80f, targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(tween(450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "b2",
-        )
-        val s3 = inf.animateFloat(
-            initialValue = 0.50f, targetValue = 0.90f,
-            animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "b3",
-        )
-        h1 = { s1.value }
-        h2 = { s2.value }
-        h3 = { s3.value }
-    } else {
-        h1 = { 0.30f }
-        h2 = { 0.80f }
-        h3 = { 0.50f }
-    }
+    val transition = if (animateBars) rememberInfiniteTransition(label = "eq") else null
+    val h1 = transition?.animateFloat(
+        initialValue = 0.30f, targetValue = 1.00f,
+        animationSpec = infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "b1",
+    )
+    val h2 = transition?.animateFloat(
+        initialValue = 0.80f, targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(tween(450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "b2",
+    )
+    val h3 = transition?.animateFloat(
+        initialValue = 0.50f, targetValue = 0.90f,
+        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "b3",
+    )
     val alpha by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = tween(300),
         label = "eq_alpha",
     )
-    val barOrigin = TransformOrigin(0.5f, 1f)
-    Row(
+    Canvas(
         modifier = modifier
             .graphicsLayer { this.alpha = alpha }
-            .height(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom,
+            .size(width = 13.dp, height = 14.dp),
     ) {
-        listOf(h1, h2, h3).forEach { h ->
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        scaleY = h()
-                        transformOrigin = barOrigin
-                    }
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(color),
+        val barWidth = 3.dp.toPx()
+        val step = 5.dp.toPx()
+        val radius = CornerRadius(barWidth / 2f)
+        fun drawBar(index: Int, fraction: Float) {
+            val barHeight = size.height * fraction
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(index * step, size.height - barHeight),
+                size = Size(barWidth, barHeight),
+                cornerRadius = radius,
             )
         }
+        drawBar(0, h1?.value ?: 0.30f)
+        drawBar(1, h2?.value ?: 0.80f)
+        drawBar(2, h3?.value ?: 0.50f)
     }
 }
 
