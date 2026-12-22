@@ -288,7 +288,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
                 updateWiFiButtonState(mWifiSignalCallback.mInfo.enabled);
                 break;
             case "data":
-                updateMobileDataState(isMobileDataEnabled());
+                updateMobileDataState(isMobileDataActive());
                 break;
             case "bt":
                 updateBtState();
@@ -490,7 +490,11 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         updateContainerVisibility();
         refreshWidgetStates();
         if (mListeningWidgets.contains("weather")) {
-            queryAndUpdateWeather();
+            if (mWeatherInfo == null) {
+                queryAndUpdateWeather();
+            } else {
+                updateWeatherViews();
+            }
         }
     }
 
@@ -688,7 +692,11 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
             } else {
                 efab.setOnLongClickListener(null);
             }
-            if (mediaButtonFab == efab) attachSwipeGesture(efab);
+            if (mediaButtonFab == efab) {
+                attachSwipeGesture(efab);
+            } else {
+                efab.setOnTouchListener(null);
+            }
         }
         if (iv != null) {
             iv.setOnClickListener(clickListener);
@@ -964,11 +972,16 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         return mDataController.isMobileDataEnabled();
     }
 
+    private boolean isMobileDataActive() {
+        return mCellSignalCallback.mSimDetected && !mCellSignalCallback.mAirplaneMode
+                && isMobileDataEnabled();
+    }
+
     private void toggleMobileData() {
         final boolean newEnabled = !isMobileDataEnabled();
         mDataController.setMobileDataEnabled(newEnabled);
         updateMobileDataState(newEnabled);
-        mHandler.postDelayed(() -> updateMobileDataState(isMobileDataEnabled()), 250);
+        mHandler.postDelayed(() -> updateMobileDataState(isMobileDataActive()), 250);
     }
 
     private void showInternetDialog(View view) {
@@ -989,7 +1002,7 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
     private void updateTileButtonState(LaunchableImageView iv, LaunchableFAB efab,
             boolean active, int activeResource, int inactiveResource,
             String activeString, String inactiveString) {
-        mHandler.post(() -> {
+        final Runnable update = () -> {
             if (iv != null) {
                 iv.setImageResource(active ? activeResource : inactiveResource);
                 setButtonActiveState(iv, null, active);
@@ -999,7 +1012,12 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
                 efab.setText(active ? activeString : inactiveString);
                 setButtonActiveState(null, efab, active);
             }
-        });
+        };
+        if (mHandler.getLooper().isCurrentThread()) {
+            update.run();
+        } else {
+            mHandler.post(update);
+        }
     }
 
     public void updateTorchButtonState() {
@@ -1105,34 +1123,41 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
         final WifiCallbackInfo mInfo = new WifiCallbackInfo();
         @Override
         public void setWifiIndicators(@NonNull WifiIndicators indicators) {
-            if (indicators.qsIcon == null) {
-                mInfo.enabled = false;
-                mInfo.ssid = null;
-                updateWiFiButtonState(false);
-                return;
-            }
-            mInfo.enabled = indicators.enabled;
-            mInfo.ssid = indicators.description;
-            updateWiFiButtonState(mInfo.enabled);
+            final boolean enabled = indicators.qsIcon != null && indicators.enabled;
+            final String ssid = indicators.qsIcon != null ? indicators.description : null;
+            if (enabled == mInfo.enabled && TextUtils.equals(ssid, mInfo.ssid)) return;
+            mInfo.enabled = enabled;
+            mInfo.ssid = ssid;
+            updateWiFiButtonState(enabled);
         }
     }
 
     private final class CellSignalCallback implements SignalCallback {
+        private boolean mSimDetected;
+        private boolean mAirplaneMode;
+        private boolean mActive;
+        private String mNetworkName;
         @Override
         public void setMobileDataIndicators(@NonNull MobileDataIndicators indicators) {
-            if (indicators.qsIcon == null) {
-                updateMobileDataState(false);
-                return;
-            }
-            updateMobileDataState(isMobileDataEnabled());
+            update();
         }
         @Override
         public void setNoSims(boolean show, boolean simDetected) {
-            updateMobileDataState(simDetected && isMobileDataEnabled());
+            mSimDetected = simDetected;
+            update();
         }
         @Override
         public void setIsAirplaneMode(@NonNull IconState icon) {
-            updateMobileDataState(!icon.visible && isMobileDataEnabled());
+            mAirplaneMode = icon.visible;
+            update();
+        }
+        private void update() {
+            final boolean active = isMobileDataActive();
+            final String networkName = mNetworkController.getMobileDataNetworkName();
+            if (active == mActive && TextUtils.equals(networkName, mNetworkName)) return;
+            mActive = active;
+            mNetworkName = networkName;
+            updateMobileDataState(active);
         }
     }
 
@@ -1175,6 +1200,12 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
             if (mWeatherClient == null || !mWeatherClient.isOmniJawsEnabled(mContext)) return;
             mWeatherClient.queryWeather(mContext);
             mWeatherInfo = mWeatherClient.getWeatherInfo();
+            updateWeatherViews();
+        } catch (Exception e) {}
+    }
+
+    private void updateWeatherViews() {
+        try {
             if (mWeatherInfo != null) {
                 String formattedCondition = mWeatherInfo.condition;
                 if (formattedCondition.toLowerCase().contains("clouds")) {
@@ -1208,7 +1239,8 @@ public class LockScreenWidgetsController implements OmniJawsClient.OmniJawsObser
                 }
                 if (weatherButton != null) {
                     weatherButton.setImageDrawable(d);
-                    weatherButton.setImageTintList(null);
+                    weatherButton.setImageTintList(
+                            mDozing ? ColorStateList.valueOf(Color.WHITE) : null);
                 }
             }
         } catch (Exception e) {}
