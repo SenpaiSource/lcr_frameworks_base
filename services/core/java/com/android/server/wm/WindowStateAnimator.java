@@ -589,11 +589,13 @@ class WindowStateAnimator {
         final int resId = mWin.mDisplayContent.mTransitionAnimation.getAnimationResId(attrs, attr);
         final float density = mWin.mDisplayContent.getDisplayMetrics().density;
 
-        if (attrs.type == TYPE_TOAST && resId == com.android.internal.R.anim.toast_enter) {
+        if (mService.mDialogBounceEnabled && attrs.type == TYPE_TOAST
+                && resId == com.android.internal.R.anim.toast_enter) {
             return JellyEnterAnimation.forToast(density);
         }
 
-        final boolean eligibleDialog = isEligibleJellyDialogWindow(attrs);
+        final boolean eligibleDialog =
+                mService.mDialogBounceEnabled && isEligibleJellyDialogWindow(attrs);
         if (eligibleDialog && (resId == com.android.internal.R.anim.dialog_enter
                 || resId == com.android.internal.R.anim.popup_enter_material)) {
             return JellyEnterAnimation.forDialog(density);

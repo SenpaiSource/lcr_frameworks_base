@@ -26,6 +26,8 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Log
 import android.util.MathUtils
 import android.view.View
@@ -45,6 +47,7 @@ import com.android.internal.jank.InteractionJankMonitor
 import com.android.systemui.Flags
 import com.android.systemui.animation.DialogTransitionAnimator.Companion.COLLAPSE_SPRING_PARAMS
 import com.android.systemui.animation.DialogTransitionAnimator.Companion.LAUNCH_SPRING_PARAMS
+import com.android.systemui.animation.DialogTransitionAnimator.Companion.STOCK_LAUNCH_SPRING_PARAMS
 import com.android.systemui.animation.TransitionAnimator.Companion.SPRING_INTERPOLATORS
 import com.android.systemui.animation.TransitionAnimator.Companion.SPRING_TIMINGS
 import com.android.systemui.animation.TransitionAnimator.SpringParams
@@ -87,6 +90,20 @@ constructor(
         ),
     private val isForTesting: Boolean = false,
 ) {
+    private val stockTransitionAnimator: TransitionAnimator by lazy {
+        if (isForTesting) {
+            transitionAnimator
+        } else {
+            TransitionAnimator(
+                mainExecutor,
+                TIMINGS,
+                INTERPOLATORS,
+                SPRING_TIMINGS,
+                SPRING_INTERPOLATORS,
+            )
+        }
+    }
+
     companion object {
         private val TIMINGS = ActivityTransitionAnimator.TIMINGS
 
@@ -111,6 +128,16 @@ constructor(
                 centerYDampingRatio = 0.92f,
                 scaleStiffness = 900f,
                 scaleDampingRatio = 0.90f,
+            )
+
+        val STOCK_LAUNCH_SPRING_PARAMS =
+            SpringParams(
+                centerXStiffness = 700f,
+                centerXDampingRatio = 1.1f,
+                centerYStiffness = 700f,
+                centerYDampingRatio = 1.1f,
+                scaleStiffness = 700f,
+                scaleDampingRatio = 1.3f,
             )
 
         val COLLAPSE_SPRING_PARAMS =
@@ -387,9 +414,19 @@ constructor(
             }
         }
 
+        val bounceEnabled =
+            Settings.System.getIntForUser(
+                dialog.context.contentResolver,
+                Settings.System.DIALOG_BOUNCE_ANIMATION,
+                1,
+                UserHandle.USER_CURRENT,
+            ) != 0
+
         val animatedDialog =
             AnimatedDialog(
-                transitionAnimator = transitionAnimator,
+                transitionAnimator =
+                    if (bounceEnabled) transitionAnimator else stockTransitionAnimator,
+                bounceEnabled = bounceEnabled,
                 callback = callback,
                 interactionJankMonitor = interactionJankMonitor,
                 resolveController = resolveController,
@@ -626,6 +663,7 @@ data class DialogCuj(@CujType val cujType: Int, val tag: String? = null)
 @VisibleForTesting
 class AnimatedDialog(
     private val transitionAnimator: TransitionAnimator,
+    private val bounceEnabled: Boolean,
     private val callback: DialogTransitionAnimator.Callback,
     private val interactionJankMonitor: InteractionJankMonitor,
 
@@ -978,9 +1016,8 @@ class AnimatedDialog(
                 if (hasInstrumentedJank) {
                     interactionJankMonitor.end(controller.cuj!!.cujType)
                 }
-
                 dialogTouchInterceptorView?.visibility = View.GONE
-                if (!dismissRequested) {
+                if (bounceEnabled && !dismissRequested) {
                     dialogContentWithBackground?.let(::continueLaunchJellySettle)
                 }
             },
@@ -1313,7 +1350,11 @@ class AnimatedDialog(
 
                     // The end view is visible only iff the starting view is not visible.
                     state.visible = !state.visible
-                    if (isOpening && endController is GhostedViewTransitionAnimatorController) {
+                    if (
+                        bounceEnabled &&
+                            isOpening &&
+                            endController is GhostedViewTransitionAnimatorController
+                    ) {
                         if (!forceDisableSynchronization &&
                             ValueAnimator.areAnimatorsEnabled() && state.visible
                         ) {
@@ -1368,7 +1409,12 @@ class AnimatedDialog(
                     } else {
                         null
                     },
-                springParams = if (isLaunching) LAUNCH_SPRING_PARAMS else COLLAPSE_SPRING_PARAMS,
+                springParams =
+                    when {
+                        !isLaunching -> COLLAPSE_SPRING_PARAMS
+                        bounceEnabled -> LAUNCH_SPRING_PARAMS
+                        else -> STOCK_LAUNCH_SPRING_PARAMS
+                    },
                 useDynamicPivot = true,
             )
         if (!isLaunching && !animationEnded) {
