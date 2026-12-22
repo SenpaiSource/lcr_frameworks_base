@@ -1861,7 +1861,16 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         // (e.g. portrait tablet) so the rounded corners are not visible at the bottom,
         // in this case they are rendered off-screen
         final int notificationsScrimBottom = mSplitShadeEnabled ? bottom : bottom + radius;
-        mScrimController.setNotificationsBounds(left, top, right, notificationsScrimBottom);
+        final boolean hideNotificationsScrimForMiuiQs =
+                useMiuiShadeAnimation()
+                        && (isMistSeparateShade()
+                                ? !isMistSeparateNotificationShade()
+                                : (mExpansionHeight > 0f || isExpandImmediate()));
+        if (hideNotificationsScrimForMiuiQs) {
+            mScrimController.setNotificationsBounds(left, bottom, right, bottom);
+        } else {
+            mScrimController.setNotificationsBounds(left, top, right, notificationsScrimBottom);
+        }
 
         if (mApplyClippingImmediatelyListener != null) {
             mApplyClippingImmediatelyListener.onQsClippingImmediatelyApplied(clipStatusView,
