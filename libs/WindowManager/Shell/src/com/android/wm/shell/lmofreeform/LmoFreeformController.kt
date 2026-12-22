@@ -35,6 +35,7 @@ import android.window.WindowContainerTransaction
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.common.DisplayChangeController
 import com.android.wm.shell.common.DisplayController
+import com.android.wm.shell.common.DisplayImeController
 import com.android.wm.shell.common.DisplayLayout
 import com.android.wm.shell.common.ShellExecutor
 import com.android.wm.shell.splitscreen.SplitScreenController
@@ -54,11 +55,13 @@ class LmoFreeformController(
     val taskOrganizer: ShellTaskOrganizer,
     private val transitions: Transitions,
     val displayController: DisplayController,
+    private val displayImeController: DisplayImeController,
     val mainExecutor: ShellExecutor,
     private val bgExecutor: ShellExecutor,
     private val splitScreenController: Lazy<Optional<SplitScreenController>>,
 ) : Transitions.TransitionHandler, Transitions.TransitionObserver,
-    DisplayChangeController.OnDisplayChangingListener, ConfigurationChangeListener {
+    DisplayChangeController.OnDisplayChangingListener, ConfigurationChangeListener,
+    DisplayImeController.ImePositionProcessor {
 
     enum class Action { OPEN, BOUNDS, CLOSE, MINIMIZE, TO_RECENTS, RESTORE, FULLSCREEN, TASK_GONE }
 
@@ -76,6 +79,10 @@ class LmoFreeformController(
     private val activityTaskManager = ActivityTaskManager.getService()
     private var registerAttempts = 0
     private val registerRunnable = Runnable { registerWithSystem() }
+    private var keyboardTop = NO_KEYBOARD
+    private val keyboardGoneRunnable = Runnable { updateKeyboard(NO_KEYBOARD) }
+
+    val placements = LmoFreeformPlacementStore(context, bgExecutor)
 
     private var cachedResources: LmoFreeformResources? = null
 
@@ -111,7 +118,9 @@ class LmoFreeformController(
         transitions.addHandler(this)
         transitions.registerObserver(this)
         displayController.addDisplayChangingController(this)
+        displayImeController.addPositionProcessor(this)
         shellController.addConfigurationChangeListener(this)
+        placements.preload()
         registerWithSystem()
     }
 
@@ -249,8 +258,46 @@ class LmoFreeformController(
         val layout = displayController.getDisplayLayout(displayId) ?: return
         val rotated = DisplayLayout(layout)
         if (fromRotation != toRotation) rotated.rotateTo(context.resources, toRotation)
+        keyboardTop = NO_KEYBOARD
         windows.forEach { it.onDisplayChanging(rotated, wct) }
     }
+
+    override fun onImeStartPositioning(
+        displayId: Int,
+        hiddenTop: Int,
+        shownTop: Int,
+        showing: Boolean,
+        isFloating: Boolean,
+        t: SurfaceControl.Transaction?,
+    ): Int {
+        if (displayId == Display.DEFAULT_DISPLAY) {
+            updateKeyboard(if (showing && !isFloating) shownTop else NO_KEYBOARD)
+        }
+        return DisplayImeController.ImePositionProcessor.IME_ANIMATION_DEFAULT
+    }
+
+    override fun onImeControlTargetChanged(displayId: Int, controlling: Boolean) {
+        if (displayId == Display.DEFAULT_DISPLAY && !controlling) scheduleKeyboardGone()
+    }
+
+    override fun onImeVisibilityChanged(displayId: Int, isShowing: Boolean) {
+        if (displayId == Display.DEFAULT_DISPLAY && !isShowing) scheduleKeyboardGone()
+    }
+
+    private fun scheduleKeyboardGone() {
+        if (keyboardTop == NO_KEYBOARD) return
+        mainExecutor.removeCallbacks(keyboardGoneRunnable)
+        mainExecutor.executeDelayed(keyboardGoneRunnable, KEYBOARD_GONE_DELAY_MS)
+    }
+
+    private fun updateKeyboard(top: Int) {
+        mainExecutor.removeCallbacks(keyboardGoneRunnable)
+        keyboardTop = top
+        windows.toList().forEach(::onWindowFocusChanged)
+    }
+
+    fun onWindowFocusChanged(window: LmoFreeformWindow) =
+        window.onKeyboardChanged(if (window.isFocused) keyboardTop else NO_KEYBOARD)
 
     override fun onThemeChanged() = refreshChrome()
 
@@ -339,6 +386,8 @@ class LmoFreeformController(
 
     companion object {
         const val TAG = "LmoFreeform"
+        const val NO_KEYBOARD = Int.MAX_VALUE
+        private const val KEYBOARD_GONE_DELAY_MS = 120L
         private const val SERVICE_NAME = "lmo_freeform"
         private const val MAX_REGISTER_ATTEMPTS = 30
         private const val REGISTER_RETRY_MS = 1000L
