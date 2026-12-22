@@ -28,6 +28,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.MathUtils;
@@ -48,6 +49,7 @@ import com.android.server.display.plugin.types.HdrBoostOverride;
 import java.io.PrintWriter;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 
 public class HdrBrightnessModifier implements BrightnessStateModifier,
         BrightnessClamperController.DisplayDeviceDataListener,
@@ -55,6 +57,8 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
 
     static final float DEFAULT_MAX_HDR_SDR_RATIO = 1.0f;
     private static final float DEFAULT_HDR_LAYER_SIZE = -1.0f;
+    private static final float MAX_BRIGHTNESS_DEADBAND = 0.015f;
+    private static final long REVERSAL_COOLDOWN_MILLIS = 2000L;
 
     private final SurfaceControlHdrLayerInfoListener mHdrListener =
             new SurfaceControlHdrLayerInfoListener() {
@@ -105,6 +109,10 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     // The maximum brightness allowed for current lux
     private float mMaxBrightness = PowerManager.BRIGHTNESS_MAX;
     private float mPendingMaxBrightness = PowerManager.BRIGHTNESS_MAX;
+    private @Nullable float[] mSortedLuxPoints;
+    private @Nullable float[] mSortedLimitPoints;
+    private long mLastCapChangeTimeMs = -REVERSAL_COOLDOWN_MILLIS;
+    private int mLastCapDirection = 0;
     // brightness change speed, in units per seconds. Applied only on ambient lux changes
     private float mTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
     private float mPendingTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
@@ -131,6 +139,8 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         mInjector = injector;
         mDebouncer = () -> {
             mTransitionRate = mPendingTransitionRate;
+            mLastCapDirection = Float.compare(mPendingMaxBrightness, mMaxBrightness);
+            mLastCapChangeTimeMs = SystemClock.uptimeMillis();
             mMaxBrightness = mPendingMaxBrightness;
             mClamperChangeListener.onChanged();
         };
@@ -168,7 +178,10 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
                     stateBuilder.getBrightness(), mMaxDesiredHdrRatio, getRatioScaleFactor(),
                     mHdrBrightnessData.sdrToHdrRatioSpline);
             float maxBrightness = getMaxBrightness(mMode, mMaxBrightness, mHdrBrightnessData);
-            hdrBrightness = Math.min(hdrBrightness, maxBrightness);
+            if (hdrBrightness != PowerManager.BRIGHTNESS_INVALID) {
+                hdrBrightness = Math.max(stateBuilder.getBrightness(),
+                        Math.min(hdrBrightness, maxBrightness));
+            }
 
             stateBuilder.setHdrBrightness(hdrBrightness);
             stateBuilder.setCustomAnimationRate(mTransitionRate);
@@ -261,7 +274,9 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
                 || (isNbmOrHbmHdr() && data != mHdrBrightnessData);
         mMode = newMode;
         mHdrBrightnessData = data;
+        buildSortedLimitTable(mHdrBrightnessData);
         mMaxBrightness = findBrightnessLimit(mHdrBrightnessData, mAmbientLux);
+        mLastCapDirection = 0;
 
         if (needToNotifyChange) {
             // data changed, reset custom transition rate
@@ -306,6 +321,10 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     }
 
     private void scheduleMaxBrightnessUpdate(float desiredMaxBrightness, HdrBrightnessData data) {
+        if (Math.abs(desiredMaxBrightness - mMaxBrightness) < MAX_BRIGHTNESS_DEADBAND
+                && !isBoundaryEndpoint(desiredMaxBrightness)) {
+            desiredMaxBrightness = mMaxBrightness;
+        }
         if (mMaxBrightness == desiredMaxBrightness) {
             mPendingMaxBrightness = mMaxBrightness;
             mPendingTransitionRate = CUSTOM_ANIMATION_RATE_NOT_SET;
@@ -313,13 +332,19 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
             mHandler.removeCallbacks(mDebouncer);
         } else if (mPendingMaxBrightness != desiredMaxBrightness) {
             mPendingMaxBrightness = desiredMaxBrightness;
+            int direction = Float.compare(mPendingMaxBrightness, mMaxBrightness);
             long debounceTime;
-            if (mPendingMaxBrightness > mMaxBrightness) {
+            if (direction > 0) {
                 debounceTime = data.brightnessIncreaseDebounceMillis;
                 mPendingTransitionRate = data.screenBrightnessRampIncrease;
             } else {
                 debounceTime = data.brightnessDecreaseDebounceMillis;
                 mPendingTransitionRate = data.screenBrightnessRampDecrease;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (mLastCapDirection != 0 && direction != mLastCapDirection
+                    && (now - mLastCapChangeTimeMs) < REVERSAL_COOLDOWN_MILLIS) {
+                debounceTime = Math.max(debounceTime, REVERSAL_COOLDOWN_MILLIS);
             }
 
             mHandler.removeCallbacks(mDebouncer);
@@ -327,6 +352,18 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
         }
         // do nothing if expectedMaxBrightness == mDesiredMaxBrightness
         // && expectedMaxBrightness != mMaxBrightness
+    }
+
+    private boolean isBoundaryEndpoint(float limit) {
+        if (limit == PowerManager.BRIGHTNESS_MAX) {
+            return true;
+        }
+        if (mSortedLimitPoints == null || mSortedLimitPoints.length == 0) {
+            return false;
+        }
+        return BrightnessSynchronizer.floatEquals(limit, mSortedLimitPoints[0])
+                || BrightnessSynchronizer.floatEquals(
+                        limit, mSortedLimitPoints[mSortedLimitPoints.length - 1]);
     }
 
     // Called in DisplayControllerHandler
@@ -379,25 +416,54 @@ public class HdrBrightnessModifier implements BrightnessStateModifier,
     }
 
     // Called in DisplayControllerHandler
+    private void buildSortedLimitTable(@Nullable HdrBrightnessData data) {
+        if (data == null || data.maxBrightnessLimits.isEmpty()) {
+            mSortedLuxPoints = null;
+            mSortedLimitPoints = null;
+            return;
+        }
+        TreeMap<Float, Float> sorted = new TreeMap<>(data.maxBrightnessLimits);
+        int count = sorted.size();
+        mSortedLuxPoints = new float[count];
+        mSortedLimitPoints = new float[count];
+        int index = 0;
+        for (Map.Entry<Float, Float> entry : sorted.entrySet()) {
+            mSortedLuxPoints[index] = entry.getKey();
+            mSortedLimitPoints[index] = entry.getValue();
+            index++;
+        }
+    }
+
+    // Called in DisplayControllerHandler
     private float findBrightnessLimit(@Nullable HdrBrightnessData data, float ambientLux) {
-        if (data == null) {
+        if (data == null || ambientLux == INVALID_LUX
+                || mSortedLuxPoints == null || mSortedLuxPoints.length == 0) {
             return PowerManager.BRIGHTNESS_MAX;
         }
-        if (ambientLux == INVALID_LUX) {
-            return PowerManager.BRIGHTNESS_MAX;
+        int count = mSortedLuxPoints.length;
+        if (count == 1) {
+            return ambientLux >= mSortedLuxPoints[0]
+                    ? PowerManager.BRIGHTNESS_MAX : mSortedLimitPoints[0];
         }
-        float foundAmbientBoundary = Float.MAX_VALUE;
-        float foundMaxBrightness = PowerManager.BRIGHTNESS_MAX;
-        for (Map.Entry<Float, Float> brightnessPoint :
-                data.maxBrightnessLimits.entrySet()) {
-            float ambientBoundary = brightnessPoint.getKey();
-            // find ambient lux upper boundary closest to current ambient lux
-            if (ambientBoundary > ambientLux && ambientBoundary < foundAmbientBoundary) {
-                foundMaxBrightness = brightnessPoint.getValue();
-                foundAmbientBoundary = ambientBoundary;
+        if (ambientLux <= mSortedLuxPoints[0]) {
+            return mSortedLimitPoints[0];
+        }
+        if (ambientLux >= mSortedLuxPoints[count - 1]) {
+            return mSortedLimitPoints[count - 1];
+        }
+        for (int i = 0; i < count - 1; i++) {
+            if (ambientLux < mSortedLuxPoints[i + 1]) {
+                float loLux = Math.max(mSortedLuxPoints[i], 1e-3f);
+                float hiLux = Math.max(mSortedLuxPoints[i + 1], loLux + 1e-3f);
+                float curLux = Math.max(ambientLux, loLux);
+                float t = (float) ((Math.log10(curLux) - Math.log10(loLux))
+                        / (Math.log10(hiLux) - Math.log10(loLux)));
+                t = Math.max(0f, Math.min(1f, t));
+                return mSortedLimitPoints[i]
+                        + t * (mSortedLimitPoints[i + 1] - mSortedLimitPoints[i]);
             }
         }
-        return foundMaxBrightness;
+        return mSortedLimitPoints[count - 1];
     }
 
     // Called in DisplayControllerHandler
