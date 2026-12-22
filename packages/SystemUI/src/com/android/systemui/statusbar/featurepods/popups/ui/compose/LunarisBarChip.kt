@@ -396,7 +396,7 @@ private fun LunarisBarChipContent(
         statusGlowEnabled &&
             (media != null ||
                 event?.kind == SystemEventKind.Notification ||
-                (event?.kind == SystemEventKind.Ongoing && !event.isNavigation))
+                (event?.kind == SystemEventKind.Ongoing && event.live == null))
     val statusGlowShades =
         rememberLunarisBarGlowShades(
             enabled = dynamicGlowEnabled,
@@ -423,7 +423,7 @@ private fun LunarisBarChipContent(
             viewModel.popupContent is PopupContentModel.Alarm -> Color(0xFFFF6B63)
             viewModel.popupContent is PopupContentModel.Flashlight -> IosColors.Yellow
             event?.kind == SystemEventKind.Vpn -> IosColors.Indigo
-            event?.kind == SystemEventKind.Ongoing && event.isNavigation -> IosColors.Blue
+            event?.live != null -> event.live.type.accent
             viewModel.popupContent is PopupContentModel.LiveScore -> Color(0xFF6EE787)
             event?.kind == SystemEventKind.Notification ||
                 event?.kind == SystemEventKind.Ongoing -> statusGlowShades?.light ?: Color.White
@@ -926,22 +926,32 @@ private fun LunarisBarChipContent(
                                 rememberChipText(viewModel)
                             else -> viewModel.chipText
                         }
-                    if (!value.isNullOrBlank())
+                    val valueColor = if (ownRight) rightPalette.second else colors.miniContent
+                    val valueModifier =
+                        Modifier.widthIn(max = 116.dp)
+                            .then(
+                                if (ownRight)
+                                    Modifier.background(rightPalette.first, rightShape)
+                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                else Modifier
+                            )
+                            .padding(end = 5.dp)
+                    if (event?.live != null)
+                        LiveActivityChipText(
+                            live = event.live,
+                            fallback = value,
+                            color = valueColor,
+                            animated = mainContentVisible && !measuring && !isShadeCollapsed,
+                            modifier = valueModifier,
+                        )
+                    else if (!value.isNullOrBlank())
                         Text(
                             value,
-                            color = if (ownRight) rightPalette.second else colors.miniContent,
+                            color = valueColor,
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier =
-                                Modifier.widthIn(max = 116.dp)
-                                    .then(
-                                        if (ownRight)
-                                            Modifier.background(rightPalette.first, rightShape)
-                                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                                        else Modifier
-                                    )
-                                    .padding(end = 5.dp),
+                            modifier = valueModifier,
                         )
                 }
                 if (!companion && pageCount > 1) {

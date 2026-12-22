@@ -106,7 +106,7 @@ internal fun lunarisBarExpandedRadiusDp(
                     if (isIncoming) 44.dp else 38.dp
                 }
                 SystemEventKind.Ongoing ->
-                    if (!content.isNavigation && (content.progress != null || content.indeterminate))
+                    if (content.live == null && (content.progress != null || content.indeterminate))
                         44.dp
                     else 38.dp
                 SystemEventKind.Notification -> 38.dp

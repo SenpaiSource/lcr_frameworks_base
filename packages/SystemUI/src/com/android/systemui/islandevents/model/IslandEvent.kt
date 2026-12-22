@@ -164,11 +164,13 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val actions: List<NotificationAction> = emptyList(),
         val progress: Float = -1f,
         val isIndeterminate: Boolean = false,
+        val live: LiveActivityInfo? = null,
     ) : IslandEvent(priority = 72, id = "promoted_${sbn.key}") {
         override val owner: IslandEventOwner
             get() = IslandEventOwner(sbn)
 
-        override fun withoutDrawables() = copy(appIcon = null)
+        override fun withoutDrawables() =
+            copy(appIcon = null, live = live?.withoutDrawables())
     }
 
     data class Sports(

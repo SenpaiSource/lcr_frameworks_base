@@ -42,4 +42,16 @@
     <string name="lunaris_bar_record_call">Record</string>
     <string name="lunaris_bar_stop_recording">Stop recording</string>
     <string name="lunaris_bar_message">Message</string>
+    <string name="lunaris_bar_live_confirmed">Confirmed</string>
+    <string name="lunaris_bar_live_preparing">Preparing</string>
+    <string name="lunaris_bar_live_on_the_way">On the way</string>
+    <string name="lunaris_bar_live_delivered">Delivered</string>
+    <string name="lunaris_bar_live_finding">Finding driver</string>
+    <string name="lunaris_bar_live_picking_up">Driver on the way</string>
+    <string name="lunaris_bar_live_in_trip">On trip</string>
+    <string name="lunaris_bar_live_arrived">Driver is here</string>
+    <string name="lunaris_bar_live_time">Time</string>
+    <string name="lunaris_bar_live_distance">Distance</string>
+    <string name="lunaris_bar_live_arrival">Arrival</string>
+    <string name="lunaris_bar_live_pin">PIN</string>
 </resources>

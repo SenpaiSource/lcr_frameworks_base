@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.featurepods.popups.ui.model
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
+import com.android.systemui.islandevents.model.LiveActivityInfo
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.statusbar.featurepods.alarm.shared.model.AlarmPopupModel
 import com.android.systemui.statusbar.featurepods.flashlight.shared.model.FlashlightPopupModel
@@ -115,7 +116,7 @@ sealed interface PopupContentModel {
         val reply: NotificationReplyModel? = null,
         val recordingStartTimeMs: Long? = null,
         val recordingPausedDurationMs: Long = 0L,
-        val isNavigation: Boolean = false,
+        val live: LiveActivityInfo? = null,
         val ringerMode: Int? = null,
         val callPhoneNumber: String? = null,
         val callContactUri: String? = null,

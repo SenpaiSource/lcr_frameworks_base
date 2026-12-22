@@ -22,7 +22,9 @@ import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.islandevents.model.IslandEvent
+import com.android.systemui.islandevents.model.LiveActivityInfo
 import com.android.systemui.islandevents.shared.CallNotificationInfo
+import com.android.systemui.islandevents.shared.LiveActivityType
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
@@ -40,6 +42,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.NotificationReplyModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.statusbar.featurepods.popups.ui.model.labelRes
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import javax.inject.Inject
 
@@ -171,6 +174,7 @@ constructor(
         notificationCount: Int = 1,
         chargingDetails: List<ChargingDetailModel> = emptyList(),
     ): PopupChipModel.Shown? {
+        val live = (event as? IslandEvent.PromotedOngoing)?.live
         val ongoing =
             (event as? IslandEvent.PromotedOngoing)?.let {
                 ongoingActivityContent(
@@ -180,8 +184,6 @@ constructor(
                     appName = it.appName,
                     progress = it.progress.takeIf { progress -> progress >= 0f },
                     indeterminate = it.isIndeterminate,
-                    navigation =
-                        it.sbn.notification.category == android.app.Notification.CATEGORY_NAVIGATION,
                 )
             }
         val kind =
@@ -617,17 +619,18 @@ constructor(
                 is IslandEvent.PromotedOngoing -> {
                     iconRes = R.drawable.dynamic_island_notification
                     appName = event.appName
-                    val navigation =
-                        event.sbn.notification.category ==
-                            android.app.Notification.CATEGORY_NAVIGATION
-                    chipDrawable = if (navigation) event.appIcon else loadAppIcon(event.sbn)?.drawable
+                    val navigation = live?.type == LiveActivityType.Navigation
+                    val launcherIcon = if (navigation) null else loadAppIcon(event.sbn)
+                    chipDrawable = if (navigation) event.appIcon else launcherIcon?.drawable
+                    appIcon = launcherIcon.takeIf { live != null }
                     indeterminate = !navigation && event.isIndeterminate
                     icon = event.appIcon
                     notificationActions(event.actions)
                     open(event.sbn.notification.contentIntent)
                     progress = event.progress.takeIf { !navigation && it >= 0f }
-                    prominentText = ongoing?.prominentText
-                    checkNotNull(ongoing).title to ongoing.text
+                    prominentText = live?.content?.let { it.distance ?: it.eta }
+                    if (live != null) live.content.headline to live.content.detail
+                    else checkNotNull(ongoing).title to ongoing.text
                 }
                 is IslandEvent.Timer -> {
                     icon = event.appIcon
@@ -717,7 +720,9 @@ constructor(
                             progress != null -> "${(progress.coerceIn(0f, 1f) * 100).toInt()}%"
                             else -> notificationCount.toString()
                         }
-                    is IslandEvent.PromotedOngoing -> ongoing?.chipText
+                    is IslandEvent.PromotedOngoing ->
+                        if (live != null) live.chipText(event.shortText, ongoing?.chipText)
+                        else ongoing?.chipText
                     is IslandEvent.Bluetooth -> null
                     is IslandEvent.Hotspot -> event.numDevices.toString()
                     else -> title
@@ -769,11 +774,7 @@ constructor(
                         (event as? IslandEvent.AudioRecording)?.startTimeMs,
                     recordingPausedDurationMs =
                         (event as? IslandEvent.AudioRecording)?.pausedDurationMs ?: 0L,
-                    isNavigation =
-                        (event as? IslandEvent.PromotedOngoing)
-                            ?.sbn
-                            ?.notification
-                            ?.category == Notification.CATEGORY_NAVIGATION,
+                    live = live,
                     ringerMode = (event as? IslandEvent.RingerMode)?.mode,
                     callPhoneNumber = callPhoneNumber,
                     callContactUri = callContactUri,
@@ -784,6 +785,21 @@ constructor(
                 ),
         )
     }
+
+    private fun LiveActivityInfo.chipText(shortText: String, fallback: String?): String? =
+        when (type) {
+            LiveActivityType.Navigation ->
+                content.distance
+                    ?: shortText.trim().ifEmpty { null }
+                    ?: content.eta
+                    ?: content.headline
+            LiveActivityType.Delivery,
+            LiveActivityType.Ride ->
+                content.eta
+                    ?: shortText.trim().ifEmpty { null }
+                    ?: content.stage?.let { context.getString(it.labelRes) }
+                    ?: fallback
+        }
 
     private fun extractDialablePhoneNumber(raw: String?): String? {
         val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
