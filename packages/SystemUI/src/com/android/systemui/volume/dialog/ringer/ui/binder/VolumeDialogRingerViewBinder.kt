@@ -52,6 +52,7 @@ import com.android.systemui.volume.dialog.ringer.ui.viewmodel.RingerViewModelSta
 import com.android.systemui.volume.dialog.ringer.ui.viewmodel.VolumeDialogRingerDrawerViewModel
 import com.android.systemui.volume.dialog.ui.binder.ViewBinder
 import com.android.systemui.volume.dialog.ui.utils.suspendAnimate
+import com.android.systemui.volume.dialog.ui.view.VolumeDialogBackgroundView
 import com.android.systemui.volume.dialog.ui.viewmodel.VolumeDialogViewModel
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import javax.inject.Inject
@@ -149,9 +150,11 @@ constructor(
             backgroundAnimationProgress = it
         }
         drawerContainer.setTransitionListener(ringerDrawerTransitionListener)
-
         volumeDialogBackgroundView.updateBackground()
         ringerBackgroundView.updateBackground()
+        if (volumeDialogBackgroundView is VolumeDialogBackgroundView) {
+            volumeDialogBackgroundView.setRingerBackgroundView(ringerBackgroundView)
+        }
         launchTraced("VDRVB#addTouchableBounds") {
             dialogViewModel.addTouchableBounds(ringerBackgroundView)
         }
@@ -204,7 +207,10 @@ constructor(
                             )
                             (layers.getDrawable(1) as GradientDrawable).cornerRadii =
                                 bottomCornerRadii
-                        } else {
+                        } else if (
+                            (volumeDialogBackgroundView as? VolumeDialogBackgroundView)
+                                ?.isBlurActive() != true
+                        ) {
                             (volumeDialogBackgroundView.background as GradientDrawable)
                                 .cornerRadii = bottomCornerRadii
                         }
