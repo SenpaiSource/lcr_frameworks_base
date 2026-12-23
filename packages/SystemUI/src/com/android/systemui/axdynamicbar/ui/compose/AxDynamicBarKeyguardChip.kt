@@ -1664,7 +1664,7 @@ private fun actionsFor(event: IslandEvent, context: Context): List<ChipAction> =
         ChipAction(ActionIcon.SKIP_NEXT) { vm, _, _ -> vm.skipNext() },
     )
     is IslandEvent.AudioRecording -> {
-        val classified = event.actions.map { it to it.action.classify(context, it.action.actionIntent?.creatorPackage ?: context.packageName) }
+        val classified = event.actions.map { it to it.classifyRecording(context) }
         val pauseResume = classified.firstOrNull { (_, k) -> k == NotificationActionType.PAUSE || k == NotificationActionType.RESUME }?.first
         val stop = classified.firstOrNull { (_, k) -> k == NotificationActionType.STOP || k == NotificationActionType.DELETE }?.first
         listOfNotNull(

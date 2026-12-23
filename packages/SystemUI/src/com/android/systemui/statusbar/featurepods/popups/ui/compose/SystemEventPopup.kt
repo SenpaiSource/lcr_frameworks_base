@@ -467,32 +467,29 @@ private fun IosRecordingPopup(
 ) {
     val startMs = model.recordingStartTimeMs
     val isRecording = model.pulse
-    var elapsedMs by
-        remember(startMs, model.recordingPausedDurationMs) {
-            mutableLongStateOf(
-                if (startMs != null)
-                    (System.currentTimeMillis() - startMs - model.recordingPausedDurationMs)
-                        .coerceAtLeast(0L)
-                else 0L
-            )
+    val pausedAtMs = model.recordingPausedAtMs
+    val pausedDurationMs = model.recordingPausedDurationMs
+    fun currentElapsedSeconds(): Long =
+        if (startMs == null) 0L
+        else
+            ((pausedAtMs ?: System.currentTimeMillis()) - startMs - pausedDurationMs)
+                .coerceAtLeast(0L) / 1000L
+    var totalSeconds by
+        remember(startMs, pausedDurationMs, pausedAtMs) {
+            mutableLongStateOf(currentElapsedSeconds())
         }
-    LaunchedEffect(startMs, isRecording, model.recordingPausedDurationMs) {
+    LaunchedEffect(startMs, isRecording, pausedDurationMs, pausedAtMs) {
         if (startMs == null) return@LaunchedEffect
-        elapsedMs =
-            (System.currentTimeMillis() - startMs - model.recordingPausedDurationMs)
-                .coerceAtLeast(0L)
+        totalSeconds = currentElapsedSeconds()
         if (isRecording) {
             while (true) {
                 delay(500L)
-                elapsedMs =
-                    (System.currentTimeMillis() - startMs - model.recordingPausedDurationMs)
-                        .coerceAtLeast(0L)
+                totalSeconds = currentElapsedSeconds()
             }
         }
     }
     val timeText =
         if (startMs != null) {
-            val totalSeconds = elapsedMs / 1000L
             val hrs = totalSeconds / 3600L
             val mins = (totalSeconds % 3600L) / 60L
             val secs = totalSeconds % 60L
@@ -502,17 +499,21 @@ private fun IosRecordingPopup(
             model.prominentText ?: model.title
         }
 
-    val stopAction =
-        model.actions.firstOrNull {
-            val l = it.label.lowercase()
-            l.contains("stop") || l.contains("save") || l.contains("done") || l.contains("finish")
-        } ?: model.actions.lastOrNull()
     val pauseAction =
         model.actions.firstOrNull {
-            it != stopAction &&
-                (it.label.contains("pause", ignoreCase = true) ||
-                    it.label.contains("resume", ignoreCase = true))
+            it.role == PopupActionRole.PauseRecording || it.role == PopupActionRole.ResumeRecording
         }
+    val stopAction =
+        model.actions.firstOrNull { it.role == PopupActionRole.StopRecording }
+            ?: model.actions.firstOrNull {
+                val l = it.label.lowercase()
+                it != pauseAction &&
+                    (l.contains("stop") ||
+                        l.contains("save") ||
+                        l.contains("done") ||
+                        l.contains("finish"))
+            }
+            ?: model.actions.lastOrNull { it != pauseAction }
 
     Row(
         modifier =
@@ -541,7 +542,7 @@ private fun IosRecordingPopup(
             maxLines = 1,
         )
         pauseAction?.let { action ->
-            val showPlay = !isRecording || action.label.contains("resume", ignoreCase = true)
+            val showPlay = !isRecording || action.role == PopupActionRole.ResumeRecording
             IosCircleButton(
                 icon = if (showPlay) Icons.Filled.PlayArrow else Icons.Filled.Pause,
                 contentDescription = action.label,

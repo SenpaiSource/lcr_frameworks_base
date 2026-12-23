@@ -228,7 +228,14 @@ constructor(
         fun notificationActions(items: List<IslandEvent.NotificationAction>) {
             items.forEach { item ->
                 send(item.action.actionIntent, item.action.isAuthenticationRequired)?.let {
-                    actions += PopupActionModel(item.label.toString(), it)
+                    val role =
+                        when (item.recordingControl) {
+                            IslandEvent.RecordingControl.PAUSE -> PopupActionRole.PauseRecording
+                            IslandEvent.RecordingControl.RESUME -> PopupActionRole.ResumeRecording
+                            IslandEvent.RecordingControl.STOP -> PopupActionRole.StopRecording
+                            null -> PopupActionRole.Default
+                        }
+                    actions += PopupActionModel(item.label.toString(), it, role = role)
                 }
             }
         }
@@ -725,6 +732,7 @@ constructor(
                         else ongoing?.chipText
                     is IslandEvent.Bluetooth -> null
                     is IslandEvent.Hotspot -> event.numDevices.toString()
+                    is IslandEvent.AudioRecording -> if (pulse) title else prominentText
                     else -> title
                 },
             callStartTimeMs = callStartTimeMs,
@@ -774,6 +782,7 @@ constructor(
                         (event as? IslandEvent.AudioRecording)?.startTimeMs,
                     recordingPausedDurationMs =
                         (event as? IslandEvent.AudioRecording)?.pausedDurationMs ?: 0L,
+                    recordingPausedAtMs = (event as? IslandEvent.AudioRecording)?.pausedAtMs,
                     live = live,
                     ringerMode = (event as? IslandEvent.RingerMode)?.mode,
                     callPhoneNumber = callPhoneNumber,

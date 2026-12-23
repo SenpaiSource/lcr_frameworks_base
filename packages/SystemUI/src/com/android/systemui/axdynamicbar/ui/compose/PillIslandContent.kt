@@ -1342,15 +1342,11 @@ private fun AudioRecText(event: IslandEvent.AudioRecording, modifier: Modifier, 
             LaunchedEffect(event.startTimeMs, event.state, event.pausedDurationMs) {
                 if (event.state == RecordingState.RECORDING) {
                     while (true) {
-                        elapsedMs =
-                            (System.currentTimeMillis() - event.startTimeMs - event.pausedDurationMs)
-                                .coerceAtLeast(0L)
+                        elapsedMs = event.elapsedMs()
                         delay(1000)
                     }
                 } else {
-                    elapsedMs =
-                        (System.currentTimeMillis() - event.startTimeMs - event.pausedDurationMs)
-                            .coerceAtLeast(0L)
+                    elapsedMs = event.elapsedMs()
                 }
             }
             val color = overrideColor ?: eventStyleFor(event).accent

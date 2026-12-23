@@ -33,4 +33,7 @@ enum class PopupActionRole {
     CallMute,
     CallRecord,
     CallMessage,
+    PauseRecording,
+    ResumeRecording,
+    StopRecording,
 }
