@@ -92,6 +92,22 @@ internal fun LunarisBarPopupMotion(
 ) {
     val state = LocalLunarisBarState.current
     val notification = notificationChipId != null
+    if (chipId != null && !notification && state.morphs(popupContent)) {
+        LunarisBarMorphPopup(
+            isVisible = isVisible,
+            chipBoundsInScreen = chipBoundsInScreen,
+            topInsetPx = topInsetPx,
+            onDismissRequest = onDismissRequest,
+            onHidden = onHidden,
+            fastEnter = fastEnter,
+            popupContent = popupContent,
+            chipId = chipId,
+            compactOrigin = compactOrigin,
+            secondaryContent = secondaryContent,
+            content = content,
+        )
+        return
+    }
     val swipe =
         rememberNotificationPopupSwipe(
             notificationChipId,

@@ -79,6 +79,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -160,6 +161,8 @@ private fun LunarisBarChipContent(
     val state = LocalLunarisBarState.current
     val settings = state.settings
     val original = state.useOriginalMotion && !measuring
+    val morph = state.morphs(viewModel.popupContent) && !measuring
+    val morphState = LocalLunarisBarMorphState.current
     val originalPopup = LocalLunarisBarOriginalPopupState.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -230,18 +233,19 @@ private fun LunarisBarChipContent(
         (battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0) * 100 / batteryScale
     val temperature = (battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
     @Composable
-    fun batteryPart(key: String, fallback: Int) {
+    fun batteryPart(key: String, fallback: Int, modifier: Modifier = Modifier) {
         when (utility!!.integer(key, fallback, 0, 2)) {
             0 ->
                 CircularProgressIndicator(
                     progress = { batteryLevel / 100f },
-                    modifier = Modifier.size(20.dp),
+                    modifier = modifier.size(20.dp),
                     color = colors.miniContent,
                     strokeWidth = 3.dp,
                 )
             1 ->
                 Text(
                     "$batteryLevel%",
+                    modifier = modifier,
                     color = colors.miniContent,
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -250,6 +254,7 @@ private fun LunarisBarChipContent(
                     if (utility.enabled("fahrenheit", false))
                         "${(temperature * 1.8f + 32f).toInt()}°F"
                     else "${temperature.toInt()}°C",
+                    modifier = modifier,
                     color = colors.miniContent,
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -273,11 +278,14 @@ private fun LunarisBarChipContent(
         viewModel.isPopupShown ||
             (settings.isStackedCompact && popupAttached) ||
             (original && (popupAttached || originalHidden)) ||
+            (morph && popupAttached) ||
             (!state.alternativeAnimation &&
                 settings.animationStyle == LunarisBarSettings.ANIMATION_STYLE_COLOR_OS &&
                 !settings.isReducedMotion &&
                 popupAttached)
-    val originalContentActive = !original || (!hideForPopup && !resting)
+    val originalContentActive =
+        (!original || (!hideForPopup && !resting)) && !(morph && popupAttached)
+    if (morph) LunarisBarMorphPillEffect(viewModel.chipId, solid = !resting && !collapseForShade)
     val chipInteractive = !collapseForShade && (!original || !hideForPopup)
     val compactGlow = original && resting && originalExpansion != null
     val collapse by
@@ -286,6 +294,13 @@ private fun LunarisBarChipContent(
             else 1f,
             tween(if (settings.isReducedMotion) 0 else (240 / settings.animationSpeed).toInt()),
             label = "lunarisbar_compact",
+        )
+    val besideExpanded = morphState.isBesideExpanded(viewModel.chipId)
+    val besideAlpha by
+        animateFloatAsState(
+            if (besideExpanded) 0f else 1f,
+            tween(((if (besideExpanded) 120 else 200) / settings.animationSpeed).toInt()),
+            label = "lunarisbar_beside_expanded",
         )
     var rotation by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(
@@ -482,7 +497,9 @@ private fun LunarisBarChipContent(
             ),
         )
     val legacy =
-        if (state.alternativeAnimation && !settings.isReducedMotion && !measuring)
+        if (
+            state.alternativeAnimation && !settings.isReducedMotion && !measuring && !morph
+        )
             rememberDynamicIslandCollapseState(viewModel.isPopupShown, popupAttached)
         else null
     val artwork = media?.artworkIcon ?: viewModel.icons.firstOrNull()?.icon
@@ -593,9 +610,12 @@ private fun LunarisBarChipContent(
                     val reveal = if (original && popupAttached) returning else collapse
                     alpha =
                         if (legacy != null) 1f
+                        else if (morph)
+                            if (morphState.coveredChipId == viewModel.chipId) 0f else 1f
                         else if (original && popupAttached) returning
                         else if (settings.enabled("mini_fade", true)) reveal
                         else if (hideForPopup) 0f else 1f
+                    alpha *= besideAlpha
                     if (original) {
                         val rebound = 4f * returning * (1f - returning)
                         scaleX =
@@ -606,7 +626,8 @@ private fun LunarisBarChipContent(
                                 (1f - 0.018f * press - 0.012f * rebound)
                     } else {
                         scaleX =
-                            appear.value * (if (legacy != null) 1f else 0.78f + 0.22f * collapse)
+                            appear.value *
+                                (if (legacy != null || morph) 1f else 0.78f + 0.22f * collapse)
                         scaleY = scaleX
                     }
                     transformOrigin =
@@ -732,228 +753,285 @@ private fun LunarisBarChipContent(
                     )
                 )
             } else {
-                if (utility != null && (companion || utility.type != "battery")) {
-                    androidx.compose.material3.Icon(
-                        lunarisBarUtilityGlyph(utility.type),
-                        null,
-                        modifier = Modifier.size(iconSize).clip(shape),
-                        tint = colors.miniContent,
-                    )
-                } else if (companion) {
-                    if (
-                        !IosMinimalChipGlyph(
-                            viewModel = viewModel,
-                            size = iconSize,
-                            animated = mainContentVisible && !measuring && !isShadeCollapsed,
-                            batteryPercentOverride = bluetoothBatteryLevel,
-                        ) && artwork != null
-                    ) {
-                        Icon(
-                            artwork,
-                            modifier =
-                                Modifier.size(iconSize)
-                                    .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
-                                    .clip(shape),
-                            tint =
-                                if (statusIconTint != null) statusIconTint
-                                else if (media != null || viewModel.icons.firstOrNull()?.tint == false)
-                                    Color.Unspecified
-                                else colors.miniContent,
+                val equalizerShown =
+                    media != null &&
+                        !companion &&
+                        settings.enabled("media_mini", true) &&
+                        settings.integer("media_mini_right", 1, 0, 1) == 1 &&
+                        settings.isEqualizerEnabled &&
+                        media.isPlaying
+                val equalizerColor = if (ownMedia) rightPalette.second else colors.miniContent
+                @Composable
+                fun LeadingPart(modifier: Modifier) {
+                    if (utility != null && (companion || utility.type != "battery")) {
+                        androidx.compose.material3.Icon(
+                            lunarisBarUtilityGlyph(utility.type),
+                            null,
+                            modifier = modifier.size(iconSize).clip(shape),
+                            tint = colors.miniContent,
                         )
-                    }
-                } else if (utility?.type == "battery") batteryPart("battery_left", 0)
-                else if (
-                    (!styledFeature || settings.integer("left_content", 0, 0, 2) != 2) &&
-                        (media == null || settings.enabled("media_mini", true))
-                ) {
-                    val handledIosGlyph =
-                        !ownLeft &&
-                            IosMinimalChipGlyph(
+                    } else if (companion) {
+                        if (
+                            !IosMinimalChipGlyph(
                                 viewModel = viewModel,
                                 size = iconSize,
                                 animated = mainContentVisible && !measuring && !isShadeCollapsed,
                                 batteryPercentOverride = bluetoothBatteryLevel,
-                                showRingNumber = false,
-                            )
-                    if (!handledIosGlyph && artwork != null) {
-                        Icon(
-                            artwork,
-                            modifier =
-                                Modifier.size(iconSize)
-                                    .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
-                                    .graphicsLayer { rotationZ = if (media != null) rotation else 0f }
-                                    .clip(shape)
-                                    .then(
-                                        if (ownLeft) Modifier.background(leftPalette.first, shape)
-                                        else Modifier
+                                modifier = modifier,
+                            ) && artwork != null
+                        ) {
+                            Icon(
+                                artwork,
+                                modifier =
+                                    modifier
+                                        .size(iconSize)
+                                        .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                        .clip(shape),
+                                tint =
+                                    if (statusIconTint != null) statusIconTint
+                                    else if (
+                                        media != null ||
+                                            viewModel.icons.firstOrNull()?.tint == false
                                     )
-                                    .then(
-                                        if (
-                                            media != null && settings.enabled("media_thin_border", true)
+                                        Color.Unspecified
+                                    else colors.miniContent,
+                            )
+                        }
+                    } else if (utility?.type == "battery") batteryPart("battery_left", 0, modifier)
+                    else if (
+                        (!styledFeature || settings.integer("left_content", 0, 0, 2) != 2) &&
+                            (media == null || settings.enabled("media_mini", true))
+                    ) {
+                        val handledIosGlyph =
+                            !ownLeft &&
+                                IosMinimalChipGlyph(
+                                    viewModel = viewModel,
+                                    size = iconSize,
+                                    animated =
+                                        mainContentVisible && !measuring && !isShadeCollapsed,
+                                    batteryPercentOverride = bluetoothBatteryLevel,
+                                    showRingNumber = false,
+                                    modifier = modifier,
+                                )
+                        if (!handledIosGlyph && artwork != null) {
+                            Icon(
+                                artwork,
+                                modifier =
+                                    modifier
+                                        .size(iconSize)
+                                        .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                        .graphicsLayer {
+                                            rotationZ = if (media != null) rotation else 0f
+                                        }
+                                        .clip(shape)
+                                        .then(
+                                            if (ownLeft)
+                                                Modifier.background(leftPalette.first, shape)
+                                            else Modifier
                                         )
-                                            Modifier.border(
-                                                0.5.dp,
-                                                colors.miniContent.copy(alpha = 0.35f),
-                                                shape,
+                                        .then(
+                                            if (
+                                                media != null &&
+                                                    settings.enabled("media_thin_border", true)
                                             )
-                                        else Modifier
-                                    ),
-                            tint =
-                                if (statusIconTint != null) statusIconTint
-                                else if (media != null || viewModel.icons.firstOrNull()?.tint == false)
-                                    androidx.compose.ui.graphics.Color.Unspecified
-                                else if (ownLeft) leftPalette.second else colors.miniContent,
-                        )
+                                                Modifier.border(
+                                                    0.5.dp,
+                                                    colors.miniContent.copy(alpha = 0.35f),
+                                                    shape,
+                                                )
+                                            else Modifier
+                                        ),
+                                tint =
+                                    if (statusIconTint != null) statusIconTint
+                                    else if (
+                                        media != null ||
+                                            viewModel.icons.firstOrNull()?.tint == false
+                                    )
+                                        androidx.compose.ui.graphics.Color.Unspecified
+                                    else if (ownLeft) leftPalette.second else colors.miniContent,
+                            )
+                        }
                     }
                 }
+                @Composable
+                fun TrailingPart(modifier: Modifier, textInset: Dp = 5.dp) {
+                    if (!companion && media != null && settings.enabled("media_mini", true)) {
+                        val appIcon = media.appIcon
+                        if (equalizerShown) {
+                            if (measuring) {
+                                Spacer(modifier.size(width = 16.1.dp, height = 14.dp))
+                            } else {
+                                AudioReactiveBars(
+                                    isPlaying = !settings.isReducedMotion,
+                                    color = equalizerColor,
+                                    modifier = modifier,
+                                    artworkDrawable =
+                                        (media.artworkIcon as? IconModel.Loaded)?.drawable,
+                                    active =
+                                        !isShadeCollapsed &&
+                                            mainContentVisible &&
+                                            originalContentActive,
+                                )
+                            }
+                        } else if (appIcon != null) {
+                            Icon(
+                                appIcon,
+                                modifier =
+                                    modifier
+                                        .size(iconSize)
+                                        .clip(rightShape)
+                                        .then(
+                                            if (ownMedia) Modifier.background(rightPalette.first)
+                                            else Modifier
+                                        ),
+                                tint = androidx.compose.ui.graphics.Color.Unspecified,
+                            )
+                        }
+                    } else if (!companion && utility?.type == "battery") {
+                        batteryPart("battery_right", 1, modifier)
+                    } else if (!companion && utility?.type == "clock") {
+                        AndroidView(
+                            factory = { TextClock(it) },
+                            modifier = modifier,
+                            update = {
+                                it.format12Hour =
+                                    if (utility.enabled("seconds", false)) "h:mm:ss" else "h:mm"
+                                it.format24Hour =
+                                    if (utility.enabled("seconds", false)) "HH:mm:ss" else "HH:mm"
+                                it.timeZone =
+                                    utility.text("timezone", "").takeIf { zone ->
+                                        zone.isNotBlank()
+                                    }
+                                it.setTextColor(colors.miniContent.toArgb())
+                                it.textSize = 12f
+                            },
+                        )
+                    } else if (
+                        !companion &&
+                            styledFeature &&
+                            settings.integer("right_content", 0, 0, 3) == 1
+                    ) {
+                        (event?.icon ?: viewModel.icons.firstOrNull()?.icon)?.let {
+                            Icon(
+                                it,
+                                modifier =
+                                    modifier
+                                        .size(iconSize)
+                                        .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
+                                        .clip(rightShape)
+                                        .then(
+                                            if (ownRight) Modifier.background(rightPalette.first)
+                                            else Modifier
+                                        ),
+                                tint =
+                                    if (statusIconTint != null) statusIconTint
+                                    else if (it is IconModel.Loaded) Color.Unspecified
+                                    else if (ownRight) rightPalette.second else colors.miniContent,
+                            )
+                        }
+                    } else if (
+                        !companion &&
+                            event != null &&
+                            settings.integer("right_content", 0, 0, 3) == 2 &&
+                            progress != null
+                    ) {
+                        CircularProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = modifier.size(24.dp),
+                            color = if (ownRight) rightPalette.second else colors.miniContent,
+                            strokeWidth = 3.dp,
+                        )
+                    } else if (
+                        !companion &&
+                            (!styledFeature || settings.integer("right_content", 0, 0, 3) != 3)
+                    ) {
+                        val value =
+                            when {
+                                viewModel.popupContent is PopupContentModel.Flashlight ->
+                                    viewModel.chipText
+                                event?.kind ==
+                                    com.android.systemui.statusbar.featurepods.popups.ui.model
+                                        .SystemEventKind
+                                        .Timer -> rememberTimerText(event)
+                                event?.kind ==
+                                    com.android.systemui.statusbar.featurepods.popups.ui.model
+                                        .SystemEventKind
+                                        .Bluetooth -> bluetoothBatteryText
+                                event?.kind in
+                                    listOf(
+                                        com.android.systemui.statusbar.featurepods.popups.ui.model
+                                            .SystemEventKind
+                                            .Charging,
+                                        com.android.systemui.statusbar.featurepods.popups.ui.model
+                                            .SystemEventKind
+                                            .Notification,
+                                        com.android.systemui.statusbar.featurepods.popups.ui.model
+                                            .SystemEventKind
+                                            .Ongoing,
+                                        com.android.systemui.statusbar.featurepods.popups.ui.model
+                                            .SystemEventKind
+                                            .Hotspot,
+                                    ) -> viewModel.chipText
+                                viewModel.callStartTimeMs != null ||
+                                    viewModel.popupContent is PopupContentModel.Stopwatch ->
+                                    rememberChipText(viewModel)
+                                else -> viewModel.chipText
+                            }
+                        val valueColor = if (ownRight) rightPalette.second else colors.miniContent
+                        val valueModifier =
+                            if (ownRight)
+                                modifier
+                                    .widthIn(max = 116.dp)
+                                    .background(rightPalette.first, rightShape)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    .padding(end = 5.dp)
+                            else
+                                Modifier.widthIn(max = 111.dp + textInset)
+                                    .padding(end = textInset)
+                                    .then(modifier)
+                        if (event?.live != null)
+                            LiveActivityChipText(
+                                live = event.live,
+                                fallback = value,
+                                color = valueColor,
+                                animated = mainContentVisible && !measuring && !isShadeCollapsed,
+                                modifier = valueModifier,
+                            )
+                        else if (!value.isNullOrBlank())
+                            Text(
+                                value,
+                                color = valueColor,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = valueModifier,
+                            )
+                    }
+                }
+                LeadingPart(
+                    rememberLunarisBarMorphSource(
+                        chipId = viewModel.chipId,
+                        slot = LunarisBarMorphSlot.Leading,
+                        enabled = morph,
+                        contentScale =
+                            if (recording != null && (companion || !ownLeft)) 0.6f else 1f,
+                        rotation = { if (media != null && !companion) rotation else 0f },
+                        overlay = { LeadingPart(Modifier) },
+                    )
+                )
                 if (!companion && alignment == LunarisBarAlignment.CENTER) {
                     Spacer(Modifier.layoutId(LunarisBarCameraGap).width(cameraGap))
                 }
-                if (!companion && media != null && settings.enabled("media_mini", true)) {
-                    val appIcon = media.appIcon
-                    if (
-                        settings.integer("media_mini_right", 1, 0, 1) == 1 &&
-                            settings.isEqualizerEnabled &&
-                            media.isPlaying
-                    ) {
-                        if (measuring) {
-                            Spacer(Modifier.size(width = 16.1.dp, height = 14.dp))
-                        } else {
-                            AudioReactiveBars(
-                                isPlaying = !settings.isReducedMotion,
-                                color = if (ownMedia) rightPalette.second else colors.miniContent,
-                                artworkDrawable = (media.artworkIcon as? IconModel.Loaded)?.drawable,
-                                active =
-                                    !isShadeCollapsed &&
-                                        mainContentVisible &&
-                                        originalContentActive,
-                            )
-                        }
-                    } else if (appIcon != null) {
-                        Icon(
-                            appIcon,
-                            modifier =
-                                Modifier.size(iconSize)
-                                    .clip(rightShape)
-                                    .then(
-                                        if (ownMedia) Modifier.background(rightPalette.first)
-                                        else Modifier
-                                    ),
-                            tint = androidx.compose.ui.graphics.Color.Unspecified,
-                        )
-                    }
-                } else if (!companion && utility?.type == "battery") {
-                    batteryPart("battery_right", 1)
-                } else if (!companion && utility?.type == "clock") {
-                    AndroidView(
-                        factory = { TextClock(it) },
-                        update = {
-                            it.format12Hour =
-                                if (utility.enabled("seconds", false)) "h:mm:ss" else "h:mm"
-                            it.format24Hour =
-                                if (utility.enabled("seconds", false)) "HH:mm:ss" else "HH:mm"
-                            it.timeZone =
-                                utility.text("timezone", "").takeIf { zone -> zone.isNotBlank() }
-                            it.setTextColor(colors.miniContent.toArgb())
-                            it.textSize = 12f
-                        },
+                TrailingPart(
+                    rememberLunarisBarMorphSource(
+                        chipId = viewModel.chipId,
+                        slot = LunarisBarMorphSlot.Trailing,
+                        enabled = morph,
+                        overlay =
+                            if (equalizerShown && equalizerColor == colors.content) null
+                            else ({ TrailingPart(Modifier, 0.dp) }),
                     )
-                } else if (
-                    !companion && styledFeature && settings.integer("right_content", 0, 0, 3) == 1
-                ) {
-                    (event?.icon ?: viewModel.icons.firstOrNull()?.icon)?.let {
-                        Icon(
-                            it,
-                            modifier =
-                                Modifier.size(iconSize)
-                                    .lunarisBarStatusPulse(pulseIcon && mainContentVisible)
-                                    .clip(rightShape)
-                                    .then(
-                                        if (ownRight) Modifier.background(rightPalette.first)
-                                        else Modifier
-                                    ),
-                            tint =
-                                if (statusIconTint != null) statusIconTint
-                                else if (it is IconModel.Loaded) Color.Unspecified
-                                else if (ownRight) rightPalette.second else colors.miniContent,
-                        )
-                    }
-                } else if (
-                    !companion &&
-                        event != null &&
-                        settings.integer("right_content", 0, 0, 3) == 2 &&
-                        progress != null
-                ) {
-                    CircularProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
-                        modifier = Modifier.size(24.dp),
-                        color = if (ownRight) rightPalette.second else colors.miniContent,
-                        strokeWidth = 3.dp,
-                    )
-                } else if (
-                    !companion &&
-                        (!styledFeature || settings.integer("right_content", 0, 0, 3) != 3)
-                ) {
-                    val value =
-                        when {
-                            viewModel.popupContent is PopupContentModel.Flashlight ->
-                                viewModel.chipText
-                            event?.kind ==
-                                com.android.systemui.statusbar.featurepods.popups.ui.model
-                                    .SystemEventKind
-                                    .Timer -> rememberTimerText(event)
-                            event?.kind ==
-                                com.android.systemui.statusbar.featurepods.popups.ui.model
-                                    .SystemEventKind
-                                    .Bluetooth -> bluetoothBatteryText
-                            event?.kind in
-                                listOf(
-                                    com.android.systemui.statusbar.featurepods.popups.ui.model
-                                        .SystemEventKind
-                                        .Charging,
-                                    com.android.systemui.statusbar.featurepods.popups.ui.model
-                                        .SystemEventKind
-                                        .Notification,
-                                    com.android.systemui.statusbar.featurepods.popups.ui.model
-                                        .SystemEventKind
-                                        .Ongoing,
-                                    com.android.systemui.statusbar.featurepods.popups.ui.model
-                                        .SystemEventKind
-                                        .Hotspot,
-                                ) -> viewModel.chipText
-                            viewModel.callStartTimeMs != null ||
-                                viewModel.popupContent is PopupContentModel.Stopwatch ->
-                                rememberChipText(viewModel)
-                            else -> viewModel.chipText
-                        }
-                    val valueColor = if (ownRight) rightPalette.second else colors.miniContent
-                    val valueModifier =
-                        Modifier.widthIn(max = 116.dp)
-                            .then(
-                                if (ownRight)
-                                    Modifier.background(rightPalette.first, rightShape)
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                else Modifier
-                            )
-                            .padding(end = 5.dp)
-                    if (event?.live != null)
-                        LiveActivityChipText(
-                            live = event.live,
-                            fallback = value,
-                            color = valueColor,
-                            animated = mainContentVisible && !measuring && !isShadeCollapsed,
-                            modifier = valueModifier,
-                        )
-                    else if (!value.isNullOrBlank())
-                        Text(
-                            value,
-                            color = valueColor,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = valueModifier,
-                        )
-                }
+                )
                 if (!companion && pageCount > 1) {
                     Box(
                         Modifier.size(4.dp)

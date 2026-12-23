@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -237,6 +238,7 @@ private fun LunarisBarPopupWindow(
             fastEnter = unlock,
             useRedesignedMediaBackground =
                 !settings.isStackedCompact &&
+                    !LocalLunarisBarState.current.useMorphMotion &&
                     LocalLunarisBarState.current.alternativeMedia &&
                     (viewModel.popupContent as? PopupContentModel.Media)?.useRedesignedMedia ==
                         true,
@@ -384,10 +386,14 @@ private fun LunarisBarPopupWindow(
                         label = "island_popup_pager",
                     ) { chip ->
                         key(chip.chipId) {
-                            IslandPopupContent(chip) { expanded ->
-                                if (chip.chipId == currentChipId)
-                                    notificationReplyExpanded = expanded
-                                chip.onNotificationPopupReplyChanged(expanded)
+                            CompositionLocalProvider(
+                                LocalLunarisBarMorphChipId provides chip.chipId
+                            ) {
+                                IslandPopupContent(chip) { expanded ->
+                                    if (chip.chipId == currentChipId)
+                                        notificationReplyExpanded = expanded
+                                    chip.onNotificationPopupReplyChanged(expanded)
+                                }
                             }
                         }
                     }
@@ -417,7 +423,14 @@ private fun IslandPopupContent(
         is PopupContentModel.Media -> {
             val model = popupContent.model
             val seekBarStyle = popupContent.seekBarStyle
-            if (!LocalLunarisBarState.current.alternativeMedia) {
+            if (LocalLunarisBarState.current.useMorphMotion) {
+                LunarisBarCompactMediaPopup(
+                    model = model,
+                    seekBarStyle = seekBarStyle,
+                    onDismiss = viewModel.hidePopup,
+                    morph = true,
+                )
+            } else if (!LocalLunarisBarState.current.alternativeMedia) {
                 LunarisBarMediaPopup(model = model, seekBarStyle = seekBarStyle)
             } else if (popupContent.useRedesignedMedia) {
                 RedesignedMediaPopup(model = model, seekBarStyle = seekBarStyle)

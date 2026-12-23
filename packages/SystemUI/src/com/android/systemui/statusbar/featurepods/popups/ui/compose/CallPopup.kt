@@ -293,6 +293,7 @@ private fun IncomingCallIosBanner(
             contactPhoto = contactPhoto,
             preferContactPhoto = !model.callHasRealPhoto,
             size = avatarSize,
+            modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -436,6 +437,7 @@ private fun ActiveCallIosCard(
                 contactPhoto = contactPhoto,
                 preferContactPhoto = !model.callHasRealPhoto,
                 size = if (compact) 42.dp else 46.dp,
+                modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -622,12 +624,13 @@ private fun CallAvatar(
     contactPhoto: Bitmap?,
     preferContactPhoto: Boolean,
     size: Dp,
+    modifier: Modifier = Modifier,
 ) {
     val neutral = iosNeutralContainer()
     val primary = iosPrimaryText()
     val showContactBitmap = contactPhoto != null && (preferContactPhoto || icon == null)
     Box(
-        modifier = Modifier.size(size).clip(CircleShape).background(neutral),
+        modifier = modifier.size(size).clip(CircleShape).background(neutral),
         contentAlignment = Alignment.Center,
     ) {
         when {
