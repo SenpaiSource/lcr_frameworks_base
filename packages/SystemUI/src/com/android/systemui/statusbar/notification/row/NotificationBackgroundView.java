@@ -461,7 +461,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     }
 
     private boolean shouldDrawFallbackBackground(boolean drewAxBlur) {
-        return !drewAxBlur && (!mAxBlurEnabled || !mAxBlurRenderer.isCrossWindowBlurActive());
+        return !drewAxBlur;
     }
 
     @Override
