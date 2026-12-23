@@ -659,7 +659,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     public void setTint(int tintColor) {
         if (mIsBlurSupported || mCosTileBackgroundEnabled) {
-            mSolidFill.setColor(tintColor);
+            mSolidFill.setColor(tintColor != 0 ? tintColor : mNormalColor);
         } else {
             mSolidFill.setTintMode(PorterDuff.Mode.SRC_ATOP);
             mSolidFill.setTint(tintColor);

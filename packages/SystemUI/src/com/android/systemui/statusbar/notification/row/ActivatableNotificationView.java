@@ -379,7 +379,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         if (color != mCurrentBackgroundTint || mBackgroundTintNeedsUpdate) {
             mCurrentBackgroundTint = color;
             if (notificationBackgroundTintOptimization() && color == mNormalColor
-                    && !mUseCosTileBackground) {
+                    && !mUseCosTileBackground && !mUseTransparent) {
                 // We don't need to tint a normal notification
                 color = 0;
             }
