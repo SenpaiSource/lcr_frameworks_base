@@ -120,7 +120,11 @@ fun StatusBarDynamicIslandContainer(
 ) {
     LunarisBarTheme {
         val originalPopup = remember { LunarisBarOriginalPopupState() }
-        CompositionLocalProvider(LocalLunarisBarOriginalPopupState provides originalPopup) {
+        val morph = remember { LunarisBarMorphState() }
+        CompositionLocalProvider(
+            LocalLunarisBarOriginalPopupState provides originalPopup,
+            LocalLunarisBarMorphState provides morph,
+        ) {
             LunarisBarContainer(
                 chips,
                 onMediaControlPopupVisibilityChanged,
@@ -649,16 +653,20 @@ private fun LunarisBarContainer(
                     if (stackedModeActive) {
                         liveStackedChips.ifEmpty { retainedStackedChips }
                     } else emptyList()
+                val chipIsCompanion =
+                    anchoredChip.chipId == measuredCompanionChipId &&
+                        anchoredChip.chipId != measuredMainChipId
                 StatusBarPopup(
                     viewModel = rememberLaunchableChip(shownChip ?: anchoredChip),
                     isVisible = popupVisible,
-                    chipIsCompanion =
-                        anchoredChip.chipId == measuredCompanionChipId &&
-                            anchoredChip.chipId != measuredMainChipId,
+                    chipIsCompanion = chipIsCompanion,
                     chipBoundsInScreen =
                         if (state.useOriginalMotion && !popupVisible) {
                             (if (anchoredChip.chipId == measuredCompanionChipId) companionChipBounds
                             else mainChipBounds) ?: popupOriginBounds
+                        } else if (state.morphs(anchoredChip.popupContent) && !popupVisible) {
+                            (if (chipIsCompanion) companionChipBounds else mainChipBounds)
+                                ?: popupOriginBounds
                         } else popupOriginBounds,
                     canPage = chips.size > 1 && !stackedModeActive,
                     pageDirection = lastDirection,

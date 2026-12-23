@@ -75,7 +75,7 @@ internal fun LunarisBarCompactPopupContent(
         is PopupContentModel.Utility ->
             LunarisBarUtilityCard(popupContent.card, onDismiss, compact = true)
         is PopupContentModel.Media ->
-            CompactMediaPopup(
+            LunarisBarCompactMediaPopup(
                 model = popupContent.model,
                 seekBarStyle = popupContent.seekBarStyle,
                 onDismiss = onDismiss,
@@ -107,10 +107,11 @@ internal fun LunarisBarCompactPopupContent(
 }
 
 @Composable
-private fun CompactMediaPopup(
+internal fun LunarisBarCompactMediaPopup(
     model: MediaControlChipModel,
     seekBarStyle: MediaSeekBarStyle,
     onDismiss: () -> Unit,
+    morph: Boolean = false,
 ) {
     val state = LocalLunarisBarState.current
     val settings = state.settings
@@ -122,8 +123,9 @@ private fun CompactMediaPopup(
     val playPauseAction = model.transportActions?.playOrPause ?: model.playOrPause
     val nextAction = model.transportActions?.nextOrCustom ?: model.nextAction
     val showSlider = settings.isSliderVisible && model.durationMs > 0L
+    val styled = !morph && !state.alternativeMedia
     val artShape =
-        if (!state.alternativeMedia) lunarisBarIconShape(settings.artworkShape)
+        if (styled) lunarisBarIconShape(settings.artworkShape)
         else RoundedCornerShape(12.dp)
     val openMediaApp: () -> Unit = {
         if (model.openAppFromIsland == null) onDismiss()
@@ -131,7 +133,7 @@ private fun CompactMediaPopup(
     }
 
     Box(Modifier.fillMaxWidth()) {
-        if (!state.alternativeMedia && artwork != null && settings.mediaBackground in 1..2) {
+        if (styled && artwork != null && settings.mediaBackground in 1..2) {
             AndroidView(
                 factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
                 update = { it.setImageDrawable(artwork) },
@@ -150,7 +152,7 @@ private fun CompactMediaPopup(
                         )
                     )
             )
-        } else if (!state.alternativeMedia && settings.mediaBackground in 3..4) {
+        } else if (styled && settings.mediaBackground in 3..4) {
             Box(
                 Modifier.matchParentSize()
                     .background(
@@ -179,6 +181,7 @@ private fun CompactMediaPopup(
                 Box(
                     modifier =
                         Modifier.size(50.dp)
+                            .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading)
                             .clip(artShape)
                             .background(colors.content.copy(alpha = 0.08f))
                             .clickable(
@@ -226,7 +229,8 @@ private fun CompactMediaPopup(
                 }
                 AudioReactiveBars(
                     isPlaying = model.isPlaying && !settings.isReducedMotion,
-                    color = accent,
+                    color = if (morph) colors.content else accent,
+                    modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
                     artworkDrawable = artwork,
                     barWidth = 2.dp,
                     maxBarHeight = 20.dp,
@@ -244,6 +248,19 @@ private fun CompactMediaPopup(
             Box(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             ) {
+                if (morph) {
+                    model.customActions
+                        .firstOrNull { it.icon != null }
+                        ?.let { action ->
+                            CompactMediaIconButton(
+                                action = action,
+                                iconTint = colors.content,
+                                size = 40.dp,
+                                iconSize = 22.dp,
+                                modifier = Modifier.align(Alignment.CenterStart),
+                            )
+                        }
+                }
                 Row(
                     modifier = Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
@@ -370,6 +387,7 @@ private fun CompactMediaIconButton(
     iconTint: Color,
     size: Dp,
     iconSize: Dp,
+    modifier: Modifier = Modifier,
     iconOverrideId: Int? = null,
 ) {
     val settings = LocalLunarisBarState.current.settings
@@ -385,7 +403,8 @@ private fun CompactMediaIconButton(
         }
     Box(
         modifier =
-            Modifier.size(size)
+            modifier
+                .size(size)
                 .clip(CircleShape)
                 .clickable(enabled = enabled) {
                     if (settings.isHapticsEnabled) {
