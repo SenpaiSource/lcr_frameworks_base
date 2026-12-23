@@ -248,6 +248,7 @@ import com.android.internal.accessibility.util.AccessibilityUtils;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.graphics.ColorUtils;
 import com.android.internal.inputmethod.EditableInputConnection;
+import com.android.internal.linkcleaner.LinkCleaner;
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.internal.util.ArrayUtils;
@@ -15344,6 +15345,7 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
     static final int ID_REDO = android.R.id.redo;
     static final int ID_CUT = android.R.id.cut;
     static final int ID_COPY = android.R.id.copy;
+    static final int ID_COPY_CLEAN = com.android.internal.R.id.copy_clean;
     static final int ID_PASTE = android.R.id.paste;
     static final int ID_SHARE = android.R.id.shareText;
     static final int ID_PASTE_AS_PLAIN_TEXT = android.R.id.pasteAsPlainText;
@@ -15370,6 +15372,41 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
 
             min = Math.max(0, Math.min(selStart, selEnd));
             max = Math.max(0, Math.max(selStart, selEnd));
+        }
+
+        if (id == ID_COPY_CLEAN) {
+            final int selStart = getSelectionStart();
+            final int selEnd = getSelectionEnd();
+            min = Math.max(0, Math.min(selStart, selEnd));
+            max = Math.max(0, Math.max(selStart, selEnd));
+            final Context context = getContext();
+            final Context appContext = context.getApplicationContext() != null
+                    ? context.getApplicationContext() : context;
+            final ClipboardManager clipboard = getClipboardManagerForUser();
+            final ClipDescription beforeDesc = clipboard != null
+                    ? clipboard.getPrimaryClipDescription() : null;
+            final long beforeTimestamp = beforeDesc != null ? beforeDesc.getTimestamp() : -1L;
+            final CharSequence selectedText = getTransformedText(min, max);
+            LinkCleaner.clean(appContext, selectedText, cleanedText -> {
+                if (TextUtils.isEmpty(cleanedText) || clipboard == null) {
+                    return;
+                }
+                final ClipDescription currentDesc = clipboard.getPrimaryClipDescription();
+                if (currentDesc != null && currentDesc.getTimestamp() != beforeTimestamp) {
+                    return;
+                }
+                try {
+                    clipboard.setPrimaryClip(LinkCleaner.newCleanedClip(cleanedText));
+                    sLastCutCopyOrTextChangedTime = SystemClock.uptimeMillis();
+                    LinkCleaner.onCopied(appContext, cleanedText);
+                } catch (Throwable t) {
+                    Toast.makeText(appContext,
+                            com.android.internal.R.string.failed_to_copy_to_clipboard,
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+            stopTextActionMode();
+            return true;
         }
 
         if (id == ID_SELECT_ALL) {
@@ -15435,6 +15472,21 @@ public class TextView extends View implements ViewTreeObserver.OnPreDrawListener
             return true;
         }
         return false;
+    }
+
+    boolean canCopyClean() {
+        if (!canCopy()) {
+            return false;
+        }
+        final int len = mText.length();
+        final int selStart = getSelectionStart();
+        final int selEnd = getSelectionEnd();
+        final int min = Math.max(0, Math.min(len, Math.min(selStart, selEnd)));
+        final int max = Math.max(0, Math.min(len, Math.max(selStart, selEnd)));
+        if (max <= min || max - min > LinkCleaner.MAX_SCANNED_LENGTH) {
+            return false;
+        }
+        return LinkCleaner.canClean(getContext(), mText.subSequence(min, max));
     }
 
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)

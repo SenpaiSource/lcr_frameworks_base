@@ -465,4 +465,7 @@
         <item quantity="other">Added %d items to File Dock</item>
     </plurals>
     <string name="file_dock_add_failed">Couldn\'t add to File Dock</string>
+
+    <!-- Link Cleaner -->
+    <string name="clipboard_clean_link">Clean link</string>
 </resources>

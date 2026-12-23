@@ -16955,6 +16955,55 @@ public final class Settings {
         public static final String SLEEP_MODE_RINGER_MODE = "sleep_mode_ringer_mode";
 
         /**
+         * Whether Copy (clean) is offered when text containing a link is selected.
+         * @hide
+         */
+        @Readable
+        public static final String LINK_CLEANER_ENABLED = "link_cleaner_enabled";
+
+        /**
+         * Whether Link Cleaner removes parameters added by link shorteners and marketing tools.
+         * @hide
+         */
+        @Readable
+        public static final String LINK_CLEANER_SHORTENERS = "link_cleaner_shorteners";
+
+        /**
+         * Whether Link Cleaner removes known tracking parameters.
+         * @hide
+         */
+        @Readable
+        public static final String LINK_CLEANER_TRACKERS = "link_cleaner_trackers";
+
+        /**
+         * Whether Link Cleaner follows redirections to find where a link really leads.
+         * @hide
+         */
+        @Readable
+        public static final String LINK_CLEANER_REDIRECTION = "link_cleaner_redirection";
+
+        /**
+         * Whether Link Cleaner applies its site specific rules.
+         * @hide
+         */
+        @Readable
+        public static final String LINK_CLEANER_BUILTIN_RULES = "link_cleaner_builtin_rules";
+
+        /**
+         * Whether Link Cleaner opens the cleaned link after copying it.
+         * @hide
+         */
+        @Readable
+        public static final String LINK_CLEANER_OPEN_IN_BROWSER = "link_cleaner_open_in_browser";
+
+        /**
+         * Whether the clipboard overlay offers to clean the links of copied text.
+         * @hide
+         */
+        @Readable
+        public static final String LINK_CLEANER_CLIPBOARD_ACTION = "link_cleaner_clipboard_action";
+
+        /**
          * These entries are considered common between the personal and the managed profile,
          * since the managed profile doesn't get to change them.
          */
@@ -16974,6 +17023,13 @@ public final class Settings {
             CLONE_TO_MANAGED_PROFILE.add(ACCESSIBILITY_STICKY_KEYS);
             CLONE_TO_MANAGED_PROFILE.add(NOTIFICATION_BUBBLES);
             CLONE_TO_MANAGED_PROFILE.add(NOTIFICATION_HISTORY_ENABLED);
+            CLONE_TO_MANAGED_PROFILE.add(LINK_CLEANER_ENABLED);
+            CLONE_TO_MANAGED_PROFILE.add(LINK_CLEANER_SHORTENERS);
+            CLONE_TO_MANAGED_PROFILE.add(LINK_CLEANER_TRACKERS);
+            CLONE_TO_MANAGED_PROFILE.add(LINK_CLEANER_REDIRECTION);
+            CLONE_TO_MANAGED_PROFILE.add(LINK_CLEANER_BUILTIN_RULES);
+            CLONE_TO_MANAGED_PROFILE.add(LINK_CLEANER_OPEN_IN_BROWSER);
+            CLONE_TO_MANAGED_PROFILE.add(LINK_CLEANER_CLIPBOARD_ACTION);
         }
 
         /** @hide */
