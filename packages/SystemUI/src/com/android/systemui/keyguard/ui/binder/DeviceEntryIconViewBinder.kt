@@ -354,9 +354,20 @@ object DeviceEntryIconViewBinder {
                                 } else {
                                     null
                                 }
+                            val isThemeStoreIcon =
+                                viewModel.type == DeviceEntryIconView.IconType.FINGERPRINT &&
+                                    !viewModel.useAodVariant &&
+                                    fgIconView.drawable.current !is UdfpsIconDrawable &&
+                                    fgIconView.drawable.current !is UdfpsGlowRingDrawable &&
+                                    UdfpsGlowRingDrawable.isThemeStoreIconActive(fgIconView.context)
                             fgIconView.imageTintList =
-                                ColorStateList.valueOf(overrideColor?.toArgb() ?: viewModel.tint)
-                            if (fgIconView.drawable.current !is UdfpsIconDrawable &&
+                                if (isThemeStoreIcon) {
+                                    null
+                                } else {
+                                    ColorStateList.valueOf(overrideColor?.toArgb() ?: viewModel.tint)
+                                }
+                            if (!isThemeStoreIcon &&
+                                    fgIconView.drawable.current !is UdfpsIconDrawable &&
                                     fgIconView.drawable.current !is UdfpsGlowRingDrawable) {
                                 fgIconView.setPadding(
                                     viewModel.padding,

@@ -79,6 +79,9 @@ constructor(
     private final val UDFPS_ICON_AOD: String =
             "system:" + Settings.System.UDFPS_ICON_AOD
 
+    private final val THEME_ENGINE_DATA: String =
+            "secure:theme_engine_data"
+
     private val fingerprintDrawable: UdfpsIconDrawable = UdfpsFpIconDrawable(context)
     private val glowRingDrawable: UdfpsGlowRingDrawable =
         UdfpsGlowRingDrawable(context).apply { onShownChanged = { updateGlowRingClipping() } }
@@ -101,12 +104,12 @@ constructor(
         addIconImageView()
         addTouchHandlingView()
 
-        tunerService.addTunable(this, UDFPS_ICON, UDFPS_ICON_AOD)
+        tunerService.addTunable(this, UDFPS_ICON, UDFPS_ICON_AOD, THEME_ENGINE_DATA)
     }
 
     override fun onTuningChanged(key: String?, value: String?) {
         when (key) {
-            UDFPS_ICON, UDFPS_ICON_AOD -> {
+            UDFPS_ICON, UDFPS_ICON_AOD, THEME_ENGINE_DATA -> {
                 iconView.setImageDrawable(null)
                 animatedIconDrawable = AnimatedStateListDrawable()
                 setupIconStates()
@@ -114,6 +117,13 @@ constructor(
                 iconView.setImageDrawable(animatedIconDrawable) 
             }
             else -> return
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) {
+            fingerprintDrawable.setBounds(0, 0, w, h)
         }
     }
 
@@ -205,16 +215,28 @@ constructor(
             R.id.unlocked,
         )
         // FINGERPRINT
-        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_lockscreen_fp).addListener { result ->
+        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_lockscreen_fp, null).addListener { result ->
             aodFpDrawable.setComposition(result)
         }
         if (customUdfpsIcon) {
             glowRingDrawable.setVisible(false, false)
-            fingerprintDrawable.setBounds(0, 0, bgView.width, bgView.height)
+            val boundW = if (iconView.width > 0) iconView.width else bgView.width
+            val boundH = if (iconView.height > 0) iconView.height else bgView.height
+            if (boundW > 0 && boundH > 0) {
+                fingerprintDrawable.setBounds(0, 0, boundW, boundH)
+            }
             animatedIconDrawable.addState(
                 getIconState(IconType.FINGERPRINT, false),
                 fingerprintDrawable,
                 R.id.locked_fp
+            )
+        } else if (UdfpsGlowRingDrawable.isThemeStoreIconActive(mContext)) {
+            glowRingDrawable.setVisible(false, false)
+            val themeStoreIcon = UdfpsGlowRingDrawable.getThemeStoreIconDrawable(mContext)
+            animatedIconDrawable.addState(
+                getIconState(IconType.FINGERPRINT, false),
+                themeStoreIcon ?: aodFpDrawable,
+                R.id.locked_fp,
             )
         } else {
             animatedIconDrawable.addState(
@@ -238,13 +260,17 @@ constructor(
             R.id.unlocked_aod,
         )
         // FINGERPRINT - AOD
-        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_aod_fp).addListener { result ->
+        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_aod_fp, null).addListener { result ->
             aodstockFpDrawable.setComposition(result)
         }
         
         // Use custom icon for AOD if switch is enabled AND custom icon is available
         if (customAodUdfpsIcon && customUdfpsIcon) {
-            fingerprintDrawable.setBounds(0, 0, bgView.width, bgView.height)
+            val boundW = if (iconView.width > 0) iconView.width else bgView.width
+            val boundH = if (iconView.height > 0) iconView.height else bgView.height
+            if (boundW > 0 && boundH > 0) {
+                fingerprintDrawable.setBounds(0, 0, boundW, boundH)
+            }
             animatedIconDrawable.addState(
                 getIconState(IconType.FINGERPRINT, true),
                 fingerprintDrawable,
