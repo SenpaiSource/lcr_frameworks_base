@@ -16,25 +16,19 @@
 
 package android.security.trickystore;
 
-import android.app.ActivityThread;
+import android.app.AppGlobals;
 import android.hardware.security.keymint.KeyParameter;
 import android.hardware.security.keymint.Tag;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Process;
+import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.security.keymaster.KeymasterDefs;
 import android.security.postprocessor.CertificateChain;
 import android.security.postprocessor.IKeystoreCertificatePostProcessor;
 import android.security.postprocessor.KeyMaterial;
 import android.util.Log;
-
-import com.android.internal.org.bouncycastle.asn1.ASN1Encodable;
-import com.android.internal.org.bouncycastle.asn1.ASN1InputStream;
-import com.android.internal.org.bouncycastle.asn1.ASN1OctetString;
-import com.android.internal.org.bouncycastle.asn1.ASN1Sequence;
-import com.android.internal.org.bouncycastle.asn1.ASN1Set;
-import com.android.internal.org.bouncycastle.asn1.ASN1TaggedObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -74,62 +68,29 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
         }
     }
 
-    private static String[] extractPackagesFromLeaf(X509Certificate leaf) {
-        byte[] extValue = leaf.getExtensionValue(CertificateGenerator.ATTESTATION_OID.getId());
-        if (extValue == null) return null;
-        try (ASN1InputStream extStream = new ASN1InputStream(extValue)) {
-            ASN1OctetString outer = ASN1OctetString.getInstance(extStream.readObject());
-            try (ASN1InputStream descStream = new ASN1InputStream(outer.getOctets())) {
-                ASN1Sequence desc = ASN1Sequence.getInstance(descStream.readObject());
-                if (desc == null || desc.size() < 7) return null;
-                ASN1Sequence sw = ASN1Sequence.getInstance(desc.getObjectAt(6));
-                for (ASN1Encodable entry : sw) {
-                    ASN1TaggedObject tagged = ASN1TaggedObject.getInstance(entry);
-                    if (tagged.getTagNo() != 709) continue;
-                    byte[] aaidBytes = ASN1OctetString.getInstance(
-                            tagged.getBaseObject()).getOctets();
-                    ASN1Sequence aaid = ASN1Sequence.getInstance(aaidBytes);
-                    if (aaid == null || aaid.size() < 1) return null;
-                    ASN1Set pkgInfos = ASN1Set.getInstance(aaid.getObjectAt(0));
-                    List<String> packages = new ArrayList<>(pkgInfos.size());
-                    for (ASN1Encodable pkgEntry : pkgInfos) {
-                        ASN1Sequence pkgSeq = ASN1Sequence.getInstance(pkgEntry);
-                        if (pkgSeq == null || pkgSeq.size() < 1) continue;
-                        byte[] nameBytes = ASN1OctetString.getInstance(
-                                pkgSeq.getObjectAt(0)).getOctets();
-                        if (nameBytes.length > 0) {
-                            packages.add(new String(nameBytes, StandardCharsets.UTF_8));
-                        }
-                    }
-                    return packages.isEmpty() ? null : packages.toArray(new String[0]);
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to extract packages from attestation leaf: " + e);
+    @Override
+    public CertificateChain processKeystoreCertificates(CertificateChain in, int callerUid) {
+        enforceTrustedCaller();
+        final long token = Binder.clearCallingIdentity();
+        try {
+            return processCertificates(in, callerUid);
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
-        return null;
     }
 
-    @Override
-    public CertificateChain processKeystoreCertificates(CertificateChain in) {
-        enforceTrustedCaller();
+    private static CertificateChain processCertificates(CertificateChain in, int callerUid) {
         if (in == null || in.leafCertificate == null || in.leafCertificate.length == 0) {
             return in;
         }
-        final long token = Binder.clearCallingIdentity();
+        final String[] packages = getTargetPackages(callerUid);
+        if (packages == null || !TrickyStoreService.getInstance().hasKeyboxes()) {
+            return in;
+        }
         try {
-            TrickyStoreService service = TrickyStoreService.getInstance();
-            if (!service.hasKeyboxes()) {
-                return in;
-            }
-
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
             X509Certificate leaf = (X509Certificate) factory.generateCertificate(
                     new ByteArrayInputStream(in.leafCertificate));
-            String[] packages = extractPackagesFromLeaf(leaf);
-            if (packages == null || !service.isAttestationTarget(0, packages)) {
-                return in;
-            }
 
             Collection<? extends Certificate> rest = (in.remainingChain == null
                     || in.remainingChain.length == 0)
@@ -159,8 +120,6 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
         } catch (CertificateException | IOException e) {
             Log.w(TAG, "Failed to post-process certificate chain: " + e);
             return in;
-        } finally {
-            Binder.restoreCallingIdentity(token);
         }
     }
 
@@ -170,113 +129,129 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
         enforceTrustedCaller();
         final long token = Binder.clearCallingIdentity();
         try {
-            TrickyStoreService service = TrickyStoreService.getInstance();
-            if (!service.hasKeyboxes()) {
-                throw new IllegalStateException("No keybox available for software attestation");
-            }
-            String[] packages = null;
-            try {
-                if (ActivityThread.getPackageManager() != null) {
-                    packages = ActivityThread.getPackageManager()
-                            .getPackagesForUid(callerUid);
-                }
-            } catch (Exception ignored) {
-            }
-            if (packages == null || !service.isAttestationTarget(callerUid, packages)) {
-                throw new IllegalStateException("Caller UID " + callerUid + " is not targeted");
-            }
-
-            CertificateGenerator.KeyGenParameters kpParams =
-                    new CertificateGenerator.KeyGenParameters();
-            kpParams.packages = packages;
-            if (params != null) {
-                for (KeyParameter p : params) {
-                    int tag = p.tag;
-                    if (tag == Tag.ALGORITHM) {
-                        kpParams.algorithm = p.value.getAlgorithm();
-                    } else if (tag == Tag.KEY_SIZE) {
-                        kpParams.keySize = p.value.getInteger();
-                    } else if (tag == Tag.EC_CURVE) {
-                        kpParams.ecCurve = p.value.getEcCurve();
-                    } else if (tag == Tag.PURPOSE) {
-                        kpParams.purpose.add(p.value.getKeyPurpose());
-                    } else if (tag == Tag.DIGEST) {
-                        kpParams.digest.add(p.value.getDigest());
-                    } else if (tag == Tag.PADDING) {
-                        kpParams.padding.add(p.value.getPaddingMode());
-                    } else if (tag == Tag.ATTESTATION_CHALLENGE) {
-                        kpParams.attestationChallenge = p.value.getBlob();
-                    } else if (tag == Tag.RSA_PUBLIC_EXPONENT) {
-                        kpParams.rsaPublicExponent = BigInteger.valueOf(p.value.getLongInteger());
-                    } else if (tag == Tag.RSA_OAEP_MGF_DIGEST) {
-                        kpParams.rsaOaepMgfDigest.add(p.value.getDigest());
-                    } else if (tag == Tag.CERTIFICATE_SERIAL) {
-                        kpParams.certificateSerial = new BigInteger(1, p.value.getBlob());
-                    } else if (tag == Tag.CERTIFICATE_NOT_BEFORE) {
-                        kpParams.certificateNotBefore = new Date(p.value.getDateTime());
-                    } else if (tag == Tag.CERTIFICATE_NOT_AFTER) {
-                        kpParams.certificateNotAfter = new Date(p.value.getDateTime());
-                    } else if (tag == Tag.CERTIFICATE_SUBJECT) {
-                        kpParams.certificateSubject = new X500Principal(p.value.getBlob());
-                    }
-                }
-            }
-
-            if (kpParams.algorithm == 0) {
-                kpParams.algorithm = KeymasterDefs.KM_ALGORITHM_EC;
-            }
-            if (kpParams.keySize == 0) {
-                kpParams.keySize = kpParams.algorithm == KeymasterDefs.KM_ALGORITHM_RSA ? 2048 : 256;
-            }
-            if (kpParams.certificateSubject == null) {
-                kpParams.certificateSubject = new X500Principal("CN=Android Keystore Key");
-            }
-            if (kpParams.certificateSerial == null) {
-                kpParams.certificateSerial = new BigInteger(63, SERIAL_RANDOM).setBit(0);
-            }
-            if (kpParams.certificateNotBefore == null) {
-                kpParams.certificateNotBefore = new Date();
-            }
-            if (kpParams.certificateNotAfter == null) {
-                Calendar cal = Calendar.getInstance();
-                cal.add(Calendar.YEAR, 1);
-                kpParams.certificateNotAfter = cal.getTime();
-            }
-
-            kpParams.brand = identityBytes(Build.BRAND_FOR_ATTESTATION, Build.BRAND);
-            kpParams.device = identityBytes(Build.DEVICE_FOR_ATTESTATION, Build.DEVICE);
-            kpParams.product = identityBytes(Build.PRODUCT_FOR_ATTESTATION, Build.PRODUCT);
-            kpParams.manufacturer = identityBytes(
-                    Build.MANUFACTURER_FOR_ATTESTATION, Build.MANUFACTURER);
-            kpParams.model = identityBytes(Build.MODEL_FOR_ATTESTATION, Build.MODEL);
-
-            KeyPair kp = CertificateGenerator.generateKeyPair(kpParams);
-            if (kp == null) {
-                throw new IllegalStateException("Failed to generate software key pair");
-            }
-            List<Certificate> chain = CertificateGenerator.generateCertificateChain(
-                    kp, kpParams, securityLevel, callerUid);
-            if (chain == null || chain.isEmpty()) {
-                throw new IllegalStateException("Failed to generate software certificate chain");
-            }
-
-            KeyMaterial out = new KeyMaterial();
-            out.keyData = kp.getPrivate().getEncoded();
-            try {
-                out.certificate = chain.get(0).getEncoded();
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                for (int i = 1; i < chain.size(); i++) {
-                    baos.write(chain.get(i).getEncoded());
-                }
-                out.certificateChain = baos.toByteArray();
-            } catch (IOException | CertificateException e) {
-                throw new IllegalStateException("Failed to encode software certificate", e);
-            }
-            Log.i(TAG, "Generated software attestation (" + chain.size() + " certificates)");
-            return out;
+            return generateAttestation(params, securityLevel, callerUid);
         } finally {
             Binder.restoreCallingIdentity(token);
         }
+    }
+
+    /** Packages of {@code uid}, or null if none of them is a configured target. */
+    private static String[] getTargetPackages(int uid) {
+        try {
+            String[] packages = AppGlobals.getPackageManager().getPackagesForUid(uid);
+            return TrickyStoreService.getInstance().isAttestationTarget(uid, packages)
+                    ? packages : null;
+        } catch (RemoteException e) {
+            return null;
+        }
+    }
+
+    private static KeyMaterial generateAttestation(
+            KeyParameter[] params, int securityLevel, int callerUid) {
+        if (!TrickyStoreService.getInstance().hasKeyboxes()) {
+            throw new IllegalStateException("No keybox available for software attestation");
+        }
+        final String[] packages = getTargetPackages(callerUid);
+        if (packages == null) {
+            throw new IllegalStateException("UID " + callerUid + " is not an attestation target");
+        }
+
+        CertificateGenerator.KeyGenParameters kpParams =
+                new CertificateGenerator.KeyGenParameters();
+        kpParams.packages = packages;
+        if (params != null) {
+            for (KeyParameter p : params) {
+                int tag = p.tag;
+                if (tag == Tag.ALGORITHM) {
+                    kpParams.algorithm = p.value.getAlgorithm();
+                } else if (tag == Tag.KEY_SIZE) {
+                    kpParams.keySize = p.value.getInteger();
+                } else if (tag == Tag.EC_CURVE) {
+                    kpParams.ecCurve = p.value.getEcCurve();
+                } else if (tag == Tag.PURPOSE) {
+                    kpParams.purpose.add(p.value.getKeyPurpose());
+                } else if (tag == Tag.DIGEST) {
+                    kpParams.digest.add(p.value.getDigest());
+                } else if (tag == Tag.PADDING) {
+                    kpParams.padding.add(p.value.getPaddingMode());
+                } else if (tag == Tag.ATTESTATION_CHALLENGE) {
+                    kpParams.attestationChallenge = p.value.getBlob();
+                } else if (tag == Tag.RSA_PUBLIC_EXPONENT) {
+                    kpParams.rsaPublicExponent = BigInteger.valueOf(p.value.getLongInteger());
+                } else if (tag == Tag.RSA_OAEP_MGF_DIGEST) {
+                    kpParams.rsaOaepMgfDigest.add(p.value.getDigest());
+                } else if (tag == Tag.CERTIFICATE_SERIAL) {
+                    kpParams.certificateSerial = new BigInteger(1, p.value.getBlob());
+                } else if (tag == Tag.CERTIFICATE_NOT_BEFORE) {
+                    kpParams.certificateNotBefore = new Date(p.value.getDateTime());
+                } else if (tag == Tag.CERTIFICATE_NOT_AFTER) {
+                    kpParams.certificateNotAfter = new Date(p.value.getDateTime());
+                } else if (tag == Tag.CERTIFICATE_SUBJECT) {
+                    kpParams.certificateSubject = new X500Principal(p.value.getBlob());
+                } else if (tag == Tag.ATTESTATION_APPLICATION_ID) {
+                    kpParams.attestationApplicationId = p.value.getBlob();
+                } else if (tag == Tag.ATTESTATION_ID_BRAND) {
+                    kpParams.brand = identityBytes(Build.BRAND_FOR_ATTESTATION, Build.BRAND);
+                } else if (tag == Tag.ATTESTATION_ID_DEVICE) {
+                    kpParams.device = identityBytes(Build.DEVICE_FOR_ATTESTATION, Build.DEVICE);
+                } else if (tag == Tag.ATTESTATION_ID_PRODUCT) {
+                    kpParams.product = identityBytes(Build.PRODUCT_FOR_ATTESTATION, Build.PRODUCT);
+                } else if (tag == Tag.ATTESTATION_ID_MANUFACTURER) {
+                    kpParams.manufacturer = identityBytes(
+                            Build.MANUFACTURER_FOR_ATTESTATION, Build.MANUFACTURER);
+                } else if (tag == Tag.ATTESTATION_ID_MODEL) {
+                    kpParams.model = identityBytes(Build.MODEL_FOR_ATTESTATION, Build.MODEL);
+                } else {
+                    kpParams.addUserAuthParameter(p);
+                }
+            }
+        }
+
+        if (kpParams.algorithm == 0) {
+            kpParams.algorithm = KeymasterDefs.KM_ALGORITHM_EC;
+        }
+        if (kpParams.keySize == 0) {
+            kpParams.keySize = kpParams.algorithm == KeymasterDefs.KM_ALGORITHM_RSA ? 2048 : 256;
+        }
+        if (kpParams.certificateSubject == null) {
+            kpParams.certificateSubject = new X500Principal("CN=Android Keystore Key");
+        }
+        if (kpParams.certificateSerial == null) {
+            kpParams.certificateSerial = new BigInteger(63, SERIAL_RANDOM).setBit(0);
+        }
+        if (kpParams.certificateNotBefore == null) {
+            kpParams.certificateNotBefore = new Date();
+        }
+        if (kpParams.certificateNotAfter == null) {
+            Calendar cal = Calendar.getInstance();
+            cal.add(Calendar.YEAR, 1);
+            kpParams.certificateNotAfter = cal.getTime();
+        }
+
+        KeyPair kp = CertificateGenerator.generateKeyPair(kpParams);
+        if (kp == null) {
+            throw new IllegalStateException("Failed to generate software key pair");
+        }
+        List<Certificate> chain = CertificateGenerator.generateCertificateChain(
+                kp, kpParams, securityLevel, callerUid);
+        if (chain == null || chain.isEmpty()) {
+            throw new IllegalStateException("Failed to generate software certificate chain");
+        }
+
+        KeyMaterial out = new KeyMaterial();
+        out.keyData = kp.getPrivate().getEncoded();
+        try {
+            out.certificate = chain.get(0).getEncoded();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            for (int i = 1; i < chain.size(); i++) {
+                baos.write(chain.get(i).getEncoded());
+            }
+            out.certificateChain = baos.toByteArray();
+        } catch (IOException | CertificateException e) {
+            throw new IllegalStateException("Failed to encode software certificate", e);
+        }
+        Log.i(TAG, "Generated software attestation (" + chain.size() + " certificates)");
+        return out;
     }
 
     private static byte[] identityBytes(String forAttestation, String fallback) {

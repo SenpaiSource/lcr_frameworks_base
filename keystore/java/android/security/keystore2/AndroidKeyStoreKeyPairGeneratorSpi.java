@@ -858,6 +858,10 @@ public abstract class AndroidKeyStoreKeyPairGeneratorSpi extends KeyPairGenerato
         }
         params.packages = packages;
 
+        List<KeyParameter> userAuthArgs = new ArrayList<>();
+        KeyStore2ParameterUtils.addUserAuthArgs(userAuthArgs, mSpec);
+        for (KeyParameter p : userAuthArgs) params.addUserAuthParameter(p);
+
         if (mKeymasterAlgorithm == KeymasterDefs.KM_ALGORITHM_RSA
                 && mKeymasterEncryptionPaddings != null
                 && mKeymasterMgf1Digests != null) {
