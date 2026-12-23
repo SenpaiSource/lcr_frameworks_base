@@ -82,6 +82,8 @@ internal class LunarisBarMorphState {
     private val solidPills = mutableStateMapOf<PopupChipId, Any>()
     var coveredChipId by mutableStateOf<PopupChipId?>(null)
     var expandedChipId by mutableStateOf<PopupChipId?>(null)
+    var statusBarVisible by mutableStateOf(true)
+    var cardBounds by mutableStateOf<Rect?>(null)
 
     fun source(chipId: PopupChipId, slot: LunarisBarMorphSlot): LunarisBarMorphSource? =
         sources[LunarisBarMorphKey(chipId, slot)]

@@ -188,6 +188,8 @@ constructor(
                 shadeInteractor.isUserInteracting.value
         )
         private set
+    var isStatusBarVisible by mutableStateOf(true)
+        internal set
     private var isReadyForAutoPopup by mutableStateOf(false)
     private var autoPopupJob: Job? = null
 

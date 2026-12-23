@@ -286,7 +286,15 @@ private fun LunarisBarChipContent(
     val originalContentActive =
         (!original || (!hideForPopup && !resting)) && !(morph && popupAttached)
     if (morph) LunarisBarMorphPillEffect(viewModel.chipId, solid = !resting && !collapseForShade)
-    val chipInteractive = !collapseForShade && (!original || !hideForPopup)
+    val besideExpanded = morph && morphState.isBesideExpanded(viewModel.chipId)
+    val besideAlpha =
+        animateFloatAsState(
+            if (besideExpanded) 0f else 1f,
+            tween(((if (besideExpanded) 120 else 200) / settings.animationSpeed).toInt()),
+            label = "lunarisbar_beside_expanded",
+        )
+    val chipInteractive =
+        !collapseForShade && !besideExpanded && !(morph && popupAttached) && (!original || !hideForPopup)
     val compactGlow = original && resting && originalExpansion != null
     val collapse by
         animateFloatAsState(
@@ -294,13 +302,6 @@ private fun LunarisBarChipContent(
             else 1f,
             tween(if (settings.isReducedMotion) 0 else (240 / settings.animationSpeed).toInt()),
             label = "lunarisbar_compact",
-        )
-    val besideExpanded = morphState.isBesideExpanded(viewModel.chipId)
-    val besideAlpha by
-        animateFloatAsState(
-            if (besideExpanded) 0f else 1f,
-            tween(((if (besideExpanded) 120 else 200) / settings.animationSpeed).toInt()),
-            label = "lunarisbar_beside_expanded",
         )
     var rotation by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(
@@ -615,7 +616,7 @@ private fun LunarisBarChipContent(
                         else if (original && popupAttached) returning
                         else if (settings.enabled("mini_fade", true)) reveal
                         else if (hideForPopup) 0f else 1f
-                    alpha *= besideAlpha
+                    alpha *= besideAlpha.value
                     if (original) {
                         val rebound = 4f * returning * (1f - returning)
                         scaleX =
@@ -647,6 +648,7 @@ private fun LunarisBarChipContent(
                             !isShadeCollapsed &&
                             !hideForPopup &&
                             !popupAttached &&
+                            !besideExpanded &&
                             (!original || !originalHidden),
                     cornerRadius = glowCornerRadius,
                     shades = progressGlowShades,
@@ -654,7 +656,7 @@ private fun LunarisBarChipContent(
                     speed = settings.animationSpeed,
                     morph = legacy,
                     alpha = {
-                        (legacy?.surfaceAlpha ?: collapse) * (shadeReveal?.value ?: 1f)
+                        (legacy?.surfaceAlpha ?: collapse) * (shadeReveal?.value ?: 1f) * besideAlpha.value
                     },
                 )
                 .then(
@@ -670,17 +672,19 @@ private fun LunarisBarChipContent(
                         !collapseForShade &&
                             !viewModel.isPopupShown &&
                             !popupAttached &&
+                            !besideExpanded &&
                             (!original || !originalHidden) &&
                             (!compactGlow || originalExpansion!!.value < 0.995f),
                     color = statusGlowColor,
                     alpha = {
                         (legacy?.surfaceAlpha ?: collapse) *
                             (shadeReveal?.value ?: 1f) *
+                            besideAlpha.value *
                             if (compactGlow) 1f - originalExpansion!!.value.coerceIn(0f, 1f) else 1f
                     },
                 )
                 .then(
-                    if (original && hideForPopup) Modifier.clearAndSetSemantics {}
+                    if ((original && hideForPopup) || besideExpanded) Modifier.clearAndSetSemantics {}
                     else
                         Modifier.semantics {
                             contentDescription =
