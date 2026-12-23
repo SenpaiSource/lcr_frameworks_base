@@ -23,7 +23,6 @@ import android.view.View
 import android.view.ViewRootImpl
 import android.view.WindowManager.LayoutParams
 import android.view.animation.PathInterpolator
-import com.android.systemui.res.R
 import kotlin.math.roundToInt
 
 class ButtonBezelView(
@@ -72,22 +71,20 @@ class ButtonBezelView(
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
-    fun layoutFor(key: Int, left: Boolean, bias: Float): LayoutParams {
+    fun layoutFor(key: Int, left: Boolean, bias: Float, gapDp: Int): LayoutParams {
         val bounds = resources.configuration.windowConfiguration.maxBounds
         val sideways = rotationId == Surface.ROTATION_90 || rotationId == Surface.ROTATION_270
         val w = if (sideways) bounds.height() else bounds.width()
         val h = if (sideways) bounds.width() else bounds.height()
         val power = key == KeyEvent.KEYCODE_POWER
         val length = dp(if (power) 84 else 62)
-        val inset = if (power) length / 2 + dp(12)
-            else resources.getDimensionPixelSize(R.dimen.volume_dialog_slider_height) / 2
-        val offset = when (key) {
-            KeyEvent.KEYCODE_VOLUME_UP -> -dp(30)
-            KeyEvent.KEYCODE_VOLUME_DOWN -> dp(30)
-            else -> 0
-        }
-        val center = inset + bias * (h - 2 * inset) + offset
-        val top = (center - length / 2f).roundToInt().coerceIn(0, (h - length).coerceAtLeast(0))
+        val inset = length / 2f + dp(12)
+        val spread = if (power) 0f else (length + dp(gapDp)) / 2f
+        val reach = spread + length / 2f
+        val center = (inset + bias * (h - 2 * inset)).coerceAtMost(h - reach).coerceAtLeast(reach)
+        val offset = if (key == KeyEvent.KEYCODE_VOLUME_UP) -spread else spread
+        val top = (center + offset - length / 2f).roundToInt()
+            .coerceIn(0, (h - length).coerceAtLeast(0))
         val start = if (left) 0 else w - depth
         val frame = Rect(start, top, start + depth, top + length)
         RotationUtils.rotateBounds(frame, w, h, rotationId)
