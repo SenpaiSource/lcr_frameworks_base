@@ -74,12 +74,27 @@ constructor(
                 sbn.notification.flags and Notification.FLAG_FSI_REQUESTED_BUT_DENIED != 0 ||
                 CallNotificationInfo.from(sbn) != null
 
+        fun isMediaNotification(
+            sbn: StatusBarNotification,
+            isRecorderChannel: Boolean = false,
+        ): Boolean {
+            val notification = sbn.notification ?: return false
+            if (notification.category == Notification.CATEGORY_TRANSPORT && !isRecorderChannel) {
+                return true
+            }
+            val extras = notification.extras ?: return false
+            if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return true
+            val template = extras.getString(Notification.EXTRA_TEMPLATE)
+            return template == Notification.MediaStyle::class.java.name ||
+                template == Notification.DecoratedMediaCustomViewStyle::class.java.name
+        }
+
         fun isPresentedAsAlert(sbn: StatusBarNotification): Boolean {
             if (sbn.isOngoing || sbn.packageName in SUPPRESSED_PACKAGES) return false
             if (needsHeadsUp(sbn)) return false
+            if (isMediaNotification(sbn)) return false
             val extras = sbn.notification.extras
             return when (sbn.notification.category) {
-                Notification.CATEGORY_TRANSPORT -> false
                 Notification.CATEGORY_SERVICE ->
                     extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false) ||
                         extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0
@@ -285,28 +300,33 @@ constructor(
                 }
                 clearCall(sbn.key)
 
-                val allActions = sbn.notification?.actions ?: emptyArray()
                 val recorderChannel = RECORDER_CHANNELS[pkg]
                 val isRecorderChannel =
                     recorderChannel != null && sbn.notification?.channelId == recorderChannel
+                if (isMediaNotification(sbn, isRecorderChannel)) {
+                    activeNotifications.remove(sbn.key)
+                    seenNotificationKeys.remove(sbn.key)
+                    seenMessagingTimestamps.remove(sbn.key)
+                    clearPromotedOngoing(sbn.key)
+                    val currentNotifs = _notificationEvents.value
+                    if (currentNotifs.any { it.sbn.key == sbn.key }) {
+                        _notificationEvents.value = currentNotifs.filter { it.sbn.key != sbn.key }
+                    }
+                    return
+                }
+                val allActions = sbn.notification?.actions ?: emptyArray()
                 val isKnownRecorder =
                     isRecorderChannel || (recorderChannel == null && pkg in RECORDER_PACKAGES)
-                val isMedia =
-                    (sbn.notification?.category == Notification.CATEGORY_TRANSPORT &&
-                        !isRecorderChannel) ||
-                        extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
                 val liveType =
                     if (
                         detectLiveActivities &&
                             sbn.isOngoing &&
-                            !isMedia &&
                             pkg !in SUPPRESSED_PACKAGES
                     )
                         LiveActivityExtractor.classify(sbn, isPromotable(sbn, extras))
                     else null
                 if (
                     sbn.isOngoing &&
-                        !isMedia &&
                         liveType == null &&
                         "audio_recording" !in disabledTypes
                 ) {
@@ -511,7 +531,6 @@ constructor(
                 if (sbn.isOngoing) return
                 if ("notification" in disabledTypes) return
                 val category = sbn.notification?.category
-                if (category == Notification.CATEGORY_TRANSPORT) return
                 if (category == Notification.CATEGORY_SERVICE && !hasProgress) return
                 if (sbn.packageName == activeMediaPackageProvider?.invoke()) return
 
@@ -1200,7 +1219,10 @@ constructor(
     }
 
     fun clearPromotedOngoing(key: String) {
-        _promotedOngoingEvents.value = _promotedOngoingEvents.value.filter { it.sbn.key != key }
+        val current = _promotedOngoingEvents.value
+        if (current.any { it.sbn.key == key }) {
+            _promotedOngoingEvents.value = current.filter { it.sbn.key != key }
+        }
     }
 
     fun clearSportsEvent(key: String) {

@@ -8,6 +8,7 @@ import android.service.notification.StatusBarNotification
 import com.android.systemui.axdynamicbar.data.IslandEventRepository
 import com.android.systemui.islandevents.data.ForegroundApp
 import com.android.systemui.islandevents.data.observeForegroundApp
+import com.android.systemui.islandevents.data.source.NotificationIslandManager
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.axdynamicbar.model.IslandState
@@ -860,9 +861,7 @@ constructor(
             val sbn = entry.sbn
             val notif = sbn.notification ?: continue
             if (notif.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
-            if (notif.category == Notification.CATEGORY_TRANSPORT ||
-                notif.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
-            ) {
+            if (NotificationIslandManager.isMediaNotification(sbn)) {
                 continue
             }
             if (shouldHideOnKeyguard(entry, sbn, notif, isLocked, currentUserId)) continue
