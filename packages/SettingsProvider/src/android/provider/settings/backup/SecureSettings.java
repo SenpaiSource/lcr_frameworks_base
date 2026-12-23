@@ -371,5 +371,12 @@ public class SecureSettings {
         Settings.Secure.DOZE_DOUBLE_TAP_GESTURE_VIBRATE,
         Settings.Secure.DOZE_TAP_GESTURE_VIBRATE,
         Settings.Secure.DOZE_PICK_UP_GESTURE_VIBRATE,
+        Settings.Secure.LINK_CLEANER_ENABLED,
+        Settings.Secure.LINK_CLEANER_SHORTENERS,
+        Settings.Secure.LINK_CLEANER_TRACKERS,
+        Settings.Secure.LINK_CLEANER_REDIRECTION,
+        Settings.Secure.LINK_CLEANER_BUILTIN_RULES,
+        Settings.Secure.LINK_CLEANER_OPEN_IN_BROWSER,
+        Settings.Secure.LINK_CLEANER_CLIPBOARD_ACTION,
     };
 }
