@@ -54,8 +54,12 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val actions: List<NotificationAction> = emptyList(),
         val appIcon: Drawable? = null,
         val pausedDurationMs: Long = 0L,
+        val pausedAtMs: Long? = null,
         override val owner: IslandEventOwner? = null,
     ) : IslandEvent(priority = 84, id = "audio_recording") {
+        fun elapsedMs(nowMs: Long = System.currentTimeMillis()): Long =
+            ((pausedAtMs ?: nowMs) - startTimeMs - pausedDurationMs).coerceAtLeast(0L)
+
         override fun withoutDrawables() = copy(appIcon = null)
     }
 
@@ -303,9 +307,16 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val lastActiveTime: Long = System.currentTimeMillis(),
     )
 
+    enum class RecordingControl {
+        PAUSE,
+        RESUME,
+        STOP,
+    }
+
     data class NotificationAction(
         val label: CharSequence,
         val action: FrameworkNotification.Action,
+        val recordingControl: RecordingControl? = null,
     )
 
     data class ReplyAction(

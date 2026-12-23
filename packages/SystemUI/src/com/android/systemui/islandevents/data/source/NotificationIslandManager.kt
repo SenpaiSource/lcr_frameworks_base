@@ -1,6 +1,7 @@
 package com.android.systemui.islandevents.data.source
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import com.android.systemui.res.R
@@ -17,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Chronometer
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.IslandEventOwner
 import com.android.systemui.islandevents.model.RecordingState
@@ -58,6 +60,8 @@ constructor(
 
         private val RECORDER_PACKAGES =
             setOf("com.google.android.apps.recorder", "com.android.soundrecorder")
+
+        private val RECORDER_CHANNELS = mapOf("com.google.android.apps.recorder" to "Record")
 
         private val SUPPRESSED_PACKAGES: Set<String> = buildSet {
             addAll(CLOCK_PACKAGES)
@@ -108,10 +112,6 @@ constructor(
     private var recorderPackage: String? = null
 
     @Volatile private var recorderNotifKey: String? = null
-
-    private var pauseStartMs: Long = 0L
-
-    private var accumulatedPauseMs: Long = 0L
 
     val notificationFlow = MutableSharedFlow<IslandEvent.Notification>(
         extraBufferCapacity = 16,
@@ -173,8 +173,6 @@ constructor(
                     recorderNotifKey = null
                     recorderPackage = null
                     _audioRecordingEvent.value = null
-                    pauseStartMs = 0L
-                    accumulatedPauseMs = 0L
                 }
 
                 _callEvents.value =
@@ -270,10 +268,15 @@ constructor(
                 clearCall(sbn.key)
 
                 val allActions = sbn.notification?.actions ?: emptyArray()
-                val isMedia = sbn.notification?.category == Notification.CATEGORY_TRANSPORT ||
-                    sbn.notification?.extras?.containsKey(
-                        Notification.EXTRA_MEDIA_SESSION
-                    ) == true
+                val recorderChannel = RECORDER_CHANNELS[pkg]
+                val isRecorderChannel =
+                    recorderChannel != null && sbn.notification?.channelId == recorderChannel
+                val isKnownRecorder =
+                    isRecorderChannel || (recorderChannel == null && pkg in RECORDER_PACKAGES)
+                val isMedia =
+                    (sbn.notification?.category == Notification.CATEGORY_TRANSPORT &&
+                        !isRecorderChannel) ||
+                        extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
                 val liveType =
                     if (
                         detectLiveActivities &&
@@ -289,12 +292,19 @@ constructor(
                         liveType == null &&
                         "audio_recording" !in disabledTypes
                 ) {
-                    val isKnownRecorder = pkg in RECORDER_PACKAGES
+                    val customView = if (isKnownRecorder) inflateCustomView(sbn) else null
+                    val candidateActions =
+                        allActions.toList() +
+                            customView?.let { extractCustomViewActions(it) }.orEmpty()
                     val actionIntentMap =
-                        allActions.associateWith { actionIntentString(it)?.lowercase().orEmpty() }
+                        candidateActions.associateWith {
+                            actionIntentString(it)?.lowercase().orEmpty()
+                        }
                     val iconResMap =
-                        allActions.associateWith { actionIconResName(it, pkg)?.lowercase().orEmpty() }
-                    val recActions = allActions.filter { a ->
+                        candidateActions.associateWith {
+                            actionIconResName(it, pkg)?.lowercase().orEmpty()
+                        }
+                    val recActions = candidateActions.filter { a ->
                         val intent = actionIntentMap[a].orEmpty()
                         val icon = iconResMap[a].orEmpty()
                         val lbl = a.title?.toString()?.lowercase().orEmpty()
@@ -342,30 +352,53 @@ constructor(
                                     a.title?.toString()?.lowercase().orEmpty().contains("resume")
                             }
                         }
-                        val selectedActions =
-                            if (recActions.isNotEmpty()) recActions else allActions.toList()
+                        val selectedActions = recActions.ifEmpty { candidateActions }
                         val notifActions =
                             selectedActions.mapNotNull { a ->
                                 a.title?.let {
-                                    IslandEvent.NotificationAction(label = it, action = a)
+                                    IslandEvent.NotificationAction(
+                                        label = it,
+                                        action = a,
+                                        recordingControl =
+                                            recordingControl(
+                                                intent = actionIntentMap[a].orEmpty(),
+                                                icon = iconResMap[a].orEmpty(),
+                                                label = it.toString().lowercase(),
+                                            ),
+                                    )
                                 }
                             }
                         val appName = resolveAppName(pkg)
-                        val existing = _audioRecordingEvent.value
+                        val existing =
+                            _audioRecordingEvent.value?.takeIf {
+                                it.state != RecordingState.SAVED && recorderNotifKey == sbn.key
+                            }
                         val now = System.currentTimeMillis()
+                        val chronometerElapsedMs = customView?.let { visibleChronometerElapsedMs(it) }
                         val parsedElapsedMs = parseRecorderElapsedMs(extras)
+                        val reportedElapsedMs = chronometerElapsedMs ?: parsedElapsedMs
 
                         val startTime = when {
-                            parsedElapsedMs != null -> now - parsedElapsedMs
-                            existing != null && existing.state != RecordingState.SAVED &&
-                                recorderNotifKey == sbn.key -> existing.startTimeMs
+                            reportedElapsedMs != null -> now - reportedElapsedMs
+                            existing != null -> existing.startTimeMs
                             sbn.notification?.extras?.getBoolean("android.showChronometer") == true &&
                                 sbn.notification.`when` > 0L -> sbn.notification.`when`
                             else -> now
                         }
-
-                        accumulatedPauseMs = 0L
-                        pauseStartMs = 0L
+                        val pausedAt = when {
+                            !isPaused -> null
+                            chronometerElapsedMs != null ->
+                                sbn.postTime.coerceIn(startTime, now)
+                            reportedElapsedMs != null -> now
+                            else -> existing?.pausedAtMs ?: now
+                        }
+                        val previousPausedAt = existing?.pausedAtMs
+                        val pausedDuration = when {
+                            reportedElapsedMs != null || existing == null -> 0L
+                            !isPaused && previousPausedAt != null ->
+                                existing.pausedDurationMs + (now - previousPausedAt)
+                            else -> existing.pausedDurationMs
+                        }
 
                         recorderPackage = pkg
                         recorderNotifKey = sbn.key
@@ -379,14 +412,18 @@ constructor(
                                 startTimeMs = startTime,
                                 actions = notifActions,
                                 appIcon = loadNotificationIcon(sbn, pkg),
-                                pausedDurationMs = 0L,
+                                pausedDurationMs = pausedDuration,
+                                pausedAtMs = pausedAt,
                             )
                         return
                     }
                 }
 
                 if (
-                    pkg == recorderPackage && _audioRecordingEvent.value != null && !sbn.isOngoing
+                    pkg == recorderPackage &&
+                        _audioRecordingEvent.value != null &&
+                        !sbn.isOngoing &&
+                        (recorderChannel == null || sbn.key == recorderNotifKey)
                 ) {
                     val notifActions =
                         allActions.mapNotNull { a ->
@@ -668,16 +705,12 @@ constructor(
         alarmNotificationKey = null
         recorderPackage = null
         recorderNotifKey = null
-        pauseStartMs = 0L
-        accumulatedPauseMs = 0L
     }
 
     fun clearAudioRecording() {
         _audioRecordingEvent.value = null
         recorderPackage = null
         recorderNotifKey = null
-        pauseStartMs = 0L
-        accumulatedPauseMs = 0L
     }
 
     fun dismissNotification(event: IslandEvent.Notification) {
@@ -860,6 +893,62 @@ constructor(
         }
         return null
     }
+
+    private fun inflateCustomView(sbn: StatusBarNotification): View? {
+        val notification = sbn.notification ?: return null
+        val remoteViews = notification.bigContentView ?: notification.contentView ?: return null
+        return runCatching {
+                val packageContext =
+                    context.createPackageContext(sbn.packageName, Context.CONTEXT_RESTRICTED)
+                remoteViews.apply(packageContext, FrameLayout(packageContext))
+            }
+            .getOrNull()
+    }
+
+    private fun visibleChronometerElapsedMs(view: View): Long? =
+        findChronometer(view)
+            ?.takeIf { it.visibility == View.VISIBLE }
+            ?.let { SystemClock.elapsedRealtime() - it.base }
+            ?.takeIf { it >= 0L }
+
+    private fun extractCustomViewActions(view: View): List<Notification.Action> {
+        if (view.visibility != View.VISIBLE) return emptyList()
+        val intent =
+            view.getTag(com.android.internal.R.id.pending_intent_tag) as? PendingIntent
+        val label = view.contentDescription ?: (view as? TextView)?.text
+        val own =
+            if (intent != null && !label.isNullOrBlank()) {
+                listOf(Notification.Action.Builder(null as Icon?, label, intent).build())
+            } else {
+                emptyList()
+            }
+        val children =
+            (view as? ViewGroup)?.let { group ->
+                (0 until group.childCount).flatMap { extractCustomViewActions(group.getChildAt(it)) }
+            }
+        return own + children.orEmpty()
+    }
+
+    private fun recordingControl(
+        intent: String,
+        icon: String,
+        label: String,
+    ): IslandEvent.RecordingControl? =
+        when {
+            intent.contains("pause") -> IslandEvent.RecordingControl.PAUSE
+            intent.contains("resume") -> IslandEvent.RecordingControl.RESUME
+            intent.isStopKeyword() -> IslandEvent.RecordingControl.STOP
+            icon.matchesMaterial(MaterialIconSet.Pause) -> IslandEvent.RecordingControl.PAUSE
+            icon.matchesMaterial(MaterialIconSet.Stop) -> IslandEvent.RecordingControl.STOP
+            icon.matchesMaterial(MaterialIconSet.Play) -> IslandEvent.RecordingControl.RESUME
+            label.contains("pause") -> IslandEvent.RecordingControl.PAUSE
+            label.contains("resume") -> IslandEvent.RecordingControl.RESUME
+            label.isStopKeyword() -> IslandEvent.RecordingControl.STOP
+            else -> null
+        }
+
+    private fun String.isStopKeyword(): Boolean =
+        contains("stop") || contains("save") || contains("finish") || contains("done")
 
     private fun extractNotificationActions(
         sbn: StatusBarNotification
