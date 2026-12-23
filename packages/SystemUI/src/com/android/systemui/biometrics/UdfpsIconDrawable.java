@@ -619,6 +619,18 @@ public abstract class UdfpsIconDrawable extends Drawable {
     }
 
     @Override
+    public int getIntrinsicWidth() {
+        Drawable drawable = getUdfpsDrawable();
+        return drawable != null ? drawable.getIntrinsicWidth() : super.getIntrinsicWidth();
+    }
+
+    @Override
+    public int getIntrinsicHeight() {
+        Drawable drawable = getUdfpsDrawable();
+        return drawable != null ? drawable.getIntrinsicHeight() : super.getIntrinsicHeight();
+    }
+
+    @Override
     public void setColorFilter(@Nullable ColorFilter colorFilter) {
     }
 
