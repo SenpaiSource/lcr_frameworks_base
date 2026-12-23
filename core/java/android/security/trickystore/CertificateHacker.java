@@ -116,7 +116,6 @@ public final class CertificateHacker {
 
             ASN1EncodableVector vector = new ASN1EncodableVector();
             ASN1Encodable originalRootOfTrust = null;
-            java.util.Set<Integer> presentIdTags = new java.util.HashSet<>();
 
             for (ASN1Encodable element : teeEnforced) {
                 ASN1TaggedObject taggedObject = (ASN1TaggedObject) element;
@@ -128,16 +127,13 @@ public final class CertificateHacker {
                     // them with the configured values, so keeping the originals would
                     // emit each tag twice.
                 } else if (attestationIdOverrides.containsKey(tagNo)) {
-                    presentIdTags.add(tagNo);
-                    // Dropped here; the spoofed replacement is added back in
-                    // hackAttestExtension() so the certified identity and the
-                    // GMS-visible Build fields can't disagree.
+                    // Replace only the identity tags the caller requested.
+                    vector.add(new DERTaggedObject(true, tagNo,
+                            new DEROctetString(attestationIdOverrides.get(tagNo))));
                 } else {
                     vector.add(taggedObject);
                 }
             }
-
-            attestationIdOverrides.keySet().retainAll(presentIdTags);
 
             List<Certificate> certificates = new ArrayList<>(keybox.certificates);
 
@@ -163,7 +159,7 @@ public final class CertificateHacker {
             ContentSigner signer = createBCSigner(signatureAlgorithm, keybox.keyPair.getPrivate());
 
             Extension hackedExtension = hackAttestExtension(
-                originalRootOfTrust, vector, encodables, attestationIdOverrides, packages);
+                originalRootOfTrust, vector, encodables, packages);
 
             // Keep the leaf's original extension order (KeyUsage, then attestation)
             // instead of moving the attestation extension to the front.
@@ -373,7 +369,6 @@ public final class CertificateHacker {
             ASN1Encodable originalRootOfTrust,
             ASN1EncodableVector vector,
             ASN1Encodable[] originalEncodables,
-            Map<Integer, byte[]> attestationIdOverrides,
             String[] packages) throws Exception {
 
         byte[] bootKey = rootOfTrustOctet(originalRootOfTrust, 0);
@@ -414,11 +409,6 @@ public final class CertificateHacker {
         ordered.put(705, new DERTaggedObject(true, 705,
             new ASN1Integer(AttestationUtils.getOsVersion())));
         ordered.put(704, new DERTaggedObject(704, hackedRootOfTrust));
-
-        for (Map.Entry<Integer, byte[]> entry : attestationIdOverrides.entrySet()) {
-            ordered.put(entry.getKey(), new DERTaggedObject(true, entry.getKey(),
-                new DEROctetString(entry.getValue())));
-        }
 
         ASN1EncodableVector orderedVector = new ASN1EncodableVector();
         for (ASN1Encodable e : ordered.values()) {
