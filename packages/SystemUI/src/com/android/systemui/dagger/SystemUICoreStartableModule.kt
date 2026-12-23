@@ -59,6 +59,7 @@ import com.android.systemui.smartpixel.ui.SmartPixelManager
 import com.android.systemui.filedock.ui.FileDockManager
 import com.android.systemui.statusbar.ImmersiveModeConfirmation
 import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsRefiner
+import com.android.systemui.statusbar.featurepods.popups.data.LunarisBarHeadsUpMigration
 import com.android.systemui.statusbar.gesture.GesturePointerEventListener
 import com.android.systemui.statusbar.notification.InstantAppNotifier
 import com.android.systemui.statusbar.notification.headsup.StatusBarHeadsUpChangeListener
@@ -389,4 +390,9 @@ abstract class SystemUICoreStartableModule {
     @IntoMap
     @ClassKey(AntiPeepController::class)
     abstract fun bindAntiPeepController(impl: AntiPeepController): CoreStartable
+
+    @Binds
+    @IntoMap
+    @ClassKey(LunarisBarHeadsUpMigration::class)
+    abstract fun bindLunarisBarHeadsUpMigration(impl: LunarisBarHeadsUpMigration): CoreStartable
 }

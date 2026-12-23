@@ -26,6 +26,7 @@ import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.StatusBarState
+import com.android.systemui.statusbar.featurepods.popups.data.repository.DynamicIslandStateRepository
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection
 import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener
@@ -78,6 +79,7 @@ constructor(
     private val notifCollection: CommonNotifCollection,
     private val activeNotificationsInteractor: ActiveNotificationsInteractor,
     private val keyguardNotificationVisibilityProvider: KeyguardNotificationVisibilityProvider,
+    private val dynamicIslandStateRepository: DynamicIslandStateRepository,
 ) : IslandActions {
     private val _uiState = MutableStateFlow(IslandUiState())
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
@@ -669,6 +671,7 @@ constructor(
         if (!settings.isNotificationEventsActive()) return
         if (panelBlocking || statusBlocking || _isOnKeyguard.value) return
         if (shouldSuppressForDndOrRinger(notification)) return
+        if (dynamicIslandStateRepository.shouldSuppressNotificationHeadsUp(notification.sbn)) return
         if (!notification.staysVisibleInOwnerApp() && notification.isOwnedBy(foregroundApp.value)) {
             return
         }

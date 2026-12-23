@@ -20,6 +20,7 @@ import android.os.UserHandle
 import android.service.notification.StatusBarNotification
 import android.view.Display
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.islandevents.data.source.NotificationIslandManager
 import com.android.systemui.islandevents.shared.CallNotificationInfo
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import javax.inject.Inject
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.update
 
 data class DynamicIslandState(
     val canShowCalls: Boolean = false,
+    val canShowNotifications: Boolean = false,
     val callNotificationKeys: Set<String> = emptySet(),
     val isScreenRecordingShown: Boolean = false,
     val notificationKeys: Set<String> = emptySet(),
@@ -51,11 +53,16 @@ constructor(private val lockscreenUserManager: NotificationLockscreenUserManager
 
     fun shouldSuppressCallHeadsUp(sbn: StatusBarNotification): Boolean {
         val state = states.value[Display.DEFAULT_DISPLAY] ?: return false
-        if (!state.canShowCalls) return false
-        if (sbn.userId != UserHandle.USER_ALL && !lockscreenUserManager.isCurrentProfile(sbn.userId)) {
-            return false
-        }
-
-        return CallNotificationInfo.from(sbn) != null
+        return state.canShowCalls && isForCurrentUser(sbn) && CallNotificationInfo.from(sbn) != null
     }
+
+    fun shouldSuppressNotificationHeadsUp(sbn: StatusBarNotification): Boolean {
+        val state = states.value[Display.DEFAULT_DISPLAY] ?: return false
+        if (!state.canShowNotifications || !isForCurrentUser(sbn)) return false
+        return NotificationIslandManager.isPresentedAsAlert(sbn) ||
+            (sbn.key in state.notificationKeys && !NotificationIslandManager.needsHeadsUp(sbn))
+    }
+
+    private fun isForCurrentUser(sbn: StatusBarNotification): Boolean =
+        sbn.userId == UserHandle.USER_ALL || lockscreenUserManager.isCurrentProfile(sbn.userId)
 }

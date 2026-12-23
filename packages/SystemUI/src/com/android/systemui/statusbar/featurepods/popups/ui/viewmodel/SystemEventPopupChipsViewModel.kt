@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.UserHandle
-import android.provider.Settings
 import androidx.compose.runtime.getValue
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.islandevents.data.source.BiometricIslandManager
@@ -142,25 +141,6 @@ constructor(
                     if (enabled) chargingDetails() else flowOf(emptyList())
                 }
 
-        var previousHeadsUp: Int? = null
-        fun updateHeadsUp(suppress: Boolean) {
-            val resolver = context.contentResolver
-            val key = Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED
-            if (suppress) {
-                if (previousHeadsUp == null) {
-                    previousHeadsUp = Settings.Global.getInt(resolver, key, 1)
-                }
-                Settings.Global.putInt(resolver, key, 0)
-            } else {
-                previousHeadsUp?.let { previous ->
-                    if (Settings.Global.getInt(resolver, key, 1) == 0) {
-                        Settings.Global.putInt(resolver, key, previous)
-                    }
-                }
-                previousHeadsUp = null
-            }
-        }
-
         val expiryJobs = mutableMapOf<String, Job>()
         fun expire(event: IslandEvent, duration: Long, clear: () -> Unit) {
             launch {
@@ -186,6 +166,7 @@ constructor(
             val previous = notifications.notificationEvents.value.firstOrNull { it.id == event.id }
             if (
                 NOTIFICATIONS in enabledFeatures.value &&
+                    NotificationIslandManager.isPresentedAsAlert(event.sbn) &&
                     (previous != null ||
                         !com.android.systemui.islandevents.domain.NotificationAlertPolicy
                             .shouldSuppress(
@@ -330,7 +311,6 @@ constructor(
             }
             launch {
                 enabledFeatures.collect { enabled ->
-                    updateHeadsUp(NOTIFICATIONS in enabled)
                     if (BATTERY in enabled) system.startCharging() else system.stopCharging()
                     if (RINGER in enabled) system.startRinger() else system.stopRinger()
                     if (BLUETOOTH in enabled) connectivity.startBluetooth()
@@ -353,7 +333,6 @@ constructor(
             }
             awaitCancellation()
         } finally {
-            updateHeadsUp(false)
             expiryJobs.values.forEach { it.cancel() }
             system.onChargingStarted = null
             system.onRingerChanged = null
