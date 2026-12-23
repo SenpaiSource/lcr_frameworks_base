@@ -48,6 +48,7 @@ import com.android.systemui.islandevents.data.observeForegroundApp
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.CALLS
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.HIDE_NOTIFICATION_CONTENT_ON_LOCKSCREEN
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.LOCKSCREEN
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.NOTIFICATIONS
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandEnabled
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandEnabled
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandFeatureEnabled
@@ -113,6 +114,10 @@ constructor(
     private var lunarisBarState by mutableStateOf(readLunarisBarState(context))
     private var isCallsEnabled by
         mutableStateOf(context.contentResolver.readDynamicIslandFeatureEnabled(CALLS, false))
+    private var isNotificationsEnabled by
+        mutableStateOf(
+            context.contentResolver.readDynamicIslandFeatureEnabled(NOTIFICATIONS, false)
+        )
     private var isLockscreenEnabled by
         mutableStateOf(
             context.contentResolver.readDynamicIslandFeatureEnabled(
@@ -133,6 +138,8 @@ constructor(
                 isDynamicIslandEnabled = readDynamicIslandEnabled(context)
                 isCallsEnabled =
                     context.contentResolver.readDynamicIslandFeatureEnabled(CALLS, false)
+                isNotificationsEnabled =
+                    context.contentResolver.readDynamicIslandFeatureEnabled(NOTIFICATIONS, false)
                 isLockscreenEnabled =
                     context.contentResolver.readDynamicIslandFeatureEnabled(
                         LOCKSCREEN,
@@ -314,6 +321,10 @@ constructor(
                     isDynamicIslandEnabled &&
                         isCallsEnabled &&
                         !isShadeVisible &&
+                        (isReadyForAutoPopup || (isOnLockscreen && isLockscreenEnabled)),
+                canShowNotifications =
+                    isDynamicIslandEnabled &&
+                        isNotificationsEnabled &&
                         (isReadyForAutoPopup || (isOnLockscreen && isLockscreenEnabled)),
                 callNotificationKeys =
                     visiblePopupChips
@@ -530,6 +541,12 @@ constructor(
             }
             context.contentResolver.registerContentObserver(
                 Settings.System.getUriFor(CALLS),
+                false,
+                dynamicIslandObserver,
+                UserHandle.USER_ALL,
+            )
+            context.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(NOTIFICATIONS),
                 false,
                 dynamicIslandObserver,
                 UserHandle.USER_ALL,
