@@ -16,7 +16,6 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
-import android.view.WindowInsets
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -35,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -102,7 +102,6 @@ internal fun LunarisBarMorphPopup(
     val blurRadius = with(density) { 12.dp.toPx() }
     val reveal = remember { Animatable(0f) }
     var opened by remember { mutableStateOf(false) }
-    var pillOnScreen by remember { mutableStateOf(true) }
     var secondarySize by remember { mutableStateOf(IntSize.Zero) }
     val currentHidden by rememberUpdatedState(onHidden)
     val currentDismiss by rememberUpdatedState(onDismissRequest)
@@ -157,6 +156,7 @@ internal fun LunarisBarMorphPopup(
             )
         }
     val currentShape by rememberUpdatedState(shape)
+    val currentDestination by rememberUpdatedState(destination)
     SideEffect { scene.origin = origin }
 
     LaunchedEffect(
@@ -174,8 +174,6 @@ internal fun LunarisBarMorphPopup(
         }
         val geometry =
             scene.geometry ?: LunarisBarMorphGeometry(origin).also { scene.geometry = it }
-        pillOnScreen =
-            isVisible || view.rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) != false
         if (!isVisible) opened = false
         if (!opened) scene.travelling = true
         val target = if (isVisible) destination else origin
@@ -229,8 +227,17 @@ internal fun LunarisBarMorphPopup(
         }
         morph.coveredChipId = chipId
     }
+    LaunchedEffect(scene) {
+        snapshotFlow {
+                val offset = scene.screenOffset
+                if (offset == null || scene.geometry == null) null
+                else (if (visible) currentDestination else scene.frame).translate(offset)
+            }
+            .collect { morph.cardBounds = it }
+    }
     DisposableEffect(morph) {
         onDispose {
+            morph.cardBounds = null
             morph.coveredChipId = null
             morph.expandedChipId = null
         }
@@ -239,7 +246,7 @@ internal fun LunarisBarMorphPopup(
     fun surfaceAlpha(): Float =
         when {
             scene.geometry == null -> 0f
-            pillOnScreen && morph.hasSolidPill(currentChipId) -> 1f
+            morph.statusBarVisible && morph.hasSolidPill(currentChipId) -> 1f
             else -> lunarisBarMorphEase(scene.heightFraction / 0.35f)
         }
 

@@ -202,6 +202,9 @@ interface HomeStatusBarViewModel : Activatable {
     val collapsePopupChips: Boolean
         get() = false
 
+    val isStatusBarVisibleForPopup: Boolean
+        get() = true
+
     val mediaTransitionChip: PopupChipModel.Shown?
         get() = null
 
@@ -371,6 +374,9 @@ constructor(
 
     override val collapsePopupChips
         get() = dynamicIslandPopupChips.isShadeVisible
+
+    override val isStatusBarVisibleForPopup
+        get() = statusBarPopupChips.isStatusBarVisible
 
     override val mediaTransitionChip
         get() = dynamicIslandPopupChips.mediaTransitionChip

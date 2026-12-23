@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,10 +118,12 @@ fun StatusBarDynamicIslandContainer(
     collapseForShade: Boolean = false,
     onIslandSwipeBoundsChanged: ((Rect?) -> Unit)? = null,
     eventTransitionChip: PopupChipModel.Shown? = null,
+    isStatusBarVisible: Boolean = true,
 ) {
     LunarisBarTheme {
         val originalPopup = remember { LunarisBarOriginalPopupState() }
         val morph = remember { LunarisBarMorphState() }
+        SideEffect { morph.statusBarVisible = isStatusBarVisible }
         CompositionLocalProvider(
             LocalLunarisBarOriginalPopupState provides originalPopup,
             LocalLunarisBarMorphState provides morph,
@@ -155,6 +158,7 @@ private fun LunarisBarContainer(
     eventTransitionChip: PopupChipModel.Shown?,
 ) {
     val state = LocalLunarisBarState.current
+    val morph = LocalLunarisBarMorphState.current
     val settings = state.settings
     val context = LocalContext.current
     val view = LocalView.current
@@ -556,7 +560,11 @@ private fun LunarisBarContainer(
         } else {
             null
         }
-    val showCompanionChip = shownChip == null && popupAnchorChip == null
+    val morphPopupActive =
+        activePopupChip != null &&
+            !isPopupAnchorRedacted &&
+            state.morphs(activePopupChip.popupContent)
+    val showCompanionChip = (shownChip == null && popupAnchorChip == null) || morphPopupActive
     val companionDiameter = DynamicIslandCompanionDiameter * heightScale * settings.miniScale
     val companionBalance = companionDiameter + DynamicIslandCompanionGap
     val effectivePageCount = if (showCompanion) 1 else chips.size
@@ -570,9 +578,16 @@ private fun LunarisBarContainer(
     fun publishIslandBounds(revealed: Boolean = isShadeRevealedState.value) {
         coverageRect.setEmpty()
         if (revealed) {
-            val includeMain = selectedChip != null && !selectedChip.isPopupShown && !stackedModeActive
-            val includeCompanion = companionChip != null && showCompanionChip
-            if (includeMain || includeCompanion) {
+            val cardBounds = morph.cardBounds
+            val includeMain =
+                selectedChip != null &&
+                    (!selectedChip.isPopupShown || morphPopupActive) &&
+                    !stackedModeActive
+            val includeCompanion =
+                companionChip != null &&
+                    showCompanionChip &&
+                    (cardBounds == null || (shownChip == null && !popupVisible))
+            if (includeMain || includeCompanion || cardBounds != null) {
                 view.getLocationOnScreen(screenLocation)
                 view.getLocationInWindow(windowLocation)
                 val dx = screenLocation[0] - windowLocation[0]
@@ -592,6 +607,7 @@ private fun LunarisBarContainer(
                     if (includeMain) include(mainChipBounds)
                     if (includeCompanion) include(companionChipBounds)
                 }
+                include(cardBounds)
             }
         }
         if (!hasPublishedCoverage || lastPublishedCoverage != coverageRect) {
@@ -607,6 +623,10 @@ private fun LunarisBarContainer(
                 eventTransitionChip != null
         )
         publishIslandBounds(isShadeRevealed)
+    }
+    val currentPublishIslandBounds by rememberUpdatedState({ publishIslandBounds() })
+    LaunchedEffect(morph) {
+        snapshotFlow { morph.cardBounds }.collect { currentPublishIslandBounds() }
     }
 
     Box(

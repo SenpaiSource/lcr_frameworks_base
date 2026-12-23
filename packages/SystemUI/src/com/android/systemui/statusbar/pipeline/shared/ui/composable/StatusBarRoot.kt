@@ -354,6 +354,7 @@ fun StatusBarRoot(
                                 collapseForShade = statusBarViewModel.collapsePopupChips,
                                 mediaTransitionChip = statusBarViewModel.mediaTransitionChip,
                                 eventTransitionChip = statusBarViewModel.eventTransitionChip,
+                                isStatusBarVisible = statusBarViewModel.isStatusBarVisibleForPopup,
                                 onMediaControlPopupVisibilityChanged = { popupShowing ->
                                     mediaHierarchyManager.isMediaControlPopupShowing =
                                         popupShowing
