@@ -77,11 +77,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon as StatusBarIcon
 import com.android.systemui.res.R
@@ -292,6 +294,8 @@ private fun IncomingCallIosBanner(
             icon = model.icon,
             contactPhoto = contactPhoto,
             preferContactPhoto = !model.callHasRealPhoto,
+            appIcon = model.appIcon,
+            hasCallerImage = model.callHasCallerImage,
             size = avatarSize,
             modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
         )
@@ -436,6 +440,8 @@ private fun ActiveCallIosCard(
                 icon = model.icon,
                 contactPhoto = contactPhoto,
                 preferContactPhoto = !model.callHasRealPhoto,
+                appIcon = model.appIcon,
+                hasCallerImage = model.callHasCallerImage,
                 size = if (compact) 42.dp else 46.dp,
                 modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
             )
@@ -623,42 +629,61 @@ private fun CallAvatar(
     icon: IconModel?,
     contactPhoto: Bitmap?,
     preferContactPhoto: Boolean,
+    appIcon: IconModel?,
+    hasCallerImage: Boolean,
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
     val neutral = iosNeutralContainer()
     val primary = iosPrimaryText()
     val showContactBitmap = contactPhoto != null && (preferContactPhoto || icon == null)
-    Box(
-        modifier = modifier.size(size).clip(CircleShape).background(neutral),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            showContactBitmap && contactPhoto != null -> {
-                Image(
-                    bitmap = contactPhoto.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+    val badgeDrawable =
+        (appIcon as? IconModel.Loaded)?.drawable?.takeIf { showContactBitmap || hasCallerImage }
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier.fillMaxSize().clip(CircleShape).background(neutral),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                showContactBitmap && contactPhoto != null -> {
+                    Image(
+                        bitmap = contactPhoto.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                icon != null -> {
+                    StatusBarIcon(
+                        icon = icon,
+                        modifier =
+                            if (icon is IconModel.Loaded) Modifier.fillMaxSize()
+                            else Modifier.size(size * 0.52f),
+                        tint = if (icon is IconModel.Loaded) Color.Unspecified else primary,
+                    )
+                }
+                else -> {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(size * 0.55f),
+                    )
+                }
             }
-            icon != null -> {
-                StatusBarIcon(
-                    icon = icon,
-                    modifier =
-                        if (icon is IconModel.Loaded) Modifier.fillMaxSize()
-                        else Modifier.size(size * 0.52f),
-                    tint = if (icon is IconModel.Loaded) Color.Unspecified else primary,
-                )
-            }
-            else -> {
-                Icon(
-                    imageVector = Icons.Filled.Person,
-                    contentDescription = null,
-                    tint = primary,
-                    modifier = Modifier.size(size * 0.55f),
-                )
-            }
+        }
+        if (badgeDrawable != null) {
+            val badgeSize = size * 0.38f
+            val badgePx = with(LocalDensity.current) { badgeSize.roundToPx() }
+            val badge =
+                remember(badgeDrawable, badgePx) {
+                    badgeDrawable.toBitmap(badgePx, badgePx).asImageBitmap()
+                }
+            Image(
+                bitmap = badge,
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.BottomEnd).size(badgeSize),
+            )
         }
     }
 }
