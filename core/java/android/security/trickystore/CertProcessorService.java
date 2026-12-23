@@ -21,6 +21,7 @@ import android.hardware.security.keymint.KeyParameter;
 import android.hardware.security.keymint.Tag;
 import android.os.Binder;
 import android.os.Build;
+import android.os.IBinder;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceManager;
@@ -59,21 +60,31 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
 
     static final String SERVICE_NAME = "trickystore_cert_processor.service";
 
-    private static void enforceTrustedCaller() {
-        final int callingUid = Binder.getCallingUid();
-        if (callingUid != Process.KEYSTORE_UID
-                && callingUid != Process.SYSTEM_UID
-                && callingUid != Process.ROOT_UID) {
-            throw new SecurityException("Unauthorized caller UID: " + callingUid);
+    private static volatile CertProcessorService sInstance;
+
+    /** The processor binder for {@code uid}, or null if it has no use for it. */
+    public static IBinder getForCaller(int uid) {
+        final long token = Binder.clearCallingIdentity();
+        try {
+            return getTargetPackages(uid) != null
+                    && TrickyStoreService.getInstance().hasKeyboxes() ? sInstance : null;
+        } finally {
+            Binder.restoreCallingIdentity(token);
         }
+    }
+
+    /** Only keystore2 may act for another UID; everyone else acts for themselves. */
+    private static int resolveCallerUid(int claimedUid) {
+        final int uid = Binder.getCallingUid();
+        return uid == Process.KEYSTORE_UID ? claimedUid : uid;
     }
 
     @Override
     public CertificateChain processKeystoreCertificates(CertificateChain in, int callerUid) {
-        enforceTrustedCaller();
+        final int uid = resolveCallerUid(callerUid);
         final long token = Binder.clearCallingIdentity();
         try {
-            return processCertificates(in, callerUid);
+            return processCertificates(in, uid);
         } finally {
             Binder.restoreCallingIdentity(token);
         }
@@ -126,10 +137,10 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
     @Override
     public KeyMaterial generateSoftwareAttestation(
             KeyParameter[] params, int securityLevel, int callerUid) {
-        enforceTrustedCaller();
+        final int uid = resolveCallerUid(callerUid);
         final long token = Binder.clearCallingIdentity();
         try {
-            return generateAttestation(params, securityLevel, callerUid);
+            return generateAttestation(params, securityLevel, uid);
         } finally {
             Binder.restoreCallingIdentity(token);
         }
@@ -263,7 +274,9 @@ public final class CertProcessorService extends IKeystoreCertificatePostProcesso
 
     public static void register() {
         try {
-            ServiceManager.addService(SERVICE_NAME, new CertProcessorService());
+            CertProcessorService service = new CertProcessorService();
+            sInstance = service;
+            ServiceManager.addService(SERVICE_NAME, service);
             Log.i(TAG, "Registered " + SERVICE_NAME);
         } catch (Throwable t) {
             Log.e(TAG, "Failed to register " + SERVICE_NAME, t);

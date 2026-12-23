@@ -48,7 +48,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class AxSpoofManager implements IAxSpoofManager {
@@ -234,6 +233,7 @@ public class AxSpoofManager implements IAxSpoofManager {
         if (mActivated) scheduleFirstRefresh();
 
         if (!mReady) {
+            TrickyStoreService.setConfigSource(new TrickyStoreConfig());
             CertProcessorService.register();
         }
         mReady = true;
@@ -867,18 +867,6 @@ public class AxSpoofManager implements IAxSpoofManager {
     }
 
     @Override
-    public String getTrickyStoreTarget() {
-        if (!mActivated) return null;
-        return getCached(Settings.Secure.SPOOF_TRICKYSTORE_TARGET);
-    }
-
-    @Override
-    public String getTrickyStoreKeyBox() {
-        if (!mActivated || !mTrickyStoreEnabled || !canReadTrickyStoreKeybox()) return null;
-        return getCached(Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX);
-    }
-
-    @Override
     public void setTrickyStoreKeyBox(String payload) {
         if (!mReady) throw new IllegalStateException("Spoof service is starting");
         if (payload == null) throw new IllegalArgumentException("Missing keybox");
@@ -920,54 +908,23 @@ public class AxSpoofManager implements IAxSpoofManager {
         });
     }
 
-    private boolean canReadTrickyStoreKeybox() {
-        int uid = Binder.getCallingUid();
-        if (uid == android.os.Process.SYSTEM_UID || uid == android.os.Process.ROOT_UID) return true;
-        String[] packages = mContext.getPackageManager().getPackagesForUid(uid);
-        if (packages == null) return false;
-        for (String pkg : packages) {
-            if (TrickyStoreService.XPOSED_PACKAGES.contains(pkg)) return false;
+    private final class TrickyStoreConfig implements TrickyStoreService.ConfigSource {
+        @Override
+        public String getTargets() {
+            if (!mActivated) return null;
+            return getCached(Settings.Secure.SPOOF_TRICKYSTORE_TARGET);
         }
-        String targets = getCached(Settings.Secure.SPOOF_TRICKYSTORE_TARGET);
-        if (targets == null) return false;
-        boolean allowed = false;
-        try {
-            if (targets.trim().startsWith("[")) {
-                JSONArray entries = new JSONArray(targets);
-                for (int i = 0; i < entries.length(); i++) {
-                    JSONObject entry = entries.getJSONObject(i);
-                    for (String pkg : packages) {
-                        if (pkg.equals(entry.optString("package"))) {
-                            if ("SKIP".equalsIgnoreCase(entry.optString("mode"))) return false;
-                            allowed = true;
-                        }
-                    }
-                }
-            } else {
-                for (String raw : targets.split("\n")) {
-                    String target = raw.trim();
-                    if (target.isEmpty() || target.startsWith("#")) continue;
-                    boolean skipped = target.endsWith("-");
-                    if (skipped || target.endsWith("!") || target.endsWith("?")) {
-                        target = target.substring(0, target.length() - 1).trim();
-                    }
-                    for (String pkg : packages) {
-                        if (pkg.equals(target)) {
-                            if (skipped) return false;
-                            allowed = true;
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            return false;
-        }
-        return allowed;
-    }
 
-    @Override
-    public String getTrickyStorePatch() {
-        if (!mActivated) return null;
-        return getCached(Settings.Secure.SPOOF_TRICKYSTORE_PATCH);
+        @Override
+        public String getKeyBox() {
+            if (!mActivated || !mTrickyStoreEnabled) return null;
+            return getCached(Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX);
+        }
+
+        @Override
+        public String getPatchLevels() {
+            if (!mActivated) return null;
+            return getCached(Settings.Secure.SPOOF_TRICKYSTORE_PATCH);
+        }
     }
 }

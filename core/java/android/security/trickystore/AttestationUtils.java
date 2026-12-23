@@ -50,7 +50,6 @@ public final class AttestationUtils {
     private static volatile byte[] sBootKey;
     private static volatile byte[] sBootHash;
     private static volatile byte[] sModuleHash;
-    private static volatile boolean sTeeBroken = false;
     private static volatile int sKeyMintAidlVersion;
     private static volatile int sKeymasterHidlVersion;
     private static volatile boolean sBootHashExtractionInProgress = false;
@@ -88,14 +87,6 @@ public final class AttestationUtils {
                 return null;
             }
         }
-    }
-
-    public static void setTeeBroken(boolean broken) {
-        sTeeBroken = broken;
-    }
-
-    public static boolean isTeeBroken() {
-        return sTeeBroken;
     }
 
     public static void invalidateFallbackBootState() {
@@ -237,7 +228,7 @@ public final class AttestationUtils {
             if (sBootHash == null || (sBootHashFallback && sBootHashVersion != version)) {
                 sBootHashVersion = version;
                 sBootHash = getBootHashFromProp();
-                if (sBootHash == null && !sTeeBroken) {
+                if (sBootHash == null) {
                     sBootHash = extractBootHashFromTee();
                 }
                 sBootHashFallback = sBootHash == null;
