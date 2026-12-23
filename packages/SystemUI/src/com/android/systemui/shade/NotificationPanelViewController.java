@@ -205,6 +205,7 @@ import com.android.systemui.statusbar.phone.KeyguardStatusBarViewController;
 import com.android.systemui.statusbar.phone.LockscreenGestureLogger;
 import com.android.systemui.statusbar.phone.LockscreenGestureLogger.LockscreenUiEvent;
 import com.android.systemui.statusbar.phone.ScreenOffAnimationController;
+import com.android.systemui.statusbar.phone.ScreenOffSuctionAnimator;
 import com.android.systemui.statusbar.phone.ScrimController;
 import com.android.systemui.statusbar.phone.ShadeTouchableRegionManager;
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager;
@@ -513,6 +514,7 @@ public final class NotificationPanelViewController implements
     private final int mDisplayId;
     private boolean mDoubleTapToSleepEnabled;
     private GestureDetector mDoubleTapGesture;
+    private ScreenOffSuctionAnimator mScreenOffAnimator;
     private boolean mTouchStartedOnLockscreenMedia;
 
     private boolean mIsLockscreenDoubleTapEnabled;
@@ -851,8 +853,33 @@ public final class NotificationPanelViewController implements
             public boolean onDoubleTap(MotionEvent e) {
                 if (mPowerManager != null) {
                     mPowerInteractor.setLastTouchToSleepPosition(e.getX(), e.getY());
-                    mPowerManager.goToSleep(e.getEventTime(),
-                            PowerManager.GO_TO_SLEEP_REASON_TOUCH, 0);
+                    final boolean animEnabled = Settings.System.getIntForUser(
+                            context.getContentResolver(), "screen_off_animation_enabled", 1,
+                            UserHandle.USER_CURRENT) != 0;
+                    final long eventTime = e.getEventTime();
+                    final ScreenOffSuctionAnimator.SleepAction sleepAction = completed -> {
+                        final int reason = completed
+                                ? PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE
+                                : PowerManager.GO_TO_SLEEP_REASON_TOUCH;
+                        mPowerManager.goToSleep(eventTime, reason, 0);
+                    };
+                    if (animEnabled) {
+                        if (mScreenOffAnimator == null) {
+                            mScreenOffAnimator = new ScreenOffSuctionAnimator(context);
+                        }
+                        if (mScreenOffAnimator.isRunning()) {
+                            return true;
+                        }
+                        final int style = Settings.System.getIntForUser(
+                                context.getContentResolver(), "screen_off_animation_style",
+                                ScreenOffSuctionAnimator.STYLE_SUCTION,
+                                UserHandle.USER_CURRENT);
+                        if (mScreenOffAnimator.start(
+                                e.getRawX(), e.getRawY(), null, style, sleepAction)) {
+                            return true;
+                        }
+                    }
+                    sleepAction.sleep(false);
                 }
                 return true;
             }

@@ -30,6 +30,7 @@ import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.phone.CentralSurfaces
+import com.android.systemui.statusbar.phone.ScreenOffSuctionAnimator
 import lineageos.providers.LineageSettings
 import javax.inject.Inject
 
@@ -46,6 +47,7 @@ class QQSGestureListener @Inject constructor(
 
     private var doubleTapToSleepEnabled = false
     private var lockscreenDT2SEnabled = false
+    private var screenOffAnimator: ScreenOffSuctionAnimator? = null
     private val quickQsOffsetHeight: Int
 
     init {
@@ -83,19 +85,49 @@ class QQSGestureListener @Inject constructor(
                 e.getY() < quickQsOffsetHeight &&
                 !falsingManager.isFalseDoubleTap
         ) {
-            powerInteractor.setLastTouchToSleepPosition(e.x, e.y)
-            powerManager.goToSleep(e.eventTime,
-                PowerManager.GO_TO_SLEEP_REASON_TOUCH, 0)
-            return true
-        } else if (!statusBarStateController.isDozing &&
-            lockscreenDT2SEnabled &&
-            statusBarStateController.getState() == StatusBarState.KEYGUARD &&
-            !centralSurfaces.isBouncerShowing()            
+            return goToSleepWithAnimation(e)
+        } else if (e.actionMasked == MotionEvent.ACTION_UP &&
+                !statusBarStateController.isDozing &&
+                lockscreenDT2SEnabled &&
+                statusBarStateController.getState() == StatusBarState.KEYGUARD &&
+                !centralSurfaces.isBouncerShowing()
         ) {
-            powerManager.goToSleep(e.getEventTime())
-            return true
+            return goToSleepWithAnimation(e)
         }
         return false
+    }
+
+    private fun goToSleepWithAnimation(e: MotionEvent): Boolean {
+        powerInteractor.setLastTouchToSleepPosition(e.x, e.y)
+        val animEnabled = Settings.System.getIntForUser(
+                context.contentResolver, "screen_off_animation_enabled", 1,
+                UserHandle.USER_CURRENT) != 0
+        val eventTime = e.eventTime
+        val sleepAction = ScreenOffSuctionAnimator.SleepAction { completed ->
+            val reason = if (completed) {
+                PowerManager.GO_TO_SLEEP_REASON_TOUCH_ANIMATION_COMPLETE
+            } else {
+                PowerManager.GO_TO_SLEEP_REASON_TOUCH
+            }
+            powerManager.goToSleep(eventTime, reason, 0)
+        }
+        if (animEnabled) {
+            val animator = screenOffAnimator ?: ScreenOffSuctionAnimator(context).also {
+                screenOffAnimator = it
+            }
+            if (animator.isRunning) {
+                return true
+            }
+            val style = Settings.System.getIntForUser(
+                    context.contentResolver, "screen_off_animation_style",
+                    ScreenOffSuctionAnimator.STYLE_SUCTION,
+                    UserHandle.USER_CURRENT)
+            if (animator.start(e.rawX, e.rawY, null, style, sleepAction)) {
+                return true
+            }
+        }
+        sleepAction.sleep(false)
+        return true
     }
 
 }
