@@ -267,6 +267,9 @@ public class SecureSettingsValidators {
         VALIDATORS.put(Secure.POWER_BEZEL_ON_LEFT, BOOLEAN_VALIDATOR);
         VALIDATORS.put(Secure.POWER_BEZEL_VERTICAL_POSITION,
                 new InclusiveIntegerRangeValidator(0, 100));
+        VALIDATORS.put(Secure.VOLUME_BEZEL_VERTICAL_POSITION,
+                new InclusiveIntegerRangeValidator(0, 100));
+        VALIDATORS.put(Secure.VOLUME_BEZEL_GAP, new InclusiveIntegerRangeValidator(0, 100));
         VALIDATORS.put(Secure.VOLUME_PANEL_VERTICAL_POSITION,
                 new InclusiveIntegerRangeValidator(0, 100));
         VALIDATORS.put(Secure.VOLUME_HUSH_GESTURE, NON_NEGATIVE_INTEGER_VALIDATOR);

@@ -182,6 +182,8 @@ public class SecureSettings {
         Settings.Secure.BUTTON_BEZEL_ENABLED,
         Settings.Secure.POWER_BEZEL_ON_LEFT,
         Settings.Secure.POWER_BEZEL_VERTICAL_POSITION,
+        Settings.Secure.VOLUME_BEZEL_VERTICAL_POSITION,
+        Settings.Secure.VOLUME_BEZEL_GAP,
         Settings.Secure.VOLUME_HUSH_GESTURE,
         Settings.Secure.MANUAL_RINGER_TOGGLE_COUNT,
         Settings.Secure.LOW_POWER_WARNING_ACKNOWLEDGED,
