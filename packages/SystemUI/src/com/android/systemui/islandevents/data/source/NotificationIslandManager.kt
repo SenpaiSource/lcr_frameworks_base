@@ -9,7 +9,12 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.media.MediaRecorder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Parcelable
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
@@ -63,6 +68,14 @@ constructor(
 
         private val RECORDER_CHANNELS = mapOf("com.google.android.apps.recorder" to "Record")
 
+        private val RECORDER_AUDIO_SOURCES =
+            setOf(
+                MediaRecorder.AudioSource.DEFAULT,
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.UNPROCESSED,
+                MediaRecorder.AudioSource.VOICE_PERFORMANCE,
+            )
+
         private val SUPPRESSED_PACKAGES: Set<String> = buildSet {
             addAll(CLOCK_PACKAGES)
             addAll(ALARM_PACKAGES)
@@ -74,14 +87,15 @@ constructor(
                 sbn.notification.flags and Notification.FLAG_FSI_REQUESTED_BUT_DENIED != 0 ||
                 CallNotificationInfo.from(sbn) != null
 
-        fun isMediaNotification(
-            sbn: StatusBarNotification,
-            isRecorderChannel: Boolean = false,
-        ): Boolean {
+        private fun isRecorderChannel(sbn: StatusBarNotification): Boolean {
+            val channel = RECORDER_CHANNELS[sbn.packageName] ?: return false
+            return sbn.notification?.channelId == channel
+        }
+
+        fun isMediaNotification(sbn: StatusBarNotification): Boolean {
+            if (isRecorderChannel(sbn)) return false
             val notification = sbn.notification ?: return false
-            if (notification.category == Notification.CATEGORY_TRANSPORT && !isRecorderChannel) {
-                return true
-            }
+            if (notification.category == Notification.CATEGORY_TRANSPORT) return true
             val extras = notification.extras ?: return false
             if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return true
             val template = extras.getString(Notification.EXTRA_TEMPLATE)
@@ -146,6 +160,27 @@ constructor(
 
     @Volatile private var recorderNotifKey: String? = null
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private var recordingUids: Set<Int> = emptySet()
+    private val foregroundServiceNotifications = mutableMapOf<String, StatusBarNotification>()
+
+    private val audioRecordingCallback =
+        object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                if (!listening) return
+                val previous = recordingUids
+                recordingUids =
+                    configs
+                        .filter { it.clientAudioSource in RECORDER_AUDIO_SOURCES }
+                        .mapTo(mutableSetOf()) { it.clientUid }
+                if (previous == recordingUids || "audio_recording" in disabledTypes) return
+                foregroundServiceNotifications.values
+                    .filter { (it.uid in previous) != (it.uid in recordingUids) }
+                    .forEach(scrimListener::onNotificationPosted)
+            }
+        }
+
     val notificationFlow = MutableSharedFlow<IslandEvent.Notification>(
         extraBufferCapacity = 16,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -183,6 +218,7 @@ constructor(
         object : ScrimUtils.ScrimEventListener {
             override fun onNotificationRemoved(sbn: StatusBarNotification) {
                 if (!listening) return
+                foregroundServiceNotifications.remove(sbn.key)
                 activeNotifications.remove(sbn.key)
                 seenNotificationKeys.remove(sbn.key)
                 seenMessagingTimestamps.remove(sbn.key)
@@ -232,6 +268,10 @@ constructor(
                 if (!acceptNotification(sbn)) return
                 val pkg = sbn.packageName ?: return
                 val extras = sbn.notification?.extras ?: return
+                val isForegroundService =
+                    sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+                if (isForegroundService) foregroundServiceNotifications[sbn.key] = sbn
+                else foregroundServiceNotifications.remove(sbn.key)
 
                 if (sbn.isOngoing) {
                     activeNotifications.remove(sbn.key)
@@ -300,10 +340,20 @@ constructor(
                 }
                 clearCall(sbn.key)
 
-                val recorderChannel = RECORDER_CHANNELS[pkg]
-                val isRecorderChannel =
-                    recorderChannel != null && sbn.notification?.channelId == recorderChannel
-                if (isMediaNotification(sbn, isRecorderChannel)) {
+                val hasRecorderChannel = pkg in RECORDER_CHANNELS
+                val isKnownRecorder =
+                    isRecorderChannel(sbn) || (!hasRecorderChannel && pkg in RECORDER_PACKAGES)
+                val isRecorder =
+                    "audio_recording" !in disabledTypes &&
+                        ((isKnownRecorder && (sbn.isOngoing || isForegroundService)) ||
+                            (isForegroundService &&
+                                pkg != context.packageName &&
+                                callInfo == null &&
+                                sbn.notification.category != Notification.CATEGORY_CALL &&
+                                sbn.notification.category != Notification.CATEGORY_NAVIGATION &&
+                                (sbn.uid in recordingUids || isPausedRecording(sbn))))
+                if (!isRecorder && isMediaNotification(sbn)) {
+                    clearStaleRecording(sbn)
                     activeNotifications.remove(sbn.key)
                     seenNotificationKeys.remove(sbn.key)
                     seenMessagingTimestamps.remove(sbn.key)
@@ -315,8 +365,6 @@ constructor(
                     return
                 }
                 val allActions = sbn.notification?.actions ?: emptyArray()
-                val isKnownRecorder =
-                    isRecorderChannel || (recorderChannel == null && pkg in RECORDER_PACKAGES)
                 val liveType =
                     if (
                         detectLiveActivities &&
@@ -326,11 +374,11 @@ constructor(
                         LiveActivityExtractor.classify(sbn, isPromotable(sbn, extras))
                     else null
                 if (
-                    sbn.isOngoing &&
+                    (sbn.isOngoing || isRecorder) &&
                         liveType == null &&
                         "audio_recording" !in disabledTypes
                 ) {
-                    val customView = if (isKnownRecorder) inflateCustomView(sbn) else null
+                    val customView = if (isRecorder) inflateCustomView(sbn) else null
                     val candidateActions =
                         allActions.toList() +
                             customView?.let { extractCustomViewActions(it) }.orEmpty()
@@ -375,7 +423,13 @@ constructor(
                             lbl.contains("finish") ||
                             lbl.contains("done")
                     }
-                    if (isKnownRecorder || (hasStop && recActions.size >= 2)) {
+                    if (isRecorder || (hasStop && recActions.size >= 2)) {
+                        clearPromotedOngoing(sbn.key)
+                        if (!sbn.isOngoing) {
+                            seenNotificationKeys.add(sbn.key)
+                            _notificationEvents.value =
+                                _notificationEvents.value.filter { it.sbn.key != sbn.key }
+                        }
                         val hasResumeAction = recActions.any {
                             actionIntentMap[it].orEmpty().contains("resume")
                         }
@@ -383,6 +437,7 @@ constructor(
                             actionIntentMap[it].orEmpty().contains("pause")
                         }
                         val isPaused = when {
+                            hasResumeAction && hasPauseAction -> sbn.uid !in recordingUids
                             hasResumeAction -> true
                             hasPauseAction -> false
                             else -> recActions.any { a ->
@@ -390,7 +445,9 @@ constructor(
                                     a.title?.toString()?.lowercase().orEmpty().contains("resume")
                             }
                         }
-                        val selectedActions = recActions.ifEmpty { candidateActions }
+                        val selectedActions =
+                            if (recActions.isEmpty() && isKnownRecorder) candidateActions
+                            else recActions
                         val notifActions =
                             selectedActions.mapNotNull { a ->
                                 a.title?.let {
@@ -456,12 +513,13 @@ constructor(
                         return
                     }
                 }
+                clearStaleRecording(sbn)
 
                 if (
                     pkg == recorderPackage &&
                         _audioRecordingEvent.value != null &&
                         !sbn.isOngoing &&
-                        (recorderChannel == null || sbn.key == recorderNotifKey)
+                        (!hasRecorderChannel || sbn.key == recorderNotifKey)
                 ) {
                     val notifActions =
                         allActions.mapNotNull { a ->
@@ -716,12 +774,21 @@ constructor(
         if (listening) return
         listening = true
         ScrimUtils.get().addListener(scrimListener)
+        audioManager.registerAudioRecordingCallback(audioRecordingCallback, mainHandler)
+        mainHandler.post {
+            audioRecordingCallback.onRecordingConfigChanged(
+                audioManager.activeRecordingConfigurations
+            )
+        }
     }
 
     fun stopListening() {
         if (!listening) return
         listening = false
         ScrimUtils.get().removeListener(scrimListener)
+        audioManager.unregisterAudioRecordingCallback(audioRecordingCallback)
+        recordingUids = emptySet()
+        foregroundServiceNotifications.clear()
         activeNotifications.clear()
         seenNotificationKeys.clear()
         seenMessagingTimestamps.clear()
@@ -742,6 +809,20 @@ constructor(
         alarmNotificationKey = null
         recorderPackage = null
         recorderNotifKey = null
+    }
+
+    private fun isPausedRecording(sbn: StatusBarNotification): Boolean =
+        sbn.key == recorderNotifKey &&
+            _audioRecordingEvent.value?.state != RecordingState.SAVED &&
+            sbn.notification.actions.orEmpty().any {
+                actionIntentString(it)?.contains("resume", ignoreCase = true) == true ||
+                    it.title?.contains("resume", ignoreCase = true) == true
+            }
+
+    private fun clearStaleRecording(sbn: StatusBarNotification) {
+        val isLive =
+            sbn.isOngoing || sbn.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+        if (isLive && sbn.key == recorderNotifKey) clearAudioRecording()
     }
 
     fun clearAudioRecording() {

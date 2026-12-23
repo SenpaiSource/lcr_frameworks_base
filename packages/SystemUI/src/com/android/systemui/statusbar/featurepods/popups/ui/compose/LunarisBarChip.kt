@@ -976,10 +976,7 @@ private fun LunarisBarChipContent(
                                             .SystemEventKind
                                             .Hotspot,
                                     ) -> viewModel.chipText
-                                viewModel.callStartTimeMs != null ||
-                                    viewModel.popupContent is PopupContentModel.Stopwatch ->
-                                    rememberChipText(viewModel)
-                                else -> viewModel.chipText
+                                else -> rememberChipText(viewModel)
                             }
                         val valueColor = if (ownRight) rightPalette.second else colors.miniContent
                         val valueModifier =
