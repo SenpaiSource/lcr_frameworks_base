@@ -3961,6 +3961,10 @@ public final class SurfaceControl implements Parcelable {
         public Transaction setMatrix(SurfaceControl sc,
                 float dsdx, float dtdx, float dtdy, float dsdy) {
             checkPreconditions(sc);
+            if (dsdx == 0f && dtdx == 0f && dtdy == 0f && dsdy == 0f) {
+                Log.w(TAG, "Ignoring zero matrix for " + sc, new Throwable("setMatrix zero"));
+                return this;
+            }
             if (SurfaceControlRegistry.sCallStackDebuggingEnabled) {
                 SurfaceControlRegistry.getProcessInstance().checkCallStackDebugging(
                         "setMatrix", this, sc,
