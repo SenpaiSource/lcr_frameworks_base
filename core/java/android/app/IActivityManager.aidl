@@ -1116,11 +1116,7 @@ interface IActivityManager {
 
     String getSpoofGamePropsConfig();
 
-    String getSpoofTrickyStoreTarget();
-
-    String getSpoofTrickyStoreKeyBox();
-
-    String getSpoofTrickyStorePatch();
+    IBinder getSpoofAttestationProcessor();
     
     boolean isSandboxPackageSandboxed(String packageName, int userId);
     void addSandboxPackage(String packageName, int userId);

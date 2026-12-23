@@ -21285,18 +21285,9 @@ public class ActivityManagerService extends IActivityManager.Stub
     }
 
     @Override
-    public String getSpoofTrickyStoreTarget() {
-        return AxExtServiceFactory.getSpoofManager().getTrickyStoreTarget();
-    }
-
-    @Override
-    public String getSpoofTrickyStoreKeyBox() {
-        return AxExtServiceFactory.getSpoofManager().getTrickyStoreKeyBox();
-    }
-
-    @Override
-    public String getSpoofTrickyStorePatch() {
-        return AxExtServiceFactory.getSpoofManager().getTrickyStorePatch();
+    public IBinder getSpoofAttestationProcessor() {
+        return android.security.trickystore.CertProcessorService.getForCaller(
+                Binder.getCallingUid());
     }
 
     @Override
