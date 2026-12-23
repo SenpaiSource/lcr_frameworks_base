@@ -215,7 +215,7 @@ constructor(
             R.id.unlocked,
         )
         // FINGERPRINT
-        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_lockscreen_fp).addListener { result ->
+        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_lockscreen_fp, null).addListener { result ->
             aodFpDrawable.setComposition(result)
         }
         if (customUdfpsIcon) {
@@ -260,7 +260,7 @@ constructor(
             R.id.unlocked_aod,
         )
         // FINGERPRINT - AOD
-        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_aod_fp).addListener { result ->
+        LottieCompositionFactory.fromRawRes(mContext, R.raw.udfps_aod_fp, null).addListener { result ->
             aodstockFpDrawable.setComposition(result)
         }
         
