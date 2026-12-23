@@ -126,6 +126,11 @@ public final class PlayIntegritySpoofService {
         return sInstance;
     }
 
+    /** Drops the loaded config so the next use in this process reads the current one. */
+    public static synchronized void invalidate() {
+        sInstance = null;
+    }
+
     /**
      * Retries loadConfig() when the config isn't loaded yet, at most once per
      * {@link #LOAD_RETRY_INTERVAL_MS}. A single attempt in getInstance() can run
