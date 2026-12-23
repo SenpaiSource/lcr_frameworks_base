@@ -516,7 +516,6 @@ private fun IosRecordingPopup(
                         l.contains("done") ||
                         l.contains("finish"))
             }
-            ?: model.actions.lastOrNull { it != pauseAction }
 
     Row(
         modifier =
