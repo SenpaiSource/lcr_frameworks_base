@@ -547,7 +547,8 @@ class HomeClockProvider : ContentProvider() {
                     if (returningToOrigin) layoutAnchor else target, fraction)
             }
             if (dynamicTransition) {
-                val dynamicProgress = dynamicMotion.getInterpolation(amount)
+                val dynamicProgress = dynamicMotion.getInterpolation(
+                    (amount / DYNAMIC_MOTION_WINDOW).coerceIn(0f, 1f))
                 val faceFraction = when {
                     dynamicProgress <= 0f -> 0f
                     dynamicProgress >= 1f -> 1f
@@ -860,11 +861,8 @@ class HomeClockProvider : ContentProvider() {
             val now = SystemClock.uptimeMillis()
             if (rawDuration !in 1L..50000L || startTime < current.preparedTime - 32 ||
                 startTime > now + 20000) return
-            val scale = ValueAnimator.getDurationScale().coerceAtLeast(0.01f)
-            val maxUnlockDuration = (UNLOCK_DURATION * scale).toLong().coerceAtLeast(1L)
-            val duration = if (unlocked) minOf(rawDuration, maxUnlockDuration) else rawDuration
             setTiming(current, UnlockTiming(
-                unlocked, startTime, startTime + duration, true,
+                unlocked, startTime, startTime + rawDuration, true,
             ))
         }
 
@@ -1052,15 +1050,18 @@ class HomeClockProvider : ContentProvider() {
         private const val TAG = "HomeClockProvider"
         private const val LAUNCHER_PACKAGE = "com.android.launcher3"
         private const val APPEARANCE_HANDOFF = 0.3f
-        private const val SURFACE_HANDOFF = 0.96f
+        private const val SURFACE_HANDOFF = 0.8f
+        private const val DYNAMIC_MOTION_WINDOW = 0.722f
         private const val DYNAMIC_FACE_WINDOW = 0.4f
         private const val DYNAMIC_SCALE_MIN = 0.92f
         private const val DYNAMIC_DRIFT_FACTOR = 0.15f
         private const val UNLOCK_DURATION = 450L
-        private const val MAX_INITIAL_PLAYTIME_CATCHUP_MS = 16L
+        private const val LAUNCHER_PLAY_TIMEOUT_MS = 400L
+        private const val LAUNCHER_TIMING_TIMEOUT_MS = 150L
         private const val CROP_MARGIN_DP = 16f
         private const val UNLOCK_BOOST_DURATION_MS = 800
         private const val GLASS_UNLOCK_BOOST_DURATION_MS = 1000
+        private const val MAX_UNLOCK_BOOST_DURATION_MS = 2000
         private val main = Handler(Looper.getMainLooper())
         private val sessions = mutableSetOf<Session>()
         private val overlays = mutableMapOf<Int, HomeClockTransitionOverlay>()
@@ -1080,6 +1081,15 @@ class HomeClockProvider : ContentProvider() {
         private var animator: ValueAnimator? = null
         private var observingTasks = false
         private val timeout = Runnable { resetUnlock() }
+        private val playWithoutLauncher = Runnable {
+            transition?.takeIf { it.timing?.unlocked != true }?.let {
+                val now = SystemClock.uptimeMillis()
+                val duration = UNLOCK_DURATION * (1f - it.amount) * ValueAnimator.getDurationScale()
+                setTiming(it, UnlockTiming(
+                    true, now, now + duration.toLong().coerceAtLeast(1), false,
+                ))
+            }
+        }
         private val taskCallback: TaskStackChangeListener = object : TaskStackChangeListener {
             override fun onTaskStackChanged(): Unit = onMain {
                 transition?.let {
@@ -1250,6 +1260,7 @@ class HomeClockProvider : ContentProvider() {
         private fun resetUnlock() {
             stopAnimator()
             main.removeCallbacks(timeout)
+            main.removeCallbacks(playWithoutLauncher)
             val current = transition
             transition = null
             if (observingTasks) {
@@ -1285,7 +1296,8 @@ class HomeClockProvider : ContentProvider() {
             val progress = if (amount <= APPEARANCE_HANDOFF) {
                 1f - amount / APPEARANCE_HANDOFF
             } else {
-                (amount - APPEARANCE_HANDOFF) / (1f - APPEARANCE_HANDOFF)
+                ((amount - APPEARANCE_HANDOFF) / (SURFACE_HANDOFF - APPEARANCE_HANDOFF))
+                    .coerceAtMost(1f)
             }
             return progress * progress * (3f - 2f * progress)
         }
@@ -1309,17 +1321,21 @@ class HomeClockProvider : ContentProvider() {
         private fun setTiming(request: UnlockTransition, timing: UnlockTiming) {
             if (transition !== request) return
             val previous = request.timing
-            if (previous?.unlocked == timing.unlocked && !timing.fromLauncher) return
-            if (previous?.unlocked == true && timing.unlocked && request.started && animator != null) return
+            if (previous != null && previous.unlocked == timing.unlocked &&
+                (!timing.fromLauncher || previous.fromLauncher && request.started)) return
             val now = SystemClock.uptimeMillis()
-            val startTime = if (timing.unlocked) {
-                previous?.takeIf { it.unlocked }?.startTime ?: minOf(timing.startTime, now)
-            } else timing.startTime
-            val schedule = timing.copy(startTime = startTime)
+            val schedule = if (timing.unlocked && previous?.unlocked == true && request.started) {
+                timing.copy(startTime = minOf(timing.startTime, now))
+            } else timing
             if (previous == schedule) return
             request.timing = schedule
             request.manual = false
             stopAnimator()
+            if (schedule.fromLauncher && schedule.unlocked) {
+                InteractionBoost.request((schedule.endTime - now).toInt()
+                    .coerceIn(UNLOCK_BOOST_DURATION_MS, MAX_UNLOCK_BOOST_DURATION_MS))
+            }
+            main.removeCallbacks(playWithoutLauncher)
             main.removeCallbacks(timeout)
             main.postDelayed(timeout, (schedule.endTime - now)
                 .coerceAtLeast(0) + 2000)
@@ -1342,10 +1358,11 @@ class HomeClockProvider : ContentProvider() {
             }
             val scale = ValueAnimator.getDurationScale().coerceAtLeast(0.01f)
             val now = SystemClock.uptimeMillis()
-            val initial = !request.started
-            val delay = if (timing.unlocked) 0L else (timing.startTime - now).coerceAtLeast(0)
-            val startTime = if (initial) timing.startTime else maxOf(now, timing.startTime)
-            val remaining = (timing.endTime - startTime).coerceAtLeast(80)
+            val startTime = maxOf(now, timing.startTime)
+            val delay = startTime - now
+            val shortest = ((timing.endTime - timing.startTime) * abs(to - request.amount) / 2)
+                .toLong().coerceAtLeast(80)
+            val remaining = (timing.endTime - startTime).coerceAtLeast(shortest)
             val animation = ValueAnimator.ofFloat(request.amount, to)
             animator = animation
             animation.duration = (remaining / scale).toLong().coerceAtLeast(1)
@@ -1375,11 +1392,6 @@ class HomeClockProvider : ContentProvider() {
                 }
             })
             animation.start()
-            if (initial && delay == 0L && now > timing.startTime) {
-                val catchup = (now - timing.startTime).coerceAtMost(MAX_INITIAL_PLAYTIME_CATCHUP_MS)
-                animation.currentPlayTime = (catchup / scale).toLong()
-                    .coerceAtMost(animation.duration)
-            }
         }
 
         fun prepareForUnlock(): Unit = onMain {
@@ -1430,24 +1442,34 @@ class HomeClockProvider : ContentProvider() {
             }
         }
 
-        fun startUnlockAnimation(): Unit = playUnlockAnimation(true, UNLOCK_DURATION, 0)
+        fun startUnlockAnimation(): Unit = onMain {
+            prepareForUnlock()
+            val request = transition ?: return@onMain
+            if (request.timing == null && !request.manual && !main.hasCallbacks(playWithoutLauncher)) {
+                main.postDelayed(playWithoutLauncher, LAUNCHER_PLAY_TIMEOUT_MS)
+            }
+        }
 
         fun playUnlockAnimation(unlocked: Boolean, duration: Long, startDelay: Long): Unit = onMain {
             if (!ValueAnimator.areAnimatorsEnabled() || duration <= 0) {
                 resetUnlock()
                 return@onMain
             }
-            val now = SystemClock.uptimeMillis()
             if (transition == null) prepareForUnlock()
             val request = transition ?: return@onMain
+            if (unlocked) {
+                if (request.timing?.unlocked != true) {
+                    main.removeCallbacks(playWithoutLauncher)
+                    main.postDelayed(playWithoutLauncher, LAUNCHER_TIMING_TIMEOUT_MS)
+                }
+                return@onMain
+            }
             val scale = ValueAnimator.getDurationScale()
-            val to = if (unlocked) 1f else 0f
-            val effectiveDuration = if (unlocked) minOf(duration, UNLOCK_DURATION) else duration.coerceAtMost(5000)
-            val startTime = if (unlocked) now else
-                now + (startDelay.coerceIn(0, 2000) * scale).toLong()
-            val remaining = (effectiveDuration * abs(to - request.amount) * scale)
+            val startTime = SystemClock.uptimeMillis() +
+                (startDelay.coerceIn(0, 2000) * scale).toLong()
+            val remaining = (duration.coerceAtMost(5000) * request.amount * scale)
                 .toLong().coerceAtLeast(1)
-            setTiming(request, UnlockTiming(unlocked, startTime, startTime + remaining, false))
+            setTiming(request, UnlockTiming(false, startTime, startTime + remaining, false))
         }
 
         fun setUnlockAmount(amount: Float, forceIfAnimating: Boolean): Unit = onMain {
@@ -1460,6 +1482,7 @@ class HomeClockProvider : ContentProvider() {
             if (amount >= 1f && request.timing?.unlocked == true) return@onMain
             if (animator != null && !forceIfAnimating) return@onMain
             if (amount >= 1f && !request.manual) return@onMain
+            main.removeCallbacks(playWithoutLauncher)
             stopAnimator()
             request.timing = null
             request.manual = true
@@ -1476,9 +1499,8 @@ class HomeClockProvider : ContentProvider() {
             } else {
                 val request = transition ?: return@onMain
                 request.keyguardGone = true
-                if (request.timing == null && !request.manual) {
-                    playUnlockAnimation(true, UNLOCK_DURATION, 0)
-                }
+                if (request.timing == null && !request.manual &&
+                    !main.hasCallbacks(playWithoutLauncher)) playWithoutLauncher.run()
                 syncUnlock(request)
             }
         }
