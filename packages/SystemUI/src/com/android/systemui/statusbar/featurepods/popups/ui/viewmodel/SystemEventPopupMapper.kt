@@ -218,6 +218,7 @@ constructor(
         var callPhoneNumber: String? = null
         var callContactUri: String? = null
         var callHasRealPhoto = false
+        var callHasCallerImage = false
         var callRecordingActive = false
         var callAudioRoute: Int? = null
         var callAudioMuted: Boolean? = null
@@ -412,6 +413,7 @@ constructor(
                         (loadedAppIcon?.contentDescription as? ContentDescription.Loaded)
                             ?.description
                     icon = event.callerPhoto ?: event.appIcon
+                    callHasCallerImage = event.callerPhoto != null
                     iconRes = android.R.drawable.sym_action_call
                     prominentText =
                         context.getString(
@@ -788,6 +790,7 @@ constructor(
                     callPhoneNumber = callPhoneNumber,
                     callContactUri = callContactUri,
                     callHasRealPhoto = callHasRealPhoto,
+                    callHasCallerImage = callHasCallerImage,
                     callRecordingActive = callRecordingActive,
                     callAudioRoute = callAudioRoute,
                     callAudioMuted = callAudioMuted,

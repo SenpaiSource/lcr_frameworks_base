@@ -122,6 +122,7 @@ sealed interface PopupContentModel {
         val callPhoneNumber: String? = null,
         val callContactUri: String? = null,
         val callHasRealPhoto: Boolean = false,
+        val callHasCallerImage: Boolean = false,
         val callRecordingActive: Boolean = false,
         val callAudioRoute: Int? = null,
         val callAudioMuted: Boolean? = null,
