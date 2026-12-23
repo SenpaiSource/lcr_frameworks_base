@@ -15123,6 +15123,24 @@ public final class Settings {
         public static final String VOLUME_PANEL_VERTICAL_POSITION = "volume_panel_vertical_position";
 
         /**
+         * Show edge feedback on physical power and volume key presses.
+         * @hide
+         */
+        public static final String BUTTON_BEZEL_ENABLED = "button_bezel_enabled";
+
+        /**
+         * Place power key feedback on the left edge.
+         * @hide
+         */
+        public static final String POWER_BEZEL_ON_LEFT = "power_bezel_on_left";
+
+        /**
+         * Power key feedback position from top (0) to bottom (100).
+         * @hide
+         */
+        public static final String POWER_BEZEL_VERTICAL_POSITION = "power_bezel_vertical_position";
+
+        /**
          * Volume dialog haptic feedback
          * @hide
          */

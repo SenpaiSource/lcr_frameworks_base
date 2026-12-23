@@ -17,6 +17,7 @@
 package com.android.systemui.topwindoweffects.dagger
 
 import com.android.systemui.CoreStartable
+import com.android.systemui.topwindoweffects.ButtonBezelEffect
 import com.android.systemui.topwindoweffects.TopLevelWindowEffects
 import dagger.Binds
 import dagger.Module
@@ -25,6 +26,11 @@ import dagger.multibindings.IntoMap
 
 @Module(includes = [SqueezeEffectRepositoryModule::class])
 interface TopLevelWindowEffectsModule {
+
+    @Binds
+    @IntoMap
+    @ClassKey(ButtonBezelEffect::class)
+    fun bindButtonBezelEffect(impl: ButtonBezelEffect): CoreStartable
 
     @Binds
     @IntoMap
