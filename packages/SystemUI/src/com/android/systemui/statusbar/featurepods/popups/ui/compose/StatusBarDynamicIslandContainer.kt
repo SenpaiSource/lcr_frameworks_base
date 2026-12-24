@@ -108,6 +108,12 @@ import kotlinx.coroutines.launch
  */
 private const val COMPANION_MIN_TASKS = 2
 
+private val SwipeThreshold = 36.dp
+private val SwipeUpThreshold = 8.dp
+
+private fun isVerticalSwipe(x: Float, y: Float, upThreshold: Float, downThreshold: Float) =
+    abs(y) > abs(x) && (y <= -upThreshold || y >= downThreshold)
+
 /** Phone-only centered dynamic island that pages through active popup chips. */
 @Composable
 fun StatusBarDynamicIslandContainer(
@@ -119,7 +125,7 @@ fun StatusBarDynamicIslandContainer(
     onIslandMotionChanged: (Boolean, Float) -> Unit = { _, _ -> },
     mediaTransitionChip: PopupChipModel.Shown? = null,
     collapseForShade: Boolean = false,
-    onIslandSwipeBoundsChanged: ((Rect?) -> Unit)? = null,
+    onIslandSwipeBoundsChanged: ((Rect?, Boolean) -> Unit)? = null,
     eventTransitionChip: PopupChipModel.Shown? = null,
     isStatusBarVisible: Boolean = true,
 ) {
@@ -157,7 +163,7 @@ private fun LunarisBarContainer(
     onIslandMotionChanged: (Boolean, Float) -> Unit,
     mediaTransitionChip: PopupChipModel.Shown?,
     collapseForShade: Boolean,
-    onIslandSwipeBoundsChanged: ((Rect?) -> Unit)?,
+    onIslandSwipeBoundsChanged: ((Rect?, Boolean) -> Unit)?,
     eventTransitionChip: PopupChipModel.Shown?,
 ) {
     val state = LocalLunarisBarState.current
@@ -191,7 +197,7 @@ private fun LunarisBarContainer(
         onDispose {
             currentOnIslandBoundsChanged(android.graphics.Rect())
             currentOnIslandActiveChanged(false)
-            currentOnIslandSwipeBoundsChanged?.invoke(null)
+            currentOnIslandSwipeBoundsChanged?.invoke(null, false)
             currentMediaVisibilityChanged(false)
         }
     }
@@ -399,13 +405,16 @@ private fun LunarisBarContainer(
         return true
     }
 
-    val onSwipeUp by rememberUpdatedState(::minimizeOnSwipeUp)
+    val onSwipeUp by rememberUpdatedState({ minimizeOnSwipeUp() })
 
-    val swipeBounds = visiblePillBounds?.takeIf {
-        !minimized && !collapseForShade && (canMinimize || (camera != null && shownChip != null))
-    }
-    LaunchedEffect(swipeBounds) {
-        currentOnIslandSwipeBoundsChanged?.invoke(swipeBounds)
+    val swipeBounds = visiblePillBounds?.takeIf { !minimized && !collapseForShade }
+    val handlesSwipeDown =
+        when (settings.text("gesture_swipe_down", "notifications")) {
+            "notifications", "none" -> false
+            else -> true
+        }
+    LaunchedEffect(swipeBounds, handlesSwipeDown) {
+        currentOnIslandSwipeBoundsChanged?.invoke(swipeBounds, handlesSwipeDown)
     }
     val isPopupAnchorRedacted =
         chips.any {
@@ -766,7 +775,8 @@ private fun LunarisBarContainer(
             placement = pillPlacement,
         ) {
             if (state.useOriginalMotion) {
-                val threshold = with(LocalDensity.current) { 36.dp.toPx() }
+                val threshold = with(LocalDensity.current) { SwipeThreshold.toPx() }
+                val upThreshold = with(LocalDensity.current) { SwipeUpThreshold.toPx() }
                 LunarisBarOriginalChips(
                     chips = chips,
                     selectedChip = selectedChip,
@@ -776,12 +786,13 @@ private fun LunarisBarContainer(
                     diameter = companionDiameter,
                     collapseForShade = collapseForShade || minimized,
                     onGesture = { x, y ->
-                        if (y <= -threshold && abs(y) > abs(x) && minimizeOnSwipeUp()) {
+                        val vertical = isVerticalSwipe(x, y, upThreshold, threshold)
+                        if (vertical && y < 0f && minimizeOnSwipeUp()) {
                             return@LunarisBarOriginalChips
                         }
                         val gesture =
                             when {
-                                abs(y) >= threshold && abs(y) > abs(x) ->
+                                vertical ->
                                     if (y < 0f) "gesture_swipe_up" to "expand"
                                     else "gesture_swipe_down" to "notifications"
                                 x <= -threshold -> "gesture_swipe_left" to "next_card"
@@ -970,7 +981,8 @@ private fun LunarisBarContainer(
                     var verticalDragAccumulator by
                         remember(chipId, chips.size) { mutableFloatStateOf(0f) }
                     val dragOffset = remember(chipId, chips.size) { Animatable(0f) }
-                    val thresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
+                    val thresholdPx = with(LocalDensity.current) { SwipeThreshold.toPx() }
+                    val upThresholdPx = with(LocalDensity.current) { SwipeUpThreshold.toPx() }
                     val maxFollowPx = with(LocalDensity.current) { 40.dp.toPx() }
                     val dragScope = rememberCoroutineScope()
 
@@ -1003,9 +1015,12 @@ private fun LunarisBarContainer(
                                         onDragEnd = {
                                             val switched =
                                                 when {
-                                                    abs(verticalDragAccumulator) >= thresholdPx &&
-                                                        abs(verticalDragAccumulator) >
-                                                            abs(dragAccumulator) -> {
+                                                    isVerticalSwipe(
+                                                        dragAccumulator,
+                                                        verticalDragAccumulator,
+                                                        upThresholdPx,
+                                                        thresholdPx,
+                                                    ) -> {
                                                         if (verticalDragAccumulator >= 0 ||
                                                             !onSwipeUp()
                                                         ) {

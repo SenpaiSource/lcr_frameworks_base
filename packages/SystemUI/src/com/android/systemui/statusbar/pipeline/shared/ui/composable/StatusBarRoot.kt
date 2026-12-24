@@ -360,11 +360,12 @@ fun StatusBarRoot(
                                         popupShowing
                                 },
                                 onIslandBoundsChanged = iconFader::update,
-                                onIslandSwipeBoundsChanged = { bounds ->
+                                onIslandSwipeBoundsChanged = { bounds, handlesSwipeDown ->
                                     phoneStatusBarView.setIslandSwipeBounds(
                                         bounds?.let {
                                             android.graphics.RectF(it.left, it.top, it.right, it.bottom)
                                         },
+                                        handlesSwipeDown,
                                     )
                                 },
                                 onIslandActiveChanged = { active ->
