@@ -3075,11 +3075,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                             serviceState.getState() == ServiceState.STATE_POWER_OFF;
                     mAirplaneState = inAirplaneMode ? ToggleState.On : ToggleState.Off;
                     mAirplaneModeOn.updateState(mAirplaneState);
-                    mAdapter.notifyDataSetChanged();
-                    mOverflowAdapter.notifyDataSetChanged();
-                    mPowerAdapter.notifyDataSetChanged();
-                    mRestartAdapter.notifyDataSetChanged();
-                    mUsersAdapter.notifyDataSetChanged();
+                    if (mAdapter != null) mAdapter.notifyDataSetChanged();
+                    if (mOverflowAdapter != null) mOverflowAdapter.notifyDataSetChanged();
+                    if (mPowerAdapter != null) mPowerAdapter.notifyDataSetChanged();
+                    if (mRestartAdapter != null) mRestartAdapter.notifyDataSetChanged();
+                    if (mUsersAdapter != null) mUsersAdapter.notifyDataSetChanged();
                 }
             };
     private final ContentObserver mAirplaneModeObserver = new ContentObserver(mMainHandler) {
