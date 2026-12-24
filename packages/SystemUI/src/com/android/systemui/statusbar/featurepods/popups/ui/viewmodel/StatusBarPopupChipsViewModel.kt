@@ -25,6 +25,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -47,6 +48,8 @@ import com.android.systemui.statusbar.featurepods.popups.StatusBarPopupChips
 import com.android.systemui.statusbar.featurepods.popups.data.repository.DynamicIslandState
 import com.android.systemui.islandevents.data.ForegroundApp
 import com.android.systemui.islandevents.data.observeForegroundApp
+import com.android.systemui.statusbar.featurepods.popups.domain.interactor.PopupChipPrivacyInteractor
+import com.android.systemui.statusbar.featurepods.popups.domain.interactor.PopupChipVisibility
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.CALLS
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.HIDE_NOTIFICATION_CONTENT_ON_LOCKSCREEN
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.LOCKSCREEN
@@ -67,8 +70,10 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isRecentAppsPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isUrgent
+import com.android.systemui.statusbar.featurepods.popups.ui.model.redacted
+import com.android.systemui.statusbar.featurepods.popups.ui.model.sourceAppName
 import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutCalendarEntries
-import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutLivePin
+import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutContent
 import com.android.systemui.statusbar.featurepods.screenrecord.ui.viewmodel.ScreenRecordPopupChipViewModel
 import com.android.systemui.statusbar.featurepods.sharescreen.ui.viewmodel.ShareScreenPrivacyIndicatorViewModel
 import com.android.systemui.statusbar.featurepods.stopwatch.ui.viewmodel.StopwatchPopupChipViewModel
@@ -95,6 +100,7 @@ constructor(
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
     private val shadeInteractor: ShadeInteractor,
     private val userTracker: UserTracker,
+    private val privacyInteractor: PopupChipPrivacyInteractor,
     systemEventChipsFactory: SystemEventPopupChipsViewModel.Factory,
     infoChipsFactory: InfoPopupChipsViewModel.Factory,
     mediaControlChipFactory: MediaControlChipViewModel.Factory,
@@ -160,18 +166,9 @@ constructor(
                         HIDE_NOTIFICATION_CONTENT_ON_LOCKSCREEN,
                         defaultValue = true,
                     )
-                val showingNotificationPopup =
-                    currentShownPopupChipId?.let { currentId ->
-                        systemEventChips.chips.any {
-                            it.chipId == currentId && it.popupContent.isNotificationPopup
-                        }
-                    } == true
                 if (
                     !isDynamicIslandEnabled ||
-                        (isOnLockscreen && !isLockscreenEnabled) ||
-                        (isOnLockscreen &&
-                            hideNotificationContentOnLockscreen &&
-                            showingNotificationPopup)
+                        (isLocked && (!isLockscreenEnabled || hideNotificationContentOnLockscreen))
                 ) {
                     showPopup(null)
                 }
@@ -204,17 +201,53 @@ constructor(
     private var isReadyForAutoPopup by mutableStateOf(false)
     private var autoPopupJob: Job? = null
 
-    private fun showPopup(id: PopupChipId?, isConnectAnimation: Boolean = false) {
-        val isNotificationPopup =
-            id != null && systemEventChips.chips.any {
-                it.chipId == id && it.popupContent.isNotificationPopup
+    private var isKeyguardShowing by mutableStateOf(privacyInteractor.isKeyguardShowing)
+    private var privacyRevision by mutableIntStateOf(0)
+
+    /** Unlike [isOnLockscreen], this also covers activities shown over the lock screen. */
+    private val isLocked: Boolean
+        get() = isOnLockscreen || (isKeyguardShowing && !isReadyForAutoPopup)
+
+    /** Returns the chip as it may be shown right now, or null if it may not be shown at all. */
+    private fun protect(chip: PopupChipModel.Shown): PopupChipModel.Shown? {
+        // Read so that callers are recalculated when the privacy state changes.
+        privacyRevision
+        val hideContent = isLocked && hideNotificationContentOnLockscreen
+        return when (privacyInteractor.visibilityOf(chip, isLocked, hideContent)) {
+            PopupChipVisibility.Full -> if (hideContent) chip.withoutCalendarEntries() else chip
+            PopupChipVisibility.Redacted ->
+                chip.redacted(context.getString(R.string.liquid_island_contents_hidden))
+            PopupChipVisibility.IconOnly ->
+                chip.withoutContent(
+                    contentDescription =
+                        chip.notificationCount?.coerceAtLeast(1)?.let { count ->
+                            context.resources.getQuantityString(
+                                R.plurals.lunaris_bar_notification_count_a11y,
+                                count,
+                                count,
+                            )
+                        } ?: chip.sourceAppName
+                )
+            PopupChipVisibility.Hidden -> null
+        }
+    }
+
+    private fun isContentHidden(id: PopupChipId): Boolean =
+        isLocked &&
+            hideNotificationContentOnLockscreen &&
+            availablePopupChips.any {
+                it.chipId == id &&
+                    it.sourceNotificationKey != null &&
+                    it.popupContent == PopupContentModel.None
             }
+
+    private fun showPopup(id: PopupChipId?, isConnectAnimation: Boolean = false) {
         if (
             id != null &&
                 (!isDynamicIslandEnabled ||
                     isShadeVisible ||
-                    (isOnLockscreen && !isLockscreenEnabled) ||
-                    (isOnLockscreen && hideNotificationContentOnLockscreen && isNotificationPopup))
+                    (isLocked && !isLockscreenEnabled) ||
+                    isContentHidden(id))
         ) {
             return
         }
@@ -346,35 +379,7 @@ constructor(
     }
 
     val lockscreenPopupChips: List<PopupChipModel.Shown>
-        get() =
-            if (isOnLockscreen) {
-                availablePopupChips.map { chip ->
-                    if (
-                        hideNotificationContentOnLockscreen &&
-                            chip.popupContent.isNotificationPopup
-                    ) {
-                        val notificationCount = (chip.notificationCount ?: 1).coerceAtLeast(1)
-                        chip.copy(
-                            contentDescription =
-                                context.resources.getQuantityString(
-                                    R.plurals.lunaris_bar_notification_count_a11y,
-                                    notificationCount,
-                                    notificationCount,
-                                ),
-                            chipText = notificationCount.toString(),
-                            popupContent = PopupContentModel.None,
-                            isPopupShown = false,
-                            showPopup = {},
-                            hidePopup = {},
-                            autoPopupRequest = null,
-                            autoPopupDurationMs = 0L,
-                            dismissNotification = null,
-                        )
-                    } else if (hideNotificationContentOnLockscreen) {
-                        chip.withoutLivePin().withoutCalendarEntries()
-                    } else chip
-                }
-            } else emptyList()
+        get() = if (isOnLockscreen) availablePopupChips else emptyList()
 
     internal val dynamicIslandState: DynamicIslandState
         get() =
@@ -435,7 +440,7 @@ constructor(
     }
 
     private val candidateEventChips: List<PopupChipModel.Shown> by derivedStateOf {
-        if (!isDynamicIslandEnabled || (isOnLockscreen && !isLockscreenEnabled)) {
+        if (!isDynamicIslandEnabled || (isLocked && !isLockscreenEnabled)) {
             return@derivedStateOf emptyList()
         }
 
@@ -489,14 +494,14 @@ constructor(
                 chip.sourceUserId == null || chip.requiresFullIsland ||
                 chip.popupContent.isNotificationPopup || isDismissed(chip)
             ) continue
-            if (chip.isOwnedBy(foreground)) return@derivedStateOf chip
+            if (chip.isOwnedBy(foreground)) return@derivedStateOf protect(chip)
             if (previousTarget == null && chip.isOwnedBy(previous)) previousTarget = chip
         }
-        previousTarget
+        previousTarget?.let(::protect)
     }
 
     private val availablePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
-        if (!isDynamicIslandEnabled || (isOnLockscreen && !isLockscreenEnabled)) {
+        if (!isDynamicIslandEnabled || (isLocked && !isLockscreenEnabled)) {
             return@derivedStateOf emptyList()
         }
         val activeChips = eventChips(candidateEventChips.filterNot(::hiddenByForeground))
@@ -511,11 +516,11 @@ constructor(
         val settings = resolvedSettings
         val utilityCards =
             settings.cards
-                .filter { it.isEnabled && (!isOnLockscreen || it.isAllowedOnLockscreen) }
+                .filter { it.isEnabled && (!isLocked || it.isAllowedOnLockscreen) }
                 .ifEmpty {
                     if (
                         settings.isAlwaysVisible &&
-                            !isOnLockscreen &&
+                            !isLocked &&
                             activeChips.isEmpty() &&
                             activeInfoChips.isEmpty()
                     ) {
@@ -539,9 +544,9 @@ constructor(
                     popupContent = PopupContentModel.Utility(card),
                 )
             }.filterNot(::isDismissed)
-        (liveEvents + alertChips + utilities + ambientChips + ambientEvents).map { chip ->
+        (liveEvents + alertChips + utilities + ambientChips + ambientEvents).mapNotNull { chip ->
             val content = chip.popupContent
-            chip.copy(
+            val shownChip = chip.copy(
                 popupContent =
                     if (
                         currentShownPopupIsConnectAnimation &&
@@ -569,6 +574,7 @@ constructor(
                     }
                 },
             )
+            protect(shownChip)
         }
     }
 
@@ -687,6 +693,14 @@ constructor(
             launch {
                 keyguardTransitionInteractor.isFinishedIn(KeyguardState.GONE).collectLatest {
                     isReadyForAutoPopup = it
+                }
+            }
+            launch {
+                privacyInteractor.changes.collect {
+                    val showing = privacyInteractor.isKeyguardShowing
+                    if (showing && !isKeyguardShowing) showPopup(null)
+                    isKeyguardShowing = showing
+                    privacyRevision++
                 }
             }
             launch {
