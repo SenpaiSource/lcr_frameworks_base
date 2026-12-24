@@ -444,6 +444,7 @@ private fun LunarisBarChipContent(
             viewModel.popupContent is PopupContentModel.Alarm -> Color(0xFFFF6B63)
             viewModel.popupContent is PopupContentModel.Flashlight -> IosColors.Yellow
             event?.kind == SystemEventKind.Vpn -> IosColors.Indigo
+            event?.kind == SystemEventKind.RecentApps -> IosColors.Blue
             event?.live != null -> event.live.type.accent
             viewModel.popupContent is PopupContentModel.LiveScore -> Color(0xFF6EE787)
             event?.kind == SystemEventKind.Notification ||

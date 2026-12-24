@@ -41,6 +41,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.NotificationReplyModel
+import com.android.systemui.statusbar.featurepods.popups.ui.model.RecentAppModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
 import com.android.systemui.statusbar.featurepods.popups.ui.model.labelRes
 import com.android.systemui.statusbar.policy.KeyguardStateController
@@ -171,6 +172,8 @@ constructor(
         event: IslandEvent,
         disconnect: (String) -> Unit,
         setRinger: (Int) -> Unit,
+        switchToApp: (Int) -> Unit,
+        closeApp: (Int) -> Unit,
         notificationCount: Int = 1,
         chargingDetails: List<ChargingDetailModel> = emptyList(),
     ): PopupChipModel.Shown? {
@@ -200,6 +203,7 @@ constructor(
                 is IslandEvent.Timer -> SystemEventKind.Timer
                 is IslandEvent.AudioRecording -> SystemEventKind.Recording
                 is IslandEvent.NowPlaying -> SystemEventKind.NowPlaying
+                is IslandEvent.AppSwitch -> SystemEventKind.RecentApps
                 else -> return null
             }
         var prominentText: String? = null
@@ -673,6 +677,15 @@ constructor(
                     open(event.sbn?.notification?.contentIntent)
                     event.songTitle to event.artist
                 }
+                is IslandEvent.AppSwitch -> {
+                    iconRes = R.drawable.ic_apps_expressive
+                    icon = (event.previousApp ?: event.recentApps.firstOrNull())?.appIcon
+                    context.getString(R.string.dynamic_island_recent_apps) to
+                        context.getString(
+                            R.string.dynamic_island_recent_apps_count,
+                            event.recentApps.size,
+                        )
+                }
                 else -> return null
             }
         val compactIcon =
@@ -734,6 +747,7 @@ constructor(
                         else ongoing?.chipText
                     is IslandEvent.Bluetooth -> null
                     is IslandEvent.Hotspot -> event.numDevices.toString()
+                    is IslandEvent.AppSwitch -> event.recentApps.size.toString()
                     is IslandEvent.AudioRecording -> if (pulse) title else prominentText
                     else -> title
                 },
@@ -797,6 +811,18 @@ constructor(
                     callRecordingActive = callRecordingActive,
                     callAudioRoute = callAudioRoute,
                     callAudioMuted = callAudioMuted,
+                    recentApps =
+                        (event as? IslandEvent.AppSwitch)
+                            ?.recentApps
+                            ?.map { app ->
+                                RecentAppModel(
+                                    label = app.appName,
+                                    icon = app.appIcon,
+                                    onOpen = { switchToApp(app.taskId) },
+                                    onClose = { closeApp(app.taskId) },
+                                )
+                            }
+                            .orEmpty(),
                 ),
         )
     }

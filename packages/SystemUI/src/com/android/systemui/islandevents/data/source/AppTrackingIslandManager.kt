@@ -210,8 +210,7 @@ open class AppTrackingIslandManager @Inject constructor(@Application private val
         if (!listening || taskId < 0) return
         val tracked = synchronized(recentApps) {
             if (!listening) return
-            val currentTaskId = recentApps.firstOrNull()?.taskId
-            if (taskId == currentTaskId) return
+            if (taskId == currentForegroundTaskId) return
             val app = recentApps.firstOrNull { it.taskId == taskId } ?: return
             if (taskId == pendingSwitchTaskId) return
             pendingSwitchTaskId = taskId

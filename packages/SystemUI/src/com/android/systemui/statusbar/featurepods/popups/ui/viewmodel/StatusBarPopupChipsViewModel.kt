@@ -61,8 +61,9 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
-import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientInfo
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isRecentAppsPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutCalendarEntries
 import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutLivePin
 import com.android.systemui.statusbar.featurepods.screenrecord.ui.viewmodel.ScreenRecordPopupChipViewModel
@@ -450,9 +451,11 @@ constructor(
         }
         val activeChips = eventChips(candidateEventChips.filterNot(::hiddenByForeground))
             .filterNot(::hiddenByForeground)
+            .filterNot { !isReadyForAutoPopup && it.popupContent.isRecentAppsPopup }
             .distinctBy { it.sourceNotificationKey ?: it.chipId }
             .toList()
-        val (ambientChips, alertChips) = infoChips.chips.partition { it.popupContent.isAmbientInfo }
+        val (ambientEvents, liveEvents) = activeChips.partition { it.popupContent.isAmbientPopup }
+        val (ambientChips, alertChips) = infoChips.chips.partition { it.popupContent.isAmbientPopup }
         val settings = resolvedSettings
         val utilityCards =
             settings.cards
@@ -484,7 +487,7 @@ constructor(
                     popupContent = PopupContentModel.Utility(card),
                 )
             }
-        (activeChips + alertChips + utilities + ambientChips).map { chip ->
+        (liveEvents + alertChips + utilities + ambientChips + ambientEvents).map { chip ->
             val content = chip.popupContent
             chip.copy(
                 popupContent =
