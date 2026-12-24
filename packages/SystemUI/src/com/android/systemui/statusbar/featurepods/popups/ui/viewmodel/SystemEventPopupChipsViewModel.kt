@@ -20,6 +20,7 @@ import com.android.systemui.lifecycle.Hydrator
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
+import com.android.systemui.statusbar.featurepods.popups.data.repository.DynamicIslandStateRepository
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.featurepods.popups.shared.SystemEventFeature
 import com.android.systemui.statusbar.featurepods.popups.shared.SystemEventFeature.*
@@ -65,10 +66,9 @@ constructor(
     private val notificationsProvider: Provider<NotificationIslandManager>,
     private val smartspaceProvider: Provider<SmartspaceIslandManager>,
     private val appTrackingProvider: Provider<AppTrackingIslandManager>,
-    private val zenModeController: com.android.systemui.statusbar.policy.ZenModeController,
     private val zenModeInteractor: ZenModeInteractor,
     private val shadeInteractor: ShadeInteractor,
-    private val audioManager: android.media.AudioManager,
+    private val dynamicIslandStateRepository: DynamicIslandStateRepository,
     private val mapper: SystemEventPopupMapper,
     private val userTracker: UserTracker,
     private val lockscreenUserManager: NotificationLockscreenUserManager,
@@ -182,14 +182,7 @@ constructor(
             if (
                 NOTIFICATIONS in enabledFeatures.value &&
                     NotificationIslandManager.isPresentedAsAlert(event.sbn) &&
-                    (previous != null ||
-                        !com.android.systemui.islandevents.domain.NotificationAlertPolicy
-                            .shouldSuppress(
-                                event,
-                                enabled = NOTIFICATIONS in enabledFeatures.value,
-                                zenMode = zenModeController.zen,
-                                ringerMode = audioManager.ringerMode,
-                            ))
+                    (previous != null || dynamicIslandStateRepository.canAlert(event.sbn))
             ) {
                 val update =
                     if (
@@ -198,6 +191,8 @@ constructor(
                         event.copy(createdAt = previous.createdAt)
                     } else event
                 notifications.coalesceNotification(update)
+            } else {
+                notifications.forgetNotification(event)
             }
             if (event.progress < 0 && !event.isProgressIndeterminate) {
                 expire(event, 8_000L) { notifications.dismissNotification(event) }
