@@ -1350,6 +1350,11 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         if (isOptical() && view instanceof UdfpsTouchOverlay udfpsView) {
             if (mIgnoreRefreshRate) {
                 dispatchOnUiReady(requestId);
+            } else if (isAod) {
+                // On screen-off/AOD wake, VRI may not have a valid surface yet.
+                // Do not block onUiReady behind SurfaceView creation.
+                udfpsView.configureDisplay(() -> {});
+                dispatchOnUiReady(requestId);
             } else {
                 udfpsView.configureDisplay(() -> dispatchOnUiReady(requestId));
             }
