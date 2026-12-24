@@ -40,20 +40,3 @@ internal val LiveStage.isMoving: Boolean
 
 internal val LiveActivityInfo.trackFraction: Float?
     get() = (progress ?: content.stage?.fraction)?.coerceIn(0f, 1f)
-
-internal fun PopupChipModel.Shown.withoutLivePin(): PopupChipModel.Shown {
-    val event = popupContent as? PopupContentModel.SystemEvent ?: return this
-    val live = event.live ?: return this
-    val pin = live.content.pin ?: return this
-    fun String.masked() = replace(pin, "•".repeat(pin.length))
-    return copy(
-        chipText = chipText?.masked(),
-        contentDescription = contentDescription?.masked(),
-        popupContent =
-            event.copy(
-                title = event.title.masked(),
-                text = event.text.masked(),
-                live = live.copy(content = live.content.copy(pin = null)),
-            ),
-    )
-}
