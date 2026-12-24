@@ -137,6 +137,7 @@ import static android.service.notification.Flags.FLAG_NOTIFICATION_CONVERSATION_
 import static android.service.notification.Flags.callstyleCallbackApi;
 import static android.service.notification.Flags.listenerHintExemptPackages;
 import static android.service.notification.Flags.notificationBitmapOffloading;
+import static android.service.notification.Flags.notificationClassification;
 import static android.service.notification.Flags.notificationRegroupOnClassification;
 import static android.service.notification.Flags.redactSensitiveNotificationsBigTextStyle;
 import static android.service.notification.Flags.redactSensitiveNotificationsFromUntrustedListeners;
@@ -4981,8 +4982,11 @@ public class NotificationManagerService extends SystemService {
         public @NonNull List<String> getUnsupportedAdjustmentTypes() {
             assertCallerIsSystemOrSystemUiOrShell();
             synchronized (mNotificationLock) {
-                return new ArrayList<>(mAssistants.getUnsupportedAdjustments(
-                        UserHandle.getUserId(Binder.getCallingUid())));
+                final List<String> unsupported = new ArrayList<>(
+                        mAssistants.getUnsupportedAdjustments(
+                                UserHandle.getUserId(Binder.getCallingUid())));
+                unsupported.remove(KEY_TYPE);
+                return unsupported;
             }
         }
 
@@ -8179,6 +8183,21 @@ public class NotificationManagerService extends SystemService {
     }
 
     @GuardedBy("mNotificationLock")
+    private void classifyNotificationLocked(@NonNull NotificationRecord r) {
+        if (!notificationClassification()) {
+            return;
+        }
+        final int type = NotificationClassifier.classify(r);
+        if (type == Adjustment.TYPE_OTHER) {
+            return;
+        }
+        final Bundle signals = new Bundle();
+        signals.putInt(KEY_TYPE, type);
+        applyAdjustmentLocked(r, new Adjustment(r.getSbn().getPackageName(), r.getKey(), signals,
+                "classify", r.getUserId()), false);
+    }
+
+    @GuardedBy("mNotificationLock")
     private void applyAdjustmentLocked(NotificationRecord r, Adjustment adjustment,
             boolean isPosted) {
         if (r == null) {
@@ -10891,6 +10910,8 @@ public class NotificationManagerService extends SystemService {
                             pkg, id, tag, userId, notification.toString(),
                             enqueueStatus, appProvided);
                 }
+
+                classifyNotificationLocked(r);
 
                 // tell the assistant service about the notification
                 if (mAssistants.isEnabled()) {
@@ -14310,17 +14331,16 @@ public class NotificationManagerService extends SystemService {
                 @Adjustment.Keys String key, boolean supported) {
             HashSet<String> disabledAdjustments =
                     mNasUnsupported.getOrDefault(userId, new HashSet<>());
-            if (supported) {
-                disabledAdjustments.remove(key);
-            } else {
-                disabledAdjustments.add(key);
-            }
+            final boolean changed = supported
+                    ? disabledAdjustments.remove(key) : disabledAdjustments.add(key);
             mNasUnsupported.put(userId, disabledAdjustments);
-            mContext.sendBroadcastAsUser(
-                    new Intent(SUPPORTED_NAS_ADJUSTMENT_KEYS_CHANGED)
-                            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT),
-                    UserHandle.SYSTEM, STATUS_BAR_SERVICE);
-            handleSavePolicyFile();
+            if (changed) {
+                mContext.sendBroadcastAsUser(
+                        new Intent(SUPPORTED_NAS_ADJUSTMENT_KEYS_CHANGED)
+                                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT),
+                        UserHandle.SYSTEM, STATUS_BAR_SERVICE);
+                handleSavePolicyFile();
+            }
         }
 
         @GuardedBy("mNotificationLock")
