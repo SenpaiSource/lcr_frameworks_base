@@ -305,6 +305,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
 
     data class RecentApp(
         val packageName: String,
+        val userId: Int,
         val appName: String,
         val appIcon: Drawable? = null,
         val taskId: Int = -1,
