@@ -421,20 +421,22 @@ internal fun LunarisBarLiveScorePopup(
                 )
             }
         }
-        Box(
-            modifier =
-                Modifier.clip(CircleShape)
-                    .background(elevated)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = model.score,
-                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Bold,
-                color = IosColors.Green,
-                maxLines = 1,
-            )
+        if (model.score.isNotBlank()) {
+            Box(
+                modifier =
+                    Modifier.clip(CircleShape)
+                        .background(elevated)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = model.score,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = IosColors.Green,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

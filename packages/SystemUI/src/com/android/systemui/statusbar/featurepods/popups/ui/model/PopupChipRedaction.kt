@@ -15,7 +15,6 @@ internal val PopupChipModel.Shown.sourceAppName: String?
             else -> null
         }
 
-/** Keeps the app and the state of the chip, and drops everything its notification says. */
 internal fun PopupChipModel.Shown.redacted(hiddenText: String): PopupChipModel.Shown =
     when (val content = popupContent) {
         is PopupContentModel.SystemEvent -> redactedEvent(content, hiddenText)
@@ -86,6 +85,7 @@ private fun PopupChipModel.Shown.redactedEvent(
                         text = "",
                         actions = content.actions.filter { it.role != PopupActionRole.CallMessage },
                         icon = content.appIcon,
+                        appName = null,
                         callPhoneNumber = null,
                         callContactUri = null,
                         callHasRealPhoto = false,
@@ -107,7 +107,6 @@ private fun PopupChipModel.Shown.redactedEvent(
     }
 }
 
-/** Leaves only the icon and notification count, with nothing to expand. */
 internal fun PopupChipModel.Shown.withoutContent(contentDescription: String?): PopupChipModel.Shown =
     copy(
         chipText = notificationCount?.coerceAtLeast(1)?.toString(),

@@ -29,14 +29,11 @@ import kotlinx.coroutines.flow.conflate
 
 enum class PopupChipVisibility {
     Full,
-    /** The app is shown, its notification content is not. */
     Redacted,
-    /** Only the app icon and notification count are shown, and the chip can't be expanded. */
     IconOnly,
     Hidden,
 }
 
-/** Decides how much of a chip's notification may be shown. Must be used on the main thread. */
 class PopupChipPrivacyInteractor
 @Inject
 constructor(
@@ -47,11 +44,9 @@ constructor(
     private val notifCollection: CommonNotifCollection,
     @Main private val mainExecutor: Executor,
 ) {
-    /** True while the keyguard is up, including when an activity is shown on top of it. */
     val isKeyguardShowing: Boolean
         get() = keyguardStateController.isShowing && !keyguardStateController.isKeyguardGoingAway
 
-    /** Emits on collection and whenever [isKeyguardShowing] or [visibilityOf] may have changed. */
     val changes: Flow<Unit> =
         callbackFlow {
                 val appLockListener = Runnable { trySend(Unit) }
@@ -67,7 +62,6 @@ constructor(
                             trySend(Unit)
                         }
                     }
-                // Grouped notifications reach the collection after the chips are built.
                 val collectionListener =
                     object : NotifCollectionListener {
                         override fun onEntryAdded(entry: NotificationEntry) {
@@ -103,7 +97,6 @@ constructor(
     ): PopupChipVisibility {
         val key = chip.sourceNotificationKey
         val kind = (chip.popupContent as? PopupContentModel.SystemEvent)?.kind
-        // Without a scheduled alarm, the chip is built from the text of a notification.
         val isAlarmNotification =
             (chip.popupContent as? PopupContentModel.Alarm)?.model?.triggerTimeMs == 0L
         if (
