@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.Bolt
@@ -133,6 +134,7 @@ fun SystemEventPopup(
         SystemEventKind.Recording ->
             IosRecordingPopup(model, compact = compact, modifier = modifier)
         SystemEventKind.Ringer -> IosRingerPopup(model, compact = compact, modifier = modifier)
+        SystemEventKind.Dnd -> IosDndPopup(model, compact = compact, modifier = modifier)
         SystemEventKind.Charging ->
             IosChargingPopup(model, compact = compact, onDismiss = onDismiss, modifier = modifier)
         SystemEventKind.Unlock -> IosUnlockPopup(model, compact = compact, modifier = modifier)
@@ -658,6 +660,73 @@ private fun IosRingerPopup(
                 onClick = action.onClick,
             )
         }
+    }
+}
+
+@Composable
+private fun IosDndPopup(
+    model: PopupContentModel.SystemEvent,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalLunarisBarColors.current.dark
+    val turnOffAction = model.actions.firstOrNull()
+    val discColor = if (dark) Color.White else IosColors.Lavender
+    val moonColor = if (dark) IosColors.Lavender else Color.White
+
+    Row(
+        modifier =
+            modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .clickable(
+                    enabled = turnOffAction != null,
+                    onClickLabel = turnOffAction?.label,
+                ) {
+                    turnOffAction?.onClick?.invoke()
+                }
+                .padding(
+                    start = if (compact) 12.dp else 14.dp,
+                    end = if (compact) 18.dp else 22.dp,
+                    top = if (compact) 12.dp else 14.dp,
+                    bottom = if (compact) 12.dp else 14.dp,
+                ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier =
+                Modifier.size(if (compact) 42.dp else 46.dp)
+                    .clip(CircleShape)
+                    .background(discColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Bedtime,
+                contentDescription = null,
+                tint = moonColor,
+                modifier =
+                    Modifier.size(if (compact) 24.dp else 26.dp)
+                        .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
+            )
+        }
+        Text(
+            text = model.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = iosPrimaryText(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = model.text,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            color = IosColors.Lavender,
+            maxLines = 1,
+            modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
+        )
     }
 }
 
@@ -1420,6 +1489,7 @@ internal val SystemEventKind.glyph: ImageVector
             SystemEventKind.Hotspot -> Icons.Default.WifiTethering
             SystemEventKind.Vpn -> Icons.Default.VpnLock
             SystemEventKind.Ringer -> Icons.Default.VolumeUp
+            SystemEventKind.Dnd -> Icons.Default.Bedtime
             SystemEventKind.Call -> Icons.Default.Call
             SystemEventKind.Notification,
             SystemEventKind.Ongoing -> Icons.Default.Notifications

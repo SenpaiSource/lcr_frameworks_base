@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -183,6 +184,8 @@ internal fun PillEventIcon(
         is IslandEvent.Timer -> AnimatedHourglassIcon(tint ?: BlueAccent, isAnimating = !event.isPaused)
         is IslandEvent.Stopwatch -> AnimatedTickIcon(tint ?: MintAccent, isRunning = event.isRunning)
         is IslandEvent.RingerMode -> RingerIcon(event, tint)
+        is IslandEvent.DoNotDisturb ->
+            Icon(Icons.Filled.Bedtime, null, tint = tint ?: IndigoAccent, modifier = Modifier.size(SizeBadge))
         is IslandEvent.Vpn -> AnimatedShieldIcon(tint ?: IndigoAccent)
         is IslandEvent.Clipboard -> AnimatedClipboardIcon(tint ?: IndigoAccent)
         is IslandEvent.Call -> CallPillIcon(event)
@@ -1201,6 +1204,7 @@ internal fun PillEventText(
         is IslandEvent.Timer -> TimerText(event, modifier, overrideColor)
         is IslandEvent.Stopwatch -> StopwatchText(event, modifier, overrideColor)
         is IslandEvent.RingerMode -> MarqueeLabel(event.label, overrideColor ?: eventStyleFor(event).accent, modifier)
+        is IslandEvent.DoNotDisturb -> MarqueeLabel(stringResource(R.string.quick_settings_dnd_label), overrideColor ?: IndigoAccent, modifier)
         is IslandEvent.Vpn -> MarqueeLabel(stringResource(R.string.ax_dynamic_bar_vpn_active), overrideColor ?: IndigoAccent, modifier)
         is IslandEvent.Clipboard ->
             MarqueeLabel(event.preview.ifEmpty { stringResource(R.string.ax_dynamic_bar_copied) }, overrideColor ?: IndigoAccent, modifier)

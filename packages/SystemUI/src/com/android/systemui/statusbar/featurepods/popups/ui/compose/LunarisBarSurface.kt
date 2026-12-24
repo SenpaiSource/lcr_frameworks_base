@@ -93,6 +93,7 @@ internal fun lunarisBarExpandedRadiusDp(
                 SystemEventKind.Timer,
                 SystemEventKind.Recording,
                 SystemEventKind.Ringer,
+                SystemEventKind.Dnd,
                 SystemEventKind.Unlock,
                 SystemEventKind.Hotspot,
                 SystemEventKind.Vpn,

@@ -172,6 +172,7 @@ constructor(
         event: IslandEvent,
         disconnect: (String) -> Unit,
         setRinger: (Int) -> Unit,
+        turnOffDnd: () -> Unit,
         switchToApp: (Int) -> Unit,
         closeApp: (Int) -> Unit,
         notificationCount: Int = 1,
@@ -197,6 +198,7 @@ constructor(
                 is IslandEvent.Hotspot -> SystemEventKind.Hotspot
                 is IslandEvent.Vpn -> SystemEventKind.Vpn
                 is IslandEvent.RingerMode -> SystemEventKind.Ringer
+                is IslandEvent.DoNotDisturb -> SystemEventKind.Dnd
                 is IslandEvent.Call -> SystemEventKind.Call
                 is IslandEvent.Notification -> SystemEventKind.Notification
                 is IslandEvent.PromotedOngoing -> SystemEventKind.Ongoing
@@ -404,6 +406,16 @@ constructor(
                             else -> R.string.dynamic_island_event_ring
                         }
                     ) to ""
+                }
+                is IslandEvent.DoNotDisturb -> {
+                    iconRes = R.drawable.dynamic_island_dnd
+                    actions +=
+                        PopupActionModel(
+                            context.getString(R.string.lunaris_bar_dnd_turn_off),
+                            turnOffDnd,
+                        )
+                    context.getString(R.string.quick_settings_dnd_label) to
+                        context.getString(R.string.lunaris_bar_on)
                 }
                 is IslandEvent.Call -> {
                     val extras = event.sbn.notification.extras
@@ -694,7 +706,8 @@ constructor(
                 is IslandEvent.BiometricUnlock,
                 is IslandEvent.Call,
                 is IslandEvent.Hotspot,
-                is IslandEvent.RingerMode -> Icon.Resource(iconRes, null)
+                is IslandEvent.RingerMode,
+                is IslandEvent.DoNotDisturb -> Icon.Resource(iconRes, null)
                 is IslandEvent.Notification ->
                     chipDrawable?.let { Icon.Loaded(it, null) }
                         ?: Icon.Resource(iconRes, null)
@@ -747,6 +760,7 @@ constructor(
                         else ongoing?.chipText
                     is IslandEvent.Bluetooth -> null
                     is IslandEvent.Hotspot -> event.numDevices.toString()
+                    is IslandEvent.DoNotDisturb -> text
                     is IslandEvent.AppSwitch -> event.recentApps.size.toString()
                     is IslandEvent.AudioRecording -> if (pulse) title else prominentText
                     else -> title

@@ -608,6 +608,7 @@ constructor(
             }
             is IslandEvent.BiometricUnlock -> repository.biometric.clear()
             is IslandEvent.KeyguardIndication -> repository.clearIndicationEvent(event.indicationType)
+            is IslandEvent.DoNotDisturb -> {}
             is IslandEvent.AospChip -> {}
         }
     }
