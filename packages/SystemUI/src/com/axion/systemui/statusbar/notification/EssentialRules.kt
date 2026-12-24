@@ -17,11 +17,15 @@ data class EssentialRules(
     val priorityConversations: Boolean = false,
     val skipOrganized: Boolean = true,
 ) {
-    val needsContent: Boolean
-        get() = people.isNotEmpty() || keywords.isNotEmpty() || excludedKeywords.isNotEmpty()
+    val canMatch: Boolean
+        get() =
+            people.isNotEmpty() ||
+                keywords.isNotEmpty() ||
+                channels.isNotEmpty() ||
+                priorityConversations
 
     fun matchesPerson(names: List<String>): Boolean =
-        people.any { person -> names.any { it.trim().equals(person, ignoreCase = true) } }
+        people.any { person -> names.any { it.equals(person, ignoreCase = true) } }
 
     fun matchesKeyword(texts: List<String>): Boolean = containsAny(texts, keywords)
 
@@ -52,7 +56,7 @@ data class EssentialRules(
 
         private fun JSONArray?.toStringList(): List<String> =
             (0 until (this?.length() ?: 0))
-                .map { this!!.getString(it).trim() }
+                .map { sanitizeText(this!!.getString(it)) }
                 .filter { it.isNotEmpty() }
 
         private fun containsAny(texts: List<String>, words: List<String>): Boolean =

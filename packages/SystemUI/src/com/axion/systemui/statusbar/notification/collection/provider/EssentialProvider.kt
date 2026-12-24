@@ -16,10 +16,8 @@
 package com.axion.systemui.statusbar.notification.collection.provider
 
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.statusbar.notification.collection.GroupEntry
-import com.android.systemui.statusbar.notification.collection.ListEntry
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
-import com.axion.systemui.statusbar.notification.EssentialNotification
+import com.axion.systemui.statusbar.notification.EssentialMatch
 import com.axion.systemui.statusbar.notification.EssentialNotificationManager
 import javax.inject.Inject
 
@@ -31,27 +29,13 @@ class EssentialProvider @Inject constructor(
         essentialNotificationManager.addOnEssentialPackagesChangedListener { onChanged() }
     }
 
-    fun isNotificationEntryWithAtLeastOneEssentialChild(entry: ListEntry?): Boolean {
-        if (entry == null) return false
-        val representativeEntry = entry.representativeEntry ?: return false
+    fun getMatch(entry: NotificationEntry): EssentialMatch =
+        essentialNotificationManager.getMatch(entry.sbn, entry.ranking)
 
-        if (entry is GroupEntry) {
-            for (child in entry.children) {
-                if (isEssentialNotification(child)) return true
-            }
-        }
-        return isEssentialNotification(representativeEntry)
-    }
+    fun isEssentialNotification(entry: NotificationEntry?): Boolean =
+        entry != null && getMatch(entry) != EssentialMatch.NONE
 
-    fun isEssentialNotification(entry: NotificationEntry?): Boolean {
-        if (entry?.sbn == null) return false
-        val essentialNotification =
-            EssentialNotification(
-                entry.sbn,
-                entry.channel,
-                essentialNotificationManager.needsContent,
-            )
-        essentialNotificationManager.inheritEssentialNotificationIfNeeded(essentialNotification)
-        return essentialNotificationManager.shouldAddEssentialNotification(essentialNotification)
+    fun onEntryRemoved(entry: NotificationEntry) {
+        essentialNotificationManager.onNotificationRemoved(entry.key)
     }
 }
