@@ -15,6 +15,7 @@
  */
 package com.axion.systemui.statusbar.notification
 
+import android.app.NotificationChannel
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +27,7 @@ import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import javax.inject.Inject
+import org.json.JSONException
 
 @SysUISingleton
 class EssentialNotificationManager @Inject constructor(
@@ -36,10 +38,11 @@ class EssentialNotificationManager @Inject constructor(
     companion object {
         private const val TAG = "EssentialNotificationManager"
         private const val KEY_ESSENTIAL_PACKAGES = "essential_app_list"
+        private const val KEY_ESSENTIAL_RULES = "essential_rules"
         private const val MAIN_USER_ID = 0
     }
 
-    interface OnEssentialPackagesChangedListener {
+    fun interface OnEssentialPackagesChangedListener {
         fun onEssentialPackagesChanged()
     }
 
@@ -56,6 +59,10 @@ class EssentialNotificationManager @Inject constructor(
     private val essentialPackages = mutableSetOf<String>()
     private val isEssentialCache = mutableMapOf<String, Boolean>()
     private val listeners = mutableSetOf<OnEssentialPackagesChangedListener>()
+    private var rules = EssentialRules()
+
+    val needsContent: Boolean
+        get() = rules.needsContent
 
     private var currentUserId = 0
     var isEnabled = true
@@ -66,12 +73,14 @@ class EssentialNotificationManager @Inject constructor(
         keyguardStateController.addCallback(object : KeyguardStateController.Callback {
             override fun onKeyguardShowingChanged() {}
         })
-        context.contentResolver.registerContentObserver(
-            Settings.Secure.getUriFor(KEY_ESSENTIAL_PACKAGES),
-            false,
-            settingsObserver,
-            UserHandle.USER_ALL
-        )
+        for (key in listOf(KEY_ESSENTIAL_PACKAGES, KEY_ESSENTIAL_RULES)) {
+            context.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(key),
+                false,
+                settingsObserver,
+                UserHandle.USER_ALL
+            )
+        }
         loadEssentialPackages()
         Log.d(TAG, "Initialized with userId: $currentUserId")
     }
@@ -88,6 +97,18 @@ class EssentialNotificationManager @Inject constructor(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error loading essential packages from settings", e)
+        }
+        rules = try {
+            EssentialRules.parse(
+                Settings.Secure.getStringForUser(
+                    context.contentResolver,
+                    KEY_ESSENTIAL_RULES,
+                    currentUserId
+                )
+            )
+        } catch (e: JSONException) {
+            Log.e(TAG, "Invalid essential rules", e)
+            EssentialRules()
         }
         clearCache()
         notifyListeners()
@@ -130,6 +151,12 @@ class EssentialNotificationManager @Inject constructor(
     }
 
     private fun calculateIsEssential(notification: EssentialNotification): Boolean {
+        if (rules.matchesExcludedKeyword(notification.contents)) return false
+        if (matchesRule(notification)) return notification.hasNotificationContent()
+        if (rules.skipOrganized &&
+            notification.channelId in NotificationChannel.SYSTEM_RESERVED_IDS) {
+            return false
+        }
         if (notification.isInheritEssential) {
             return notification.hasNotificationContent()
         }
@@ -139,6 +166,16 @@ class EssentialNotificationManager @Inject constructor(
             }
         }
         return false
+    }
+
+    private fun matchesRule(notification: EssentialNotification): Boolean {
+        val pkg = notification.packageName ?: return false
+        val originalChannelId = notification.sbn?.notification?.channelId
+        return (originalChannelId != null && (pkg to originalChannelId) in rules.channels) ||
+            (rules.priorityConversations &&
+                notification.notificationChannel?.isImportantConversation == true) ||
+            rules.matchesPerson(notification.senderInfos) ||
+            rules.matchesKeyword(notification.contents)
     }
 
     fun addEssentialNotificationKey(notification: EssentialNotification) {

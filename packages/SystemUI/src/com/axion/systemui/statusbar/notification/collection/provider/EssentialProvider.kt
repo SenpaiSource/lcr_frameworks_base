@@ -27,6 +27,10 @@ import javax.inject.Inject
 class EssentialProvider @Inject constructor(
     private val essentialNotificationManager: EssentialNotificationManager
 ) {
+    fun addOnChangedListener(onChanged: () -> Unit) {
+        essentialNotificationManager.addOnEssentialPackagesChangedListener { onChanged() }
+    }
+
     fun isNotificationEntryWithAtLeastOneEssentialChild(entry: ListEntry?): Boolean {
         if (entry == null) return false
         val representativeEntry = entry.representativeEntry ?: return false
@@ -41,7 +45,12 @@ class EssentialProvider @Inject constructor(
 
     fun isEssentialNotification(entry: NotificationEntry?): Boolean {
         if (entry?.sbn == null) return false
-        val essentialNotification = EssentialNotification(entry.sbn, entry.channel, true)
+        val essentialNotification =
+            EssentialNotification(
+                entry.sbn,
+                entry.channel,
+                essentialNotificationManager.needsContent,
+            )
         essentialNotificationManager.inheritEssentialNotificationIfNeeded(essentialNotification)
         return essentialNotificationManager.shouldAddEssentialNotification(essentialNotification)
     }

@@ -349,6 +349,9 @@ constructor(
 
     override fun attach(pipeline: NotifPipeline) {
         pipeline.setNotifBundler(bundler)
+        essentialProvider.addOnChangedListener {
+            bundler.invalidateList("Essential apps or rules changed")
+        }
         pipeline.addOnBeforeFinalizeFilterListener(this::inflateAllBundleEntries)
         pipeline.addOnBeforeFinalizeFilterListener(bundleCountUpdater)
         pipeline.addFinalizeFilter(bundleFilter)
