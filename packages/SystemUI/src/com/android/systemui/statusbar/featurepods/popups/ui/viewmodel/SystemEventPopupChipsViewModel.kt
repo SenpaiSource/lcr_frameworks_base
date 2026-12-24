@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.UserHandle
 import androidx.compose.runtime.getValue
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.islandevents.data.source.AppTrackingIslandManager
 import com.android.systemui.islandevents.data.source.BiometricIslandManager
 import com.android.systemui.islandevents.data.source.ConnectivityIslandManager
 import com.android.systemui.islandevents.data.source.NotificationIslandManager
@@ -56,6 +57,7 @@ constructor(
     private val biometricProvider: Provider<BiometricIslandManager>,
     private val notificationsProvider: Provider<NotificationIslandManager>,
     private val smartspaceProvider: Provider<SmartspaceIslandManager>,
+    private val appTrackingProvider: Provider<AppTrackingIslandManager>,
     private val zenModeController: com.android.systemui.statusbar.policy.ZenModeController,
     private val audioManager: android.media.AudioManager,
     private val mapper: SystemEventPopupMapper,
@@ -116,6 +118,7 @@ constructor(
         val biometric = biometricProvider.get()
         val notifications = notificationsProvider.get()
         val smartspace = smartspaceProvider.get()
+        val appTracking = appTrackingProvider.get()
 
         val features = SystemEventFeature.values().toList()
         val enabledFeatures =
@@ -205,8 +208,9 @@ constructor(
                 biometric.biometricEvent,
                 notifications.timerEvent,
                 notifications.audioRecordingEvent,
-            ) { vpn, unlock, timer, recording ->
-                listOfNotNull(vpn, unlock, timer, recording)
+                appTracking.appSwitchEvent,
+            ) { vpn, unlock, timer, recording, recentApps ->
+                listOfNotNull(vpn, unlock, timer, recording, recentApps)
             }
         val notificationEvents =
             combine(
@@ -239,10 +243,7 @@ constructor(
                     ) { a, b, c, enabled, details ->
                         (a + b + c)
                             .filter { SystemEventFeature.forEvent(it) in enabled }
-                            .let { events ->
-                                if (events.any { it.behavior.autoShowsIsland }) events.sorted()
-                                else emptyList()
-                            } to details
+                            .sorted() to details
                     }
                     .collect { (events, details) ->
                         val notificationCounts =
@@ -256,6 +257,8 @@ constructor(
                                         event,
                                         connectivity::disconnectBluetooth,
                                         system::setRingerMode,
+                                        appTracking::switchToApp,
+                                        appTracking::killApp,
                                         notificationCount =
                                             if (event is IslandEvent.Notification) {
                                                 notificationCounts.getValue(
@@ -321,6 +324,8 @@ constructor(
                     if (UNLOCK in enabled) biometric.startListening() else biometric.stopListening()
                     if (NOW_PLAYING in enabled) smartspace.startListening()
                     else smartspace.stopListening()
+                    if (RECENT_APPS in enabled) appTracking.startListening()
+                    else appTracking.stopListening()
 
                     val notificationTypes = enabled.mapNotNull { it.notificationType }.toSet()
                     notifications.disabledTypes =
@@ -346,6 +351,7 @@ constructor(
             biometric.stopListening()
             notifications.stopListening()
             smartspace.stopListening()
+            appTracking.stopListening()
         }
     }
 

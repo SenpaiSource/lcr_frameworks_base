@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothDisabled
@@ -141,6 +142,8 @@ fun SystemEventPopup(
             IosVpnPopup(model, compact = compact, onDismiss = onDismiss, modifier = modifier)
         SystemEventKind.NowPlaying ->
             IosNowPlayingPopup(model, compact = compact, onDismiss = onDismiss, modifier = modifier)
+        SystemEventKind.RecentApps ->
+            IosRecentAppsPopup(model, compact = compact, onDismiss = onDismiss, modifier = modifier)
         SystemEventKind.Ongoing ->
             IosOngoingPopup(model, compact = compact, onDismiss = onDismiss, modifier = modifier)
         SystemEventKind.Notification ->
@@ -1423,4 +1426,5 @@ internal val SystemEventKind.glyph: ImageVector
             SystemEventKind.Timer -> Icons.Default.Timer
             SystemEventKind.Recording -> Icons.Default.Mic
             SystemEventKind.NowPlaying -> Icons.Default.MusicNote
+            SystemEventKind.RecentApps -> Icons.Default.Apps
         }

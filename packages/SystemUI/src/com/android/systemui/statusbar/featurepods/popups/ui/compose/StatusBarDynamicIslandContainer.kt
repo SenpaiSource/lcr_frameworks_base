@@ -93,7 +93,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
-import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientInfo
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isConnectPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import kotlin.math.abs
@@ -317,7 +317,7 @@ private fun LunarisBarContainer(
             } else {
                 chips
                     .lastOrNull {
-                        it.chipId !in knownChipIds && !it.popupContent.isAmbientInfo
+                        it.chipId !in knownChipIds && !it.popupContent.isAmbientPopup
                     }
                     ?.chipId
             }

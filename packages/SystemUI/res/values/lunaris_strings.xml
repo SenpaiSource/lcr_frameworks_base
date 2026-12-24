@@ -430,6 +430,9 @@
     <string name="dynamic_island_event_recording">Audio recording</string>
     <string name="dynamic_island_event_paused">Paused</string>
     <string name="dynamic_island_event_saved">Saved</string>
+    <string name="dynamic_island_recent_apps">Recent apps</string>
+    <string name="dynamic_island_recent_apps_count"><xliff:g id="count" example="3">%1$d</xliff:g> running</string>
+    <string name="dynamic_island_recent_apps_close">Close <xliff:g id="app_name" example="Calculator">%1$s</xliff:g></string>
     <string name="dynamic_island_weather_alert">Weather alert</string>
     <string name="dynamic_island_weather_notice_source">Based on the forecast, not an official warning</string>
     <string name="dynamic_island_weather_feels_like">Feels like <xliff:g id="temperature" example="36">%1$s</xliff:g></string>

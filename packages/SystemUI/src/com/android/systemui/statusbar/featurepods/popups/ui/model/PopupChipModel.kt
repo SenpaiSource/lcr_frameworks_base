@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.model
 
+import android.graphics.drawable.Drawable
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
@@ -84,6 +85,13 @@ data class BluetoothBatteryModel(
 
 data class ChargingDetailModel(val label: String, val value: String, val unit: String)
 
+data class RecentAppModel(
+    val label: String,
+    val icon: Drawable?,
+    val onOpen: () -> Unit,
+    val onClose: () -> Unit,
+)
+
 data class NotificationReplyModel(
     val label: String,
     val isAvailable: () -> Boolean = { true },
@@ -136,6 +144,7 @@ sealed interface PopupContentModel {
         val callAudioRoute: Int? = null,
         val callAudioMuted: Boolean? = null,
         val isConnectAnimation: Boolean = false,
+        val recentApps: List<RecentAppModel> = emptyList(),
     ) : PopupContentModel
 
     data object None : PopupContentModel
@@ -166,8 +175,11 @@ internal val PopupContentModel.isNotificationPopup: Boolean
 internal val PopupContentModel.isConnectPopup: Boolean
     get() = this is PopupContentModel.SystemEvent && isConnectAnimation
 
-internal val PopupContentModel.isAmbientInfo: Boolean
-    get() = this is PopupContentModel.Info && model.isAmbient
+internal val PopupContentModel.isRecentAppsPopup: Boolean
+    get() = this is PopupContentModel.SystemEvent && kind == SystemEventKind.RecentApps
+
+internal val PopupContentModel.isAmbientPopup: Boolean
+    get() = isRecentAppsPopup || (this is PopupContentModel.Info && model.isAmbient)
 
 internal fun PopupChipModel.Shown.withoutCalendarEntries(): PopupChipModel.Shown {
     val info = popupContent as? PopupContentModel.Info ?: return this

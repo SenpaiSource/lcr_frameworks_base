@@ -23,7 +23,6 @@ const val MEDIA_PAUSED_PRIORITY = 20
 data class EventBehavior(
     val autoDismissMs: Long? = null,
     val suppressOnDismiss: Boolean = true,
-    val autoShowsIsland: Boolean = true,
 )
 
 data class IslandEventOwner(val packageName: String, val userId: Int) {
@@ -263,7 +262,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val recentApps: List<RecentApp> = emptyList(),
         val previousApp: RecentApp? = null,
     ) : IslandEvent(priority = 10, id = "app_switch") {
-        override val behavior = EventBehavior(suppressOnDismiss = false, autoShowsIsland = false)
+        override val behavior = EventBehavior(suppressOnDismiss = false)
 
         override fun withoutDrawables() =
             copy(

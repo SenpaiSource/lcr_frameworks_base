@@ -110,7 +110,8 @@ internal fun lunarisBarExpandedRadiusDp(
                     if (content.live == null && (content.progress != null || content.indeterminate))
                         44.dp
                     else 38.dp
-                SystemEventKind.Notification -> 38.dp
+                SystemEventKind.Notification,
+                SystemEventKind.RecentApps -> 38.dp
             }
         PopupContentModel.None -> 38.dp
         null -> 42.dp
