@@ -60,6 +60,7 @@ import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoPopup
 import com.android.systemui.statusbar.featurepods.media.shared.model.MediaControlChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
@@ -86,6 +87,8 @@ internal fun LunarisBarCompactPopupContent(
             LunarisBarLiveScorePopup(model = popupContent.model, compact = true, onDismiss = onDismiss)
         is PopupContentModel.Flashlight ->
             LunarisBarFlashlightPopup(model = popupContent.model, compact = true)
+        is PopupContentModel.Info ->
+            InfoPopup(popupContent, compact = true, onDismiss = onDismiss)
         is PopupContentModel.Stopwatch ->
             LunarisBarStopwatchPopup(model = popupContent.model, compact = true, onDismiss = onDismiss)
         is PopupContentModel.Alarm ->

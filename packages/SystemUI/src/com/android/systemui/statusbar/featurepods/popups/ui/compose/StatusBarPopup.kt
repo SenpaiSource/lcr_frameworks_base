@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.flashlight.ui.compose.FlashlightPopup
+import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoPopup
 import com.android.systemui.statusbar.featurepods.media.ui.compose.LyricsCard
 import com.android.systemui.statusbar.featurepods.media.ui.compose.MediaControlPopup
 import com.android.systemui.statusbar.featurepods.media.ui.compose.RedesignedMediaPopup
@@ -454,6 +455,7 @@ private fun IslandPopupContent(
                 LunarisBarFlashlightPopup(model = popupContent.model)
             }
         }
+        is PopupContentModel.Info -> InfoPopup(popupContent, onDismiss = viewModel.hidePopup)
         is PopupContentModel.Stopwatch -> LunarisBarStopwatchPopup(model = popupContent.model)
         is PopupContentModel.Alarm -> LunarisBarAlarmPopup(model = popupContent.model)
         is PopupContentModel.SystemEvent ->

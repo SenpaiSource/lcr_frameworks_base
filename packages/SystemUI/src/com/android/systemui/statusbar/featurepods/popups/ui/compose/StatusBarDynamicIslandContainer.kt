@@ -92,6 +92,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientInfo
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -312,7 +313,11 @@ private fun LunarisBarContainer(
                     mediaTransitionChip != null && it in currentChipIds
                 }
             } else {
-                currentChipIds.lastOrNull { it !in knownChipIds }
+                chips
+                    .lastOrNull {
+                        it.chipId !in knownChipIds && !it.popupContent.isAmbientInfo
+                    }
+                    ?.chipId
             }
         selectedChipId =
             when {

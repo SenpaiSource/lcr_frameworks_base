@@ -39,6 +39,7 @@ import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.featurepods.alarm.ui.viewmodel.AlarmPopupChipViewModel
 import com.android.systemui.statusbar.featurepods.av.ui.viewmodel.AvControlsChipViewModel
 import com.android.systemui.statusbar.featurepods.flashlight.ui.viewmodel.FlashlightPopupChipViewModel
+import com.android.systemui.statusbar.featurepods.info.ui.viewmodel.InfoPopupChipsViewModel
 import com.android.systemui.statusbar.featurepods.livescore.ui.viewmodel.LiveScorePopupChipViewModel
 import com.android.systemui.statusbar.featurepods.media.ui.viewmodel.MediaControlChipViewModel
 import com.android.systemui.statusbar.featurepods.popups.StatusBarPopupChips
@@ -59,7 +60,9 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientInfo
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
+import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutCalendarEntries
 import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutLivePin
 import com.android.systemui.statusbar.featurepods.screenrecord.ui.viewmodel.ScreenRecordPopupChipViewModel
 import com.android.systemui.statusbar.featurepods.sharescreen.ui.viewmodel.ShareScreenPrivacyIndicatorViewModel
@@ -88,6 +91,7 @@ constructor(
     private val shadeInteractor: ShadeInteractor,
     private val userTracker: UserTracker,
     systemEventChipsFactory: SystemEventPopupChipsViewModel.Factory,
+    infoChipsFactory: InfoPopupChipsViewModel.Factory,
     mediaControlChipFactory: MediaControlChipViewModel.Factory,
     screenRecordChipFactory: ScreenRecordPopupChipViewModel.Factory,
     liveScoreChipFactory: LiveScorePopupChipViewModel.Factory,
@@ -99,6 +103,7 @@ constructor(
 ) : ExclusiveActivatable() {
 
     private val systemEventChips by lazy { systemEventChipsFactory.create() }
+    private val infoChips by lazy { infoChipsFactory.create() }
     private val mediaControlChip by lazy { mediaControlChipFactory.create() }
     private val screenRecordChip by lazy { screenRecordChipFactory.create() }
     private val liveScoreChip by lazy { liveScoreChipFactory.create() }
@@ -311,8 +316,9 @@ constructor(
                             autoPopupDurationMs = 0L,
                             dismissNotification = null,
                         )
-                    } else if (hideNotificationContentOnLockscreen) chip.withoutLivePin()
-                    else chip
+                    } else if (hideNotificationContentOnLockscreen) {
+                        chip.withoutLivePin().withoutCalendarEntries()
+                    } else chip
                 }
             } else emptyList()
 
@@ -434,12 +440,18 @@ constructor(
             .filterNot(::hiddenByForeground)
             .distinctBy { it.sourceNotificationKey ?: it.chipId }
             .toList()
+        val (ambientChips, alertChips) = infoChips.chips.partition { it.popupContent.isAmbientInfo }
         val settings = resolvedSettings
         val utilityCards =
             settings.cards
                 .filter { it.isEnabled && (!isOnLockscreen || it.isAllowedOnLockscreen) }
                 .ifEmpty {
-                    if (settings.isAlwaysVisible && !isOnLockscreen && activeChips.isEmpty()) {
+                    if (
+                        settings.isAlwaysVisible &&
+                            !isOnLockscreen &&
+                            activeChips.isEmpty() &&
+                            infoChips.chips.isEmpty()
+                    ) {
                         listOf(
                             LunarisBarSettings.Card.create("shortcuts", "LunarisBar")
                                 .with("id", "lunarisbar_home")
@@ -460,7 +472,7 @@ constructor(
                     popupContent = PopupContentModel.Utility(card),
                 )
             }
-        (activeChips + utilities).map { chip ->
+        (activeChips + alertChips + utilities + ambientChips).map { chip ->
             chip.copy(
                 isPopupShown = chip.chipId == currentShownPopupChipId,
                 showPopup = { showPopup(chip.chipId) },
@@ -603,7 +615,7 @@ constructor(
                 val consumedRequests = mutableMapOf<PopupChipId, Long>()
                 snapshotFlow {
                         Triple(
-                            systemEventChips.chips.map { chip ->
+                            (systemEventChips.chips + infoChips.chips).map { chip ->
                                 Triple(
                                     chip,
                                     hiddenByForeground(chip),
@@ -683,6 +695,7 @@ constructor(
                     }
             }
             launch { systemEventChips.activate() }
+            launch { infoChips.activate() }
             launch { avControlsChip.activate() }
             launch { mediaControlChip.activate() }
             launch {
