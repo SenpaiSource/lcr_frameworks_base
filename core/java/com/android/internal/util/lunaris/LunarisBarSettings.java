@@ -102,8 +102,8 @@ public final class LunarisBarSettings {
         defaults.put("status_bar_show_dynamic_island", 0);
         for (String feature : new String[] {"battery", "unlock", "bluetooth", "calls",
                 "notifications", "ongoing_activities", "hotspot", "vpn", "ringer", "timer",
-                "audio_recording", "now_playing", "recent_apps", "lyrics", "lockscreen",
-                "disable_in_landscape"}) {
+                "audio_recording", "now_playing", "recent_apps", "weather", "weather_alerts",
+                "calendar", "steps", "lyrics", "lockscreen", "disable_in_landscape"}) {
             defaults.put("status_bar_dynamic_island_" + feature, 0);
         }
         defaults.put("status_bar_dynamic_island_hide_notification_content_on_lockscreen", 1);
