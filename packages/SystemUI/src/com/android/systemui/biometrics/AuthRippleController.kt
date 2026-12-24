@@ -251,9 +251,6 @@ constructor(
         }
     }
 
-    private fun shouldShowPressRipple(): Boolean =
-        !statusBarStateController.isDozing && UdfpsThemes.isDefaultIcon(sysuiContext)
-
     private fun showPressRipple() {
         updateSensorLocation()
         fingerprintSensorLocation?.let {
@@ -362,7 +359,7 @@ constructor(
                             AuthRippleInteractor.AuthRippleEvent.PulseOut
                         )
                     } else {
-                        if (shouldShowPressRipple()) showPressRipple() else showDwellRipple()
+                        if (statusBarStateController.isDozing) showDwellRipple() else showPressRipple()
                     }
                 }
             }
