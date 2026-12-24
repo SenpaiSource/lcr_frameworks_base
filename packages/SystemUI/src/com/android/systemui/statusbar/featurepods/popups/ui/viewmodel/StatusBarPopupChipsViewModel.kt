@@ -57,13 +57,16 @@ import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFea
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.observeLunarisBarState
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.readLunarisBarState
 import com.android.systemui.statusbar.featurepods.popups.ui.model.ChipIcon
+import com.android.systemui.statusbar.featurepods.popups.ui.model.LUNARIS_BAR_HOME_CARD_ID
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.statusbar.featurepods.popups.ui.model.dismissalKey
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isAmbientPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isRecentAppsPopup
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isUrgent
 import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutCalendarEntries
 import com.android.systemui.statusbar.featurepods.popups.ui.model.withoutLivePin
 import com.android.systemui.statusbar.featurepods.screenrecord.ui.viewmodel.ScreenRecordPopupChipViewModel
@@ -180,6 +183,7 @@ constructor(
                 showPopup(null)
                 foregroundApp = null
                 previousForegroundApp = null
+                dismissedChips = emptyMap()
                 dynamicIslandObserver.onChange(false)
             }
         }
@@ -287,6 +291,43 @@ constructor(
         )
     }
 
+    private var dismissedChips by mutableStateOf<Map<PopupChipId, Any>>(emptyMap())
+
+    private fun isDismissed(chip: PopupChipModel.Shown): Boolean {
+        val key = dismissedChips[chip.chipId] ?: return false
+        return !chip.isUrgent && key == chip.dismissalKey
+    }
+
+    private fun dismissChip(chip: PopupChipModel.Shown) {
+        if (chip.isUrgent) return
+        val key = chip.dismissalKey ?: return
+        if (currentShownPopupChipId == chip.chipId) showPopup(null)
+        dismissedChips = dismissedChips + (chip.chipId to key)
+    }
+
+    private fun activeDismissals(): Map<PopupChipId, Any> {
+        if (dismissedChips.isEmpty()) return dismissedChips
+        val bundle = incomingPopupChipBundle
+        val activeKeys = buildMap<PopupChipId, Any?> {
+            listOf(
+                    bundle.media,
+                    bundle.screenRecord,
+                    bundle.liveScore,
+                    bundle.flashlight,
+                    bundle.stopwatch,
+                    bundle.alarm,
+                )
+                .filterIsInstance<PopupChipModel.Shown>()
+                .plus(systemEventChips.chips)
+                .plus(infoChips.chips)
+                .forEach { put(it.chipId, it.dismissalKey) }
+            resolvedSettings.cards
+                .filter { it.isEnabled }
+                .forEach { put(PopupChipId.Utility(it.id), it) }
+        }
+        return dismissedChips.filter { (id, key) -> activeKeys[id] == key }
+    }
+
     val shownPopupChips: List<PopupChipModel.Shown>
         get() = if (isOnLockscreen) emptyList() else availablePopupChips
 
@@ -301,7 +342,7 @@ constructor(
         val chip = mediaControlChip.chip as? PopupChipModel.Shown ?: return@derivedStateOf null
         val media =
             (chip.popupContent as? PopupContentModel.Media)?.model ?: return@derivedStateOf null
-        chip.takeIf { media.isPlaying && (media.sourceUserId ?: -1) >= 0 }
+        chip.takeIf { media.isPlaying && (media.sourceUserId ?: -1) >= 0 && !isDismissed(it) }
     }
 
     val lockscreenPopupChips: List<PopupChipModel.Shown>
@@ -359,12 +400,21 @@ constructor(
                 isScreenRecordingShown =
                     visiblePopupChips.any { it.chipId == PopupChipId.ScreenRecord },
                 notificationKeys = visiblePopupChips.mapNotNull { it.sourceNotificationKey }.toSet(),
+                isScreenRecordingDismissed =
+                    isDynamicIslandEnabled &&
+                        (screenRecordChip.chip as? PopupChipModel.Shown)?.let(::isDismissed) ==
+                            true,
+                dismissedNotificationKeys =
+                    if (!isDynamicIslandEnabled) emptySet()
+                    else
+                        systemEventChips.chips
+                            .filter(::isDismissed)
+                            .mapNotNull { it.sourceNotificationKey }
+                            .toSet(),
             )
 
     private fun hiddenByForeground(chip: PopupChipModel.Shown): Boolean {
-        if (isOnLockscreen ||
-            (chip.requiresFullIsland && !chip.popupContent.isNotificationPopup)
-        ) return false
+        if (isOnLockscreen || chip.isUrgent) return false
         if (chip.chipId == currentShownPopupChipId && chip.popupContent.isNotificationPopup) {
             return false
         }
@@ -437,7 +487,7 @@ constructor(
         for (chip in eventChips(candidateEventChips)) {
             if (chip.chipId == PopupChipId.MediaControl || chip.sourcePackageName == null ||
                 chip.sourceUserId == null || chip.requiresFullIsland ||
-                chip.popupContent.isNotificationPopup
+                chip.popupContent.isNotificationPopup || isDismissed(chip)
             ) continue
             if (chip.isOwnedBy(foreground)) return@derivedStateOf chip
             if (previousTarget == null && chip.isOwnedBy(previous)) previousTarget = chip
@@ -453,9 +503,11 @@ constructor(
             .filterNot(::hiddenByForeground)
             .filterNot { !isReadyForAutoPopup && it.popupContent.isRecentAppsPopup }
             .distinctBy { it.sourceNotificationKey ?: it.chipId }
+            .filterNot(::isDismissed)
             .toList()
+        val activeInfoChips = infoChips.chips.filterNot(::isDismissed)
         val (ambientEvents, liveEvents) = activeChips.partition { it.popupContent.isAmbientPopup }
-        val (ambientChips, alertChips) = infoChips.chips.partition { it.popupContent.isAmbientPopup }
+        val (ambientChips, alertChips) = activeInfoChips.partition { it.popupContent.isAmbientPopup }
         val settings = resolvedSettings
         val utilityCards =
             settings.cards
@@ -465,11 +517,11 @@ constructor(
                         settings.isAlwaysVisible &&
                             !isOnLockscreen &&
                             activeChips.isEmpty() &&
-                            infoChips.chips.isEmpty()
+                            activeInfoChips.isEmpty()
                     ) {
                         listOf(
                             LunarisBarSettings.Card.create("shortcuts", "LunarisBar")
-                                .with("id", "lunarisbar_home")
+                                .with("id", LUNARIS_BAR_HOME_CARD_ID)
                                 .with(
                                     "actions",
                                     "[{\"label\":\"LunarisBar\",\"action\":\"settings\"}]",
@@ -486,7 +538,7 @@ constructor(
                     contentDescription = card.title,
                     popupContent = PopupContentModel.Utility(card),
                 )
-            }
+            }.filterNot(::isDismissed)
         (liveEvents + alertChips + utilities + ambientChips + ambientEvents).map { chip ->
             val content = chip.popupContent
             chip.copy(
@@ -501,6 +553,7 @@ constructor(
                 isPopupShown = chip.chipId == currentShownPopupChipId,
                 showPopup = { showPopup(chip.chipId) },
                 hidePopup = { if (currentShownPopupChipId == chip.chipId) showPopup(null) },
+                dismiss = { dismissChip(chip) },
                 onNotificationPopupReplyChanged = { replying ->
                     if (replying && currentShownPopupChipId == chip.chipId) {
                         replyingNotificationPopupId = chip.chipId
@@ -536,6 +589,7 @@ constructor(
                     }
                 }
             }
+            launch { snapshotFlow { activeDismissals() }.collect { dismissedChips = it } }
             launch {
                 snapshotFlow { visiblePopupChips.map { it.chipId } }
                     .collect { ids ->
