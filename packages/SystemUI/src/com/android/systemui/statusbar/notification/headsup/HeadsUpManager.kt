@@ -112,6 +112,8 @@ interface HeadsUpManager : Dumpable {
     /** Returns if the given notification is snoozed or not. */
     fun isSnoozed(packageName: String): Boolean
 
+    fun isSnoozeBypassed(entry: NotificationEntry): Boolean
+
     /** Returns whether the entry is (pinned and expanded) or (has an active remote input). */
     fun isSticky(key: String?): Boolean
 
@@ -303,6 +305,8 @@ class HeadsUpManagerEmptyImpl @Inject constructor() : HeadsUpManager {
     override fun isTrackingHeadsUp(): StateFlow<Boolean> = MutableStateFlow(false)
 
     override fun isSnoozed(packageName: String) = false
+
+    override fun isSnoozeBypassed(entry: NotificationEntry) = false
 
     override fun isSticky(key: String?) = false
 

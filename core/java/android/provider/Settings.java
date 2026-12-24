@@ -16369,6 +16369,9 @@ public final class Settings {
          */
         public static final String NOTIFICATION_ROW_TRANSPARENCY_LOCKSCREEN = "notification_row_transparency_lockscreen";
 
+        /** @hide */
+        public static final String ESSENTIAL_CONTACT_LIST = "essential_contact_list";
+
         /**
          * Whether to enable Smart Pixels
          * @hide
