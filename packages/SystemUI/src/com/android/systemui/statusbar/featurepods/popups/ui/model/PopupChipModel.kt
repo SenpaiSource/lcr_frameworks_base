@@ -135,6 +135,7 @@ sealed interface PopupContentModel {
         val callRecordingActive: Boolean = false,
         val callAudioRoute: Int? = null,
         val callAudioMuted: Boolean? = null,
+        val isConnectAnimation: Boolean = false,
     ) : PopupContentModel
 
     data object None : PopupContentModel
@@ -161,6 +162,9 @@ sealed interface PopupContentModel {
 
 internal val PopupContentModel.isNotificationPopup: Boolean
     get() = this is PopupContentModel.SystemEvent && kind == SystemEventKind.Notification
+
+internal val PopupContentModel.isConnectPopup: Boolean
+    get() = this is PopupContentModel.SystemEvent && isConnectAnimation
 
 internal val PopupContentModel.isAmbientInfo: Boolean
     get() = this is PopupContentModel.Info && model.isAmbient

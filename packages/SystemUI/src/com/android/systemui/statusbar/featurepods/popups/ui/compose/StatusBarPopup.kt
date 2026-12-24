@@ -72,6 +72,7 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
+import com.android.systemui.statusbar.featurepods.popups.ui.model.isConnectPopup
 import com.android.systemui.statusbar.featurepods.popups.ui.model.isNotificationPopup
 import kotlinx.coroutines.launch
 
@@ -88,6 +89,8 @@ fun StatusBarPopup(
     chipIsCompanion: Boolean = false,
     stackedChips: List<PopupChipModel.Shown> = emptyList(),
     isMediaAvailable: Boolean = false,
+    isInterrupted: Boolean = false,
+    mainSlotBounds: () -> Rect? = { chipBoundsInScreen },
 ) {
     LunarisBarContentTheme(viewModel.popupContent, viewModel.chipId) {
         LunarisBarPopupWindow(
@@ -101,6 +104,8 @@ fun StatusBarPopup(
             chipIsCompanion,
             stackedChips,
             isMediaAvailable,
+            isInterrupted,
+            mainSlotBounds,
         )
     }
 }
@@ -117,15 +122,20 @@ private fun LunarisBarPopupWindow(
     chipIsCompanion: Boolean,
     stackedChips: List<PopupChipModel.Shown>,
     isMediaAvailable: Boolean,
+    isInterrupted: Boolean,
+    mainSlotBounds: () -> Rect?,
 ) {
     val density = LocalDensity.current
     val settings = LocalLunarisBarState.current.settings
     val notification = viewModel.popupContent.isNotificationPopup
     val unlock =
         (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock
-    val stackedMode = settings.isStackedCompact && !notification && !unlock && stackedChips.isNotEmpty()
+    val connect = viewModel.popupContent.isConnectPopup
+    val passive = notification || connect
+    val stackedMode =
+        settings.isStackedCompact && !passive && !unlock && stackedChips.isNotEmpty()
     var notificationReplyExpanded by remember(viewModel.chipId, stackedMode) { mutableStateOf(false) }
-    val currentNotification by rememberUpdatedState(notification)
+    val currentPassive by rememberUpdatedState(passive)
     val currentChipId by rememberUpdatedState(viewModel.chipId)
     val topInsetPx =
         with(density) {
@@ -154,7 +164,7 @@ private fun LunarisBarPopupWindow(
         windowFlags =
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                if (notification) {
+                if (passive) {
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                         if (notificationReplyExpanded) 0
                         else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -163,11 +173,11 @@ private fun LunarisBarPopupWindow(
                         if (notificationReplyExpanded) 0
                         else WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
                 },
-        dismissible = !notification,
+        dismissible = !passive,
         onDismissRequest = { currentHidePopup() },
     ) {
         val popupView = LocalView.current
-        DisposableEffect(popupView, notification) {
+        DisposableEffect(popupView, passive) {
             val windowView = popupView.rootView
             val params = windowView.layoutParams as? WindowManager.LayoutParams
             val trustedOverlayFlag = WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
@@ -179,7 +189,7 @@ private fun LunarisBarPopupWindow(
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 params.setFitInsetsTypes(0)
                 params.windowAnimations = 0
-                if (notification) {
+                if (passive) {
                     params.privateFlags = params.privateFlags or trustedOverlayFlag
                 }
                 manager.updateViewLayout(windowView, params)
@@ -187,17 +197,33 @@ private fun LunarisBarPopupWindow(
             val observer = popupView.viewTreeObserver
             val listener =
                 ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-                    if (!hasFocus && !currentNotification) currentHidePopup()
+                    if (!hasFocus && !currentPassive) currentHidePopup()
                 }
             observer.addOnWindowFocusChangeListener(listener)
             onDispose {
                 if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
-                if (!detached && notification && params != null && windowView.isAttachedToWindow) {
+                if (!detached && passive && params != null && windowView.isAttachedToWindow) {
                     params.privateFlags =
                         (params.privateFlags and trustedOverlayFlag.inv()) or originalTrustedOverlay
                     manager.updateViewLayout(windowView, params)
                 }
             }
+        }
+        if (connect) {
+            val connectChip = remember { arrayOf(viewModel) }
+            if (viewModel.autoPopupRequest != null) connectChip[0] = viewModel
+            key(connectChip[0].autoPopupRequest) {
+                LunarisBarConnectPopup(
+                    content = connectChip[0].popupContent as PopupContentModel.SystemEvent,
+                    isVisible = isVisible,
+                    isInterrupted = isInterrupted,
+                    mainSlotBounds = mainSlotBounds,
+                    topInsetPx = topInsetPx,
+                    onDismissRequest = { currentHidePopup() },
+                    onHidden = onHidden,
+                )
+            }
+            return@LunarisBarPopupHost
         }
         if (stackedMode) {
             LunarisBarStackedPopupMotion(

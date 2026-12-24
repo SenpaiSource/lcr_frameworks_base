@@ -744,12 +744,15 @@ constructor(
                         event.createdAt.takeIf { event.callType == "Phone:incoming" }
                     is IslandEvent.BiometricUnlock -> event.createdAt
                     is IslandEvent.Notification -> event.createdAt
+                    is IslandEvent.Bluetooth ->
+                        event.connectedAtElapsedMs.takeIf { event.deviceImage != null }
                     else -> null
                 },
             autoPopupDurationMs =
                 when (event) {
                     is IslandEvent.BiometricUnlock -> 2_000L
                     is IslandEvent.Notification -> 4_500L
+                    is IslandEvent.Bluetooth -> 1_600L
                     else -> 0L
                 },
             colors = ColorsModel.DynamicIsland,

@@ -100,6 +100,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val leftCharging: Boolean = false,
         val rightCharging: Boolean = false,
         val caseCharging: Boolean = false,
+        val connectedAtElapsedMs: Long = 0L,
     ) : IslandEvent(priority = 60, id = "bluetooth") {
         override fun withoutDrawables() = copy(deviceIcon = null)
     }
