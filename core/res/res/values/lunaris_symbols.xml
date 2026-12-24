@@ -43,6 +43,10 @@
 
     <!-- Expected value from fast charging status file -->
     <java-symbol type="string" name="config_oemFastChargerStatusValue" />
+    <!-- Path to battery maximum capacity sysfs file -->
+    <java-symbol type="string" name="config_batteryMaximumCapacityPath" />
+    <!-- Path to battery state of health (SOH) sysfs file -->
+    <java-symbol type="string" name="config_batterySohPath" />
 
     <!-- Default line spacing multiplier between hours and minutes of the keyguard clock-->
     <java-symbol type="dimen" format="float" name="keyguard_clock_line_spacing_scale" />
