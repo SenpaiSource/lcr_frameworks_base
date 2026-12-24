@@ -16396,6 +16396,15 @@ public final class Settings {
          */
         public static final String FILE_DOCK_SIDE = "file_dock_side";
 
+        /** @hide */
+        public static final String FILE_DOCK_AUTO_DIM = "file_dock_auto_dim";
+
+        /** @hide */
+        public static final String FILE_DOCK_AUTO_DIM_TIMEOUT = "file_dock_auto_dim_timeout";
+
+        /** @hide */
+        public static final String FILE_DOCK_AUTO_DIM_OPACITY = "file_dock_auto_dim_opacity";
+
         /**
          * Whether selected apps keep playing on the speaker while Bluetooth audio is connected
          * @hide

@@ -42,6 +42,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.android.systemui.filedock.data.FileDockItem
+import com.android.systemui.filedock.domain.FileDockSettings.AutoDim
 import com.android.systemui.res.R
 import kotlin.math.abs
 
@@ -58,6 +59,8 @@ class FileDockView(
     private companion object {
         const val MAX_TITLE_CHARS = 300
         const val ENTER_DURATION_MS = 180L
+        const val DIM_DURATION_MS = 400L
+        const val WAKE_DURATION_MS = 200L
     }
 
     enum class Mode { COLLAPSED, DROP_TARGET, EXPANDED }
@@ -83,6 +86,14 @@ class FileDockView(
     private var items: List<FileDockItem> = emptyList()
     private var boundItems: List<FileDockItem>? = null
 
+    var autoDim: AutoDim? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            wakeHandle()
+        }
+    private var handleTouched = false
+
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private val colorSurface = color(com.android.internal.R.color.materialColorSurfaceContainer)
@@ -99,6 +110,9 @@ class FileDockView(
         color(com.android.internal.R.color.materialColorOnPrimaryContainer)
 
     private val handlePill = View(context)
+    private val dimRunnable = Runnable {
+        autoDim?.let { handlePill.animate().alpha(it.alpha).setDuration(DIM_DURATION_MS).start() }
+    }
     private val handleContainer = FrameLayout(context)
     private val dropTarget = LinearLayout(context)
     private val dropTargetBackground = roundedBackground(colorPrimaryContainer, dp(24f))
@@ -144,7 +158,7 @@ class FileDockView(
         emptyView.visibility = if (items.isEmpty()) VISIBLE else GONE
         hintView.visibility = if (items.isEmpty()) GONE else VISIBLE
         clearButton.visibility = if (items.isEmpty()) GONE else VISIBLE
-        handlePill.alpha = if (items.isEmpty()) 0.55f else 0.9f
+        wakeHandle()
     }
 
     fun measureHeight(width: Int, maxHeight: Int): Int {
@@ -170,7 +184,14 @@ class FileDockView(
         }
     }
 
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(dimRunnable)
+        handlePill.animate().cancel()
+    }
+
     private fun applyMode() {
+        wakeHandle()
         if (mode == Mode.EXPANDED) bindRows()
         handleContainer.visibility = if (mode == Mode.COLLAPSED) VISIBLE else GONE
         dropTarget.visibility = if (mode == Mode.DROP_TARGET) VISIBLE else GONE
@@ -197,6 +218,19 @@ class FileDockView(
 
     // region Handle
 
+    private fun wakeHandle() {
+        removeCallbacks(dimRunnable)
+        handlePill.animate().cancel()
+        val alpha = if (items.isEmpty()) 0.55f else 0.9f
+        if (!isAttachedToWindow) {
+            handlePill.alpha = alpha
+        } else if (handlePill.alpha != alpha) {
+            handlePill.animate().alpha(alpha).setDuration(WAKE_DURATION_MS).start()
+        }
+        val dim = autoDim ?: return
+        if (mode == Mode.COLLAPSED && !handleTouched) postDelayed(dimRunnable, dim.delayMs)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun buildHandle() {
         handlePill.background = roundedBackground(colorPrimary, dp(3f))
@@ -217,6 +251,8 @@ class FileDockView(
         handleContainer.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    handleTouched = true
+                    wakeHandle()
                     downX = event.rawX
                     downY = event.rawY
                     lastY = event.rawY
@@ -245,10 +281,14 @@ class FileDockView(
                 MotionEvent.ACTION_UP -> {
                     if (movingHandle) callbacks.onHandleDragFinished()
                     else if (!swipedOpen) v.performClick()
+                    handleTouched = false
+                    wakeHandle()
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     if (movingHandle) callbacks.onHandleDragFinished()
+                    handleTouched = false
+                    wakeHandle()
                     true
                 }
                 else -> false
