@@ -18,12 +18,14 @@ import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.lifecycle.Hydrator
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.featurepods.popups.shared.SystemEventFeature
 import com.android.systemui.statusbar.featurepods.popups.shared.SystemEventFeature.*
 import com.android.systemui.statusbar.featurepods.popups.ui.model.ChargingDetailModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+import com.android.systemui.statusbar.policy.domain.interactor.ZenModeInteractor
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import java.util.concurrent.Executor
@@ -34,14 +36,19 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -59,6 +66,8 @@ constructor(
     private val smartspaceProvider: Provider<SmartspaceIslandManager>,
     private val appTrackingProvider: Provider<AppTrackingIslandManager>,
     private val zenModeController: com.android.systemui.statusbar.policy.ZenModeController,
+    private val zenModeInteractor: ZenModeInteractor,
+    private val shadeInteractor: ShadeInteractor,
     private val audioManager: android.media.AudioManager,
     private val mapper: SystemEventPopupMapper,
     private val userTracker: UserTracker,
@@ -155,6 +164,9 @@ constructor(
                 }
             }
         }
+        val dndEvent = MutableStateFlow<IslandEvent.DoNotDisturb?>(null)
+        fun expireDnd() =
+            expire(IslandEvent.DoNotDisturb, 2_500L) { dndEvent.value = null }
         system.storageNamespace = "_dynamic_island_${userTracker.userId}"
         system.persistWhilePluggedIn = true
         system.onRingerChanged = { event -> expire(event, 2_500L, system::clearRinger) }
@@ -199,8 +211,9 @@ constructor(
                 system.ringerEvent,
                 connectivity.bluetoothEvent,
                 connectivity.hotspotEvent,
-            ) { battery, ringer, bluetooth, hotspot ->
-                listOfNotNull(battery, ringer, bluetooth, hotspot)
+                dndEvent,
+            ) { battery, ringer, bluetooth, hotspot, dnd ->
+                listOfNotNull(battery, ringer, bluetooth, hotspot, dnd)
             }
         val statusEvents =
             combine(
@@ -233,6 +246,27 @@ constructor(
                     }
                 }
             }
+            launch {
+                enabledFeatures
+                    .map { RINGER in it }
+                    .distinctUntilChanged()
+                    .flatMapLatest { enabled ->
+                        if (enabled) {
+                            zenModeInteractor.dndMode
+                                .mapNotNull { it?.isActive }
+                                .distinctUntilChanged()
+                                .drop(1)
+                        } else flowOf(false)
+                    }
+                    .collectLatest { active ->
+                        expiryJobs.remove(IslandEvent.DoNotDisturb.id)?.cancel()
+                        dndEvent.value = if (active) IslandEvent.DoNotDisturb else null
+                        if (active) {
+                            shadeInteractor.anyExpansion.first { it <= 0f }
+                            expireDnd()
+                        }
+                    }
+            }
             launch(start = CoroutineStart.UNDISPATCHED) {
                 combine(
                         connectivityEvents,
@@ -257,6 +291,11 @@ constructor(
                                         event,
                                         connectivity::disconnectBluetooth,
                                         system::setRingerMode,
+                                        {
+                                            zenModeInteractor.dndMode.value?.let(
+                                                zenModeInteractor::deactivateMode
+                                            )
+                                        },
                                         appTracking::switchToApp,
                                         appTracking::killApp,
                                         notificationCount =
@@ -302,10 +341,16 @@ constructor(
                                                     )
                                             },
                                             onPopupShown = {
-                                                if (event is IslandEvent.Notification)
+                                                if (
+                                                    event is IslandEvent.Notification ||
+                                                        event is IslandEvent.DoNotDisturb
+                                                )
                                                     launch { expiryJobs.remove(event.id)?.cancel() }
                                             },
-                                            onPopupHidden = { expireNotification() },
+                                            onPopupHidden = {
+                                                if (event is IslandEvent.DoNotDisturb) expireDnd()
+                                                else expireNotification()
+                                            },
                                         )
                                     }
                             }

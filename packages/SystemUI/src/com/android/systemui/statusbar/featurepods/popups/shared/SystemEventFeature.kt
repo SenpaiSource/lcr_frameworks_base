@@ -28,7 +28,8 @@ enum class SystemEventFeature(val settingKey: String, val notificationType: Stri
             is IslandEvent.PromotedOngoing -> ONGOING_ACTIVITIES
             is IslandEvent.Hotspot -> HOTSPOT
             is IslandEvent.Vpn -> VPN
-            is IslandEvent.RingerMode -> RINGER
+            is IslandEvent.RingerMode,
+            is IslandEvent.DoNotDisturb -> RINGER
             is IslandEvent.Timer -> TIMER
             is IslandEvent.AudioRecording -> AUDIO_RECORDING
             is IslandEvent.NowPlaying -> NOW_PLAYING

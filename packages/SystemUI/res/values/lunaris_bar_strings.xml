@@ -37,6 +37,7 @@
     <string name="lunaris_bar_silent_mode">Silent Mode</string>
     <string name="lunaris_bar_vibrate_mode">Vibrate</string>
     <string name="lunaris_bar_ring_mode">Ring Mode</string>
+    <string name="lunaris_bar_dnd_turn_off">Turn off</string>
     <string name="lunaris_bar_end_route">End Route</string>
     <string name="lunaris_bar_speaker">Speaker</string>
     <string name="lunaris_bar_record_call">Record</string>

@@ -444,6 +444,7 @@ private fun LunarisBarChipContent(
             viewModel.popupContent is PopupContentModel.Alarm -> Color(0xFFFF6B63)
             viewModel.popupContent is PopupContentModel.Flashlight -> IosColors.Yellow
             event?.kind == SystemEventKind.Vpn -> IosColors.Indigo
+            event?.kind == SystemEventKind.Dnd -> IosColors.Lavender
             event?.kind == SystemEventKind.RecentApps -> IosColors.Blue
             event?.live != null -> event.live.type.accent
             viewModel.popupContent is PopupContentModel.LiveScore -> Color(0xFF6EE787)
@@ -998,7 +999,12 @@ private fun LunarisBarChipContent(
                                     ) -> viewModel.chipText
                                 else -> rememberChipText(viewModel)
                             }
-                        val valueColor = if (ownRight) rightPalette.second else colors.miniContent
+                        val valueColor =
+                            when {
+                                ownRight -> rightPalette.second
+                                event?.kind == SystemEventKind.Dnd -> IosColors.Lavender
+                                else -> colors.miniContent
+                            }
                         val valueModifier =
                             if (ownRight)
                                 modifier

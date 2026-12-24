@@ -121,6 +121,10 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         override val behavior = EventBehavior(autoDismissMs = 2500L, suppressOnDismiss = false)
     }
 
+    data object DoNotDisturb : IslandEvent(priority = 41, id = "dnd") {
+        override val behavior = EventBehavior(autoDismissMs = 2500L, suppressOnDismiss = false)
+    }
+
     data class BiometricUnlock(
         val sourceType: Int = 0,
         val sourceName: String = "Fingerprint",

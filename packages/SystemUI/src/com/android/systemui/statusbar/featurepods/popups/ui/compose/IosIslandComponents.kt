@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Call
@@ -115,6 +116,7 @@ internal object IosColors {
     val BlueSoftBg = Color(0x2E0A84FF)
     val Cyan = Color(0xFF64D2FF)
     val Indigo = Color(0xFF5E5CE6)
+    val Lavender = Color(0xFFA489FA)
     val Pink = Color(0xFFFF375F)
     val Purple = Color(0xFFBF5AF2)
     val Yellow = Color(0xFFFFD60A)
@@ -952,6 +954,15 @@ internal fun IosMinimalChipGlyph(
                         contentDescription = null,
                         tint = Color.White,
                         modifier = modifier.size(size * 0.82f),
+                    )
+                    return true
+                }
+                SystemEventKind.Dnd -> {
+                    Icon(
+                        imageVector = Icons.Filled.Bedtime,
+                        contentDescription = null,
+                        tint = IosColors.Lavender,
+                        modifier = modifier.size(size * 0.85f),
                     )
                     return true
                 }

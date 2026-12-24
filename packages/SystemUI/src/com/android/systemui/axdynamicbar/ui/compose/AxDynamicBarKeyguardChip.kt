@@ -1461,6 +1461,7 @@ private fun KeyguardPrimaryText(event: IslandEvent, color: Color, modifier: Modi
             color, modifier,
         )
         is IslandEvent.RingerMode -> MarqueeText(event.label, color, modifier)
+        is IslandEvent.DoNotDisturb -> MarqueeText(stringResource(R.string.quick_settings_dnd_label), color, modifier)
         is IslandEvent.Vpn -> MarqueeText(stringResource(R.string.ax_dynamic_bar_vpn_active), color, modifier)
         is IslandEvent.Clipboard -> MarqueeText(
             event.preview.ifEmpty { stringResource(R.string.ax_dynamic_bar_copied) }, color, modifier,
