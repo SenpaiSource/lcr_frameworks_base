@@ -36,17 +36,28 @@ class FileDockSettings @Inject constructor(
     companion object {
         const val KEY_ENABLED = Settings.Secure.FILE_DOCK_ENABLED
         const val KEY_SIDE = Settings.Secure.FILE_DOCK_SIDE
+        const val KEY_AUTO_DIM = Settings.Secure.FILE_DOCK_AUTO_DIM
+        const val KEY_AUTO_DIM_TIMEOUT = Settings.Secure.FILE_DOCK_AUTO_DIM_TIMEOUT
+        const val KEY_AUTO_DIM_OPACITY = Settings.Secure.FILE_DOCK_AUTO_DIM_OPACITY
         const val KEY_GAMING_MODE_ACTIVE = "ax_gaming_mode_active"
 
         const val SIDE_RIGHT = 0
         const val SIDE_LEFT = 1
+
+        private const val DEFAULT_AUTO_DIM_TIMEOUT_SECONDS = 5
+        private const val DEFAULT_AUTO_DIM_OPACITY_PERCENT = 20
     }
+
+    data class AutoDim(val delayMs: Long, val alpha: Float)
 
     private val _isEnabled = MutableStateFlow(false)
     val isEnabled: StateFlow<Boolean> = _isEnabled.asStateFlow()
 
     private val _side = MutableStateFlow(SIDE_RIGHT)
     val side: StateFlow<Int> = _side.asStateFlow()
+
+    private val _autoDim = MutableStateFlow<AutoDim?>(null)
+    val autoDim: StateFlow<AutoDim?> = _autoDim.asStateFlow()
 
     private val _isGaming = MutableStateFlow(false)
     val isGaming: StateFlow<Boolean> = _isGaming.asStateFlow()
@@ -71,6 +82,15 @@ class FileDockSettings @Inject constructor(
             KEY_SIDE, false, settingsObserver, UserHandle.USER_ALL,
         )
         secureSettings.registerContentObserverForUserSync(
+            KEY_AUTO_DIM, false, settingsObserver, UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
+            KEY_AUTO_DIM_TIMEOUT, false, settingsObserver, UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
+            KEY_AUTO_DIM_OPACITY, false, settingsObserver, UserHandle.USER_ALL,
+        )
+        secureSettings.registerContentObserverForUserSync(
             KEY_GAMING_MODE_ACTIVE, false, settingsObserver, UserHandle.USER_ALL,
         )
     }
@@ -82,7 +102,17 @@ class FileDockSettings @Inject constructor(
         _side.value =
             if (secureSettings.getIntForUser(KEY_SIDE, SIDE_RIGHT, UserHandle.USER_CURRENT) ==
                 SIDE_LEFT) SIDE_LEFT else SIDE_RIGHT
+        _autoDim.value = readAutoDim()
         _isGaming.value =
             secureSettings.getIntForUser(KEY_GAMING_MODE_ACTIVE, 0, UserHandle.USER_CURRENT) == 1
+    }
+
+    private fun readAutoDim(): AutoDim? {
+        if (secureSettings.getIntForUser(KEY_AUTO_DIM, 0, UserHandle.USER_CURRENT) != 1) return null
+        val timeoutSeconds = secureSettings.getIntForUser(
+            KEY_AUTO_DIM_TIMEOUT, DEFAULT_AUTO_DIM_TIMEOUT_SECONDS, UserHandle.USER_CURRENT)
+        val opacityPercent = secureSettings.getIntForUser(
+            KEY_AUTO_DIM_OPACITY, DEFAULT_AUTO_DIM_OPACITY_PERCENT, UserHandle.USER_CURRENT)
+        return AutoDim(timeoutSeconds * 1000L, opacityPercent / 100f)
     }
 }

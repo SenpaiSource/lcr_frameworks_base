@@ -142,6 +142,10 @@ class FileDockOverlay @Inject constructor(
             }
         }.launchIn(applicationScope)
 
+        settings.autoDim
+            .onEach { dockView?.autoDim = it }
+            .launchIn(applicationScope)
+
         repository.items
             .onEach { items ->
                 dockView?.bindItems(items)
@@ -158,6 +162,7 @@ class FileDockOverlay @Inject constructor(
         handlePosition = prefs.getFloat(KEY_HANDLE_POSITION, DEFAULT_HANDLE_POSITION)
         val view = FileDockView(context, this)
         view.setSide(rightSide)
+        view.autoDim = settings.autoDim.value
         view.bindItems(repository.items.value)
         view.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
