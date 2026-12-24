@@ -173,6 +173,7 @@ constructor(
         biometric.onBiometricUnlock = { event -> expire(event, 10_000L, biometric::clear) }
         notifications.updateVisibleNotifications = true
         notifications.detectLiveActivities = true
+        notifications.canAlert = dynamicIslandStateRepository::canAlert
         notifications.acceptNotification = { sbn ->
             sbn.userId == UserHandle.USER_ALL || lockscreenUserManager.isCurrentProfile(sbn.userId)
         }
@@ -181,8 +182,7 @@ constructor(
             val previous = notifications.notificationEvents.value.firstOrNull { it.id == event.id }
             if (
                 NOTIFICATIONS in enabledFeatures.value &&
-                    NotificationIslandManager.isPresentedAsAlert(event.sbn) &&
-                    (previous != null || dynamicIslandStateRepository.canAlert(event.sbn))
+                    NotificationIslandManager.isPresentedAsAlert(event.sbn)
             ) {
                 val update =
                     if (
@@ -191,8 +191,6 @@ constructor(
                         event.copy(createdAt = previous.createdAt)
                     } else event
                 notifications.coalesceNotification(update)
-            } else {
-                notifications.forgetNotification(event)
             }
             if (event.progress < 0 && !event.isProgressIndeterminate) {
                 expire(event, 8_000L) { notifications.dismissNotification(event) }

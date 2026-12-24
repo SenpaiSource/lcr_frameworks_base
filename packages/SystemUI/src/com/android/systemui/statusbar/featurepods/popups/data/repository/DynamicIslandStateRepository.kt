@@ -65,10 +65,6 @@ constructor(
         return state.canShowCalls && isForCurrentUser(sbn) && CallNotificationInfo.from(sbn) != null
     }
 
-    /**
-     * Whether the island alerts for this notification. The heads-up is suppressed by the same rule,
-     * so that a notification the island turns down can still be shown as a heads-up.
-     */
     fun canAlert(sbn: StatusBarNotification): Boolean {
         if (!NotificationIslandManager.isPresentedAsAlert(sbn) || sbn.notification.isSilent) {
             return false
