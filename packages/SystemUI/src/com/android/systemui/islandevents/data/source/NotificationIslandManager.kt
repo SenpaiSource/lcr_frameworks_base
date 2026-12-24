@@ -604,7 +604,11 @@ constructor(
                     val previous = seenMessagingTimestamps.put(sbn.key, latestMessageTime)
                     if (previous != null && previous == latestMessageTime && !refreshVisible) return
                 } else {
-                    if (!seenNotificationKeys.add(sbn.key) && !refreshVisible) return
+                    val alertsAgain =
+                        updateVisibleNotifications &&
+                            !hasProgress &&
+                            sbn.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE == 0
+                    if (!seenNotificationKeys.add(sbn.key) && !refreshVisible && !alertsAgain) return
                 }
 
                 val event = buildNotificationEvent(sbn) ?: return
@@ -833,6 +837,12 @@ constructor(
 
     fun dismissNotification(event: IslandEvent.Notification) {
         _notificationEvents.value = _notificationEvents.value.filter { it.id != event.id }
+    }
+
+    /** Lets a later update alert, for a notification that was turned down and never shown. */
+    fun forgetNotification(event: IslandEvent.Notification) {
+        seenNotificationKeys.remove(event.sbn.key)
+        seenMessagingTimestamps.remove(event.sbn.key)
     }
 
     fun coalesceNotification(event: IslandEvent.Notification) {

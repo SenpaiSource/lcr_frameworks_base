@@ -16,12 +16,16 @@
 
 package com.android.systemui.statusbar.featurepods.popups.data.repository
 
+import android.app.NotificationManager
+import android.app.NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK
 import android.os.UserHandle
+import android.service.notification.NotificationListenerService.Ranking
 import android.service.notification.StatusBarNotification
 import android.view.Display
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.islandevents.data.source.NotificationIslandManager
 import com.android.systemui.islandevents.shared.CallNotificationInfo
+import com.android.systemui.statusbar.NotificationListener
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +45,10 @@ data class DynamicIslandState(
 @SysUISingleton
 class DynamicIslandStateRepository
 @Inject
-constructor(private val lockscreenUserManager: NotificationLockscreenUserManager) {
+constructor(
+    private val lockscreenUserManager: NotificationLockscreenUserManager,
+    private val notificationListener: NotificationListener,
+) {
     private val mutableStates = MutableStateFlow<Map<Int, DynamicIslandState>>(emptyMap())
     val states = mutableStates.asStateFlow()
 
@@ -58,10 +65,24 @@ constructor(private val lockscreenUserManager: NotificationLockscreenUserManager
         return state.canShowCalls && isForCurrentUser(sbn) && CallNotificationInfo.from(sbn) != null
     }
 
+    /**
+     * Whether the island alerts for this notification. The heads-up is suppressed by the same rule,
+     * so that a notification the island turns down can still be shown as a heads-up.
+     */
+    fun canAlert(sbn: StatusBarNotification): Boolean {
+        if (!NotificationIslandManager.isPresentedAsAlert(sbn) || sbn.notification.isSilent) {
+            return false
+        }
+        val ranking = Ranking()
+        if (notificationListener.currentRanking?.getRanking(sbn.key, ranking) != true) return false
+        return ranking.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+            ranking.suppressedVisualEffects and SUPPRESSED_EFFECT_PEEK == 0
+    }
+
     fun shouldSuppressNotificationHeadsUp(sbn: StatusBarNotification): Boolean {
         val state = states.value[Display.DEFAULT_DISPLAY] ?: return false
         if (!state.canShowNotifications || !isForCurrentUser(sbn)) return false
-        return NotificationIslandManager.isPresentedAsAlert(sbn) ||
+        return canAlert(sbn) ||
             (sbn.key in state.notificationKeys && !NotificationIslandManager.needsHeadsUp(sbn))
     }
 
