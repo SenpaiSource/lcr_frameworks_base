@@ -15986,7 +15986,7 @@ public final class Settings {
         /**
          * @hide
          */
-        public static final String SHOW_BACK_GESTURE_BACKGROUND = "show_back_gesture_background";
+        public static final String BACK_GESTURE_STYLE = "back_gesture_style";
 
         /**
          * Whether or not to vibrate when back gesture is used
