@@ -46,6 +46,10 @@ object DynamicIslandFeatureSettings {
     const val TIMER = "status_bar_dynamic_island_timer"
     const val AUDIO_RECORDING = "status_bar_dynamic_island_audio_recording"
     const val NOW_PLAYING = "status_bar_dynamic_island_now_playing"
+    const val WEATHER = "status_bar_dynamic_island_weather"
+    const val WEATHER_ALERTS = "status_bar_dynamic_island_weather_alerts"
+    const val CALENDAR = "status_bar_dynamic_island_calendar"
+    const val STEPS = "status_bar_dynamic_island_steps"
 
     const val MEDIA_CONTROLS = "status_bar_dynamic_island_media_controls"
     const val REDESIGNED_MEDIA = "status_bar_dynamic_island_redesigned_media"

@@ -85,6 +85,7 @@ internal fun lunarisBarExpandedRadiusDp(
         is PopupContentModel.Alarm,
         is PopupContentModel.Stopwatch -> 44.dp
         is PopupContentModel.Flashlight,
+        is PopupContentModel.Info,
         is PopupContentModel.LiveScore,
         is PopupContentModel.Utility -> 38.dp
         is PopupContentModel.SystemEvent ->

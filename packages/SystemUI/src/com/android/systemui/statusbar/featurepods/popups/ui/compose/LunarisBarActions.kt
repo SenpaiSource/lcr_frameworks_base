@@ -87,6 +87,7 @@ internal fun lunarisBarAction(
                             is PopupContentModel.Alarm -> content.model.onOpen
                             is PopupContentModel.Stopwatch -> content.model.onOpen
                             is PopupContentModel.LiveScore -> content.model.onOpen
+                            is PopupContentModel.Info -> content.onOpen
                             is PopupContentModel.SystemEvent ->
                                 content.actions
                                     .firstOrNull {

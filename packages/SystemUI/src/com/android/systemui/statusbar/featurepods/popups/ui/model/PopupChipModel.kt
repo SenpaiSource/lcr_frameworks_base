@@ -23,6 +23,7 @@ import com.android.systemui.islandevents.model.LiveActivityInfo
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.statusbar.featurepods.alarm.shared.model.AlarmPopupModel
 import com.android.systemui.statusbar.featurepods.flashlight.shared.model.FlashlightPopupModel
+import com.android.systemui.statusbar.featurepods.info.shared.model.InfoModel
 import com.android.systemui.statusbar.featurepods.livescore.shared.model.LiveScoreChipModel
 import com.android.systemui.statusbar.featurepods.media.shared.model.MediaControlChipModel
 import com.android.systemui.statusbar.featurepods.screenrecord.shared.model.ScreenRecordPopupModel
@@ -36,6 +37,8 @@ sealed class PopupChipId(val value: String) {
     data class Utility(val cardId: String) : PopupChipId("Utility:$cardId")
 
     data class SystemEvent(val eventId: String) : PopupChipId("SystemEvent:$eventId")
+
+    data class Info(val infoId: String) : PopupChipId("Info:$infoId")
 
     data object MediaControl : PopupChipId("MediaControl")
 
@@ -90,6 +93,12 @@ data class NotificationReplyModel(
 /** Rich popup contents associated with a status bar chip. */
 sealed interface PopupContentModel {
     data class Utility(val card: LunarisBarSettings.Card) : PopupContentModel
+
+    data class Info(
+        val model: InfoModel,
+        val onOpen: (() -> Unit)? = null,
+        val onDismissAlert: (() -> Unit)? = null,
+    ) : PopupContentModel
 
     data class SystemEvent(
         val kind: SystemEventKind,
@@ -152,6 +161,15 @@ sealed interface PopupContentModel {
 
 internal val PopupContentModel.isNotificationPopup: Boolean
     get() = this is PopupContentModel.SystemEvent && kind == SystemEventKind.Notification
+
+internal val PopupContentModel.isAmbientInfo: Boolean
+    get() = this is PopupContentModel.Info && model.isAmbient
+
+internal fun PopupChipModel.Shown.withoutCalendarEntries(): PopupChipModel.Shown {
+    val info = popupContent as? PopupContentModel.Info ?: return this
+    val calendar = info.model as? InfoModel.Calendar ?: return this
+    return copy(popupContent = info.copy(model = calendar.copy(entries = emptyList())))
+}
 
 /** Model for individual status bar popup chips. */
 sealed class PopupChipModel {

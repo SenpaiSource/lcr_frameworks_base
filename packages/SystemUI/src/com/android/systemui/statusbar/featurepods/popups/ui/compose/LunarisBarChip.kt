@@ -88,6 +88,9 @@ import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.qs.composefragment.cosStatusGlow
+import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoChipLeading
+import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoChipTrailing
+import com.android.systemui.statusbar.featurepods.info.ui.compose.accent
 import com.android.systemui.statusbar.featurepods.popups.ui.model.BluetoothBatteryComponent
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
@@ -363,6 +366,7 @@ private fun LunarisBarChipContent(
     }
     val ownMedia = media != null && settings.enabled("media_mini_custom", false)
     val event = viewModel.popupContent as? PopupContentModel.SystemEvent
+    val info = (viewModel.popupContent as? PopupContentModel.Info)?.model
     val bluetoothBatteryLevel =
         event
             ?.takeIf {
@@ -428,6 +432,7 @@ private fun LunarisBarChipContent(
     val statusGlowColor =
         when {
             media != null -> statusGlowShades?.light ?: colors.accent
+            info != null -> info.accent.on(Color.White)
             recording != null || event?.kind == SystemEventKind.Recording -> Color(0xFFFF6B63)
             event?.kind == SystemEventKind.Charging ||
                 event?.kind == SystemEventKind.Bluetooth ||
@@ -806,6 +811,20 @@ private fun LunarisBarChipContent(
                         (!styledFeature || settings.integer("left_content", 0, 0, 2) != 2) &&
                             (media == null || settings.enabled("media_mini", true))
                     ) {
+                        if (info != null) {
+                            InfoChipLeading(
+                                info = info,
+                                size = iconSize,
+                                color = if (ownLeft) leftPalette.second else colors.miniContent,
+                                modifier =
+                                    if (ownLeft)
+                                        modifier
+                                            .background(leftPalette.first, shape)
+                                            .padding(horizontal = 4.dp)
+                                    else modifier,
+                            )
+                            return
+                        }
                         val handledIosGlyph =
                             !ownLeft &&
                                 IosMinimalChipGlyph(
@@ -990,7 +1009,15 @@ private fun LunarisBarChipContent(
                                 Modifier.widthIn(max = 111.dp + textInset)
                                     .padding(end = textInset)
                                     .then(modifier)
-                        if (event?.live != null)
+                        if (info != null)
+                            InfoChipTrailing(
+                                info = info,
+                                size = iconSize,
+                                color = valueColor,
+                                accented = !ownRight,
+                                modifier = valueModifier,
+                            )
+                        else if (event?.live != null)
                             LiveActivityChipText(
                                 live = event.live,
                                 fallback = value,

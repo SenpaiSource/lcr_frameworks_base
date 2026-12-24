@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoGlyph
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
@@ -1007,6 +1008,10 @@ internal fun IosMinimalChipGlyph(
                 }
                 SystemEventKind.Notification -> return false
             }
+        }
+        is PopupContentModel.Info -> {
+            InfoGlyph(content.model, size, LocalLunarisBarColors.current.miniContent, modifier)
+            return true
         }
         is PopupContentModel.Utility -> return false
     }

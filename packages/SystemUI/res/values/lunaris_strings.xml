@@ -430,6 +430,14 @@
     <string name="dynamic_island_event_recording">Audio recording</string>
     <string name="dynamic_island_event_paused">Paused</string>
     <string name="dynamic_island_event_saved">Saved</string>
+    <string name="dynamic_island_weather_alert">Weather alert</string>
+    <string name="dynamic_island_weather_notice_source">Based on the forecast, not an official warning</string>
+    <string name="dynamic_island_weather_feels_like">Feels like <xliff:g id="temperature" example="36">%1$s</xliff:g></string>
+    <string name="dynamic_island_weather_low">L <xliff:g id="temperature" example="25">%1$s</xliff:g></string>
+    <string name="dynamic_island_weather_high">H <xliff:g id="temperature" example="35">%1$s</xliff:g></string>
+    <string name="dynamic_island_calendar_no_events">No upcoming events</string>
+    <string name="dynamic_island_steps">Steps</string>
+    <string name="dynamic_island_steps_count"><xliff:g id="count" example="8,921">%1$s</xliff:g> steps</string>
     <string name="lunaris_qs_tile_folder">Tile folder</string>
     <string name="lunaris_qs_folder_open">Open tile folder</string>
     <string name="lunaris_qs_folder_edit">Edit tile folder</string>
