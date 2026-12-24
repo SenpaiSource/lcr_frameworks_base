@@ -20,6 +20,7 @@ import android.content.Context
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
 import androidx.compose.runtime.derivedStateOf
@@ -198,7 +199,7 @@ constructor(
     private var isReadyForAutoPopup by mutableStateOf(false)
     private var autoPopupJob: Job? = null
 
-    private fun showPopup(id: PopupChipId?) {
+    private fun showPopup(id: PopupChipId?, isConnectAnimation: Boolean = false) {
         val isNotificationPopup =
             id != null && systemEventChips.chips.any {
                 it.chipId == id && it.popupContent.isNotificationPopup
@@ -226,12 +227,14 @@ constructor(
             id != null &&
                 systemEventChips.chips.any {
                     it.chipId == id &&
-                        (it.popupContent.isNotificationPopup ||
+                        (isConnectAnimation ||
+                            it.popupContent.isNotificationPopup ||
                             (it.popupContent as? PopupContentModel.SystemEvent)?.kind ==
                                 SystemEventKind.Unlock)
                 }
         currentShownPopupChipId = id
         currentShownPopupIsStandalone = isStandalone
+        currentShownPopupIsConnectAnimation = isConnectAnimation
         systemEventChips.chips.firstOrNull { it.chipId == id }?.onPopupShown?.invoke()
     }
 
@@ -258,6 +261,15 @@ constructor(
 
     private var currentShownPopupChipId by mutableStateOf<PopupChipId?>(null)
     private var currentShownPopupIsStandalone by mutableStateOf(false)
+    private var currentShownPopupIsConnectAnimation by mutableStateOf(false)
+
+    private fun canPlayConnectAnimation(chip: PopupChipModel.Shown): Boolean {
+        val connectedAt = chip.autoPopupRequest ?: return false
+        return (currentShownPopupChipId == null || currentShownPopupIsConnectAnimation) &&
+            !resolvedSettings.isReducedMotion &&
+            SystemClock.elapsedRealtime() - connectedAt <= CONNECT_ANIMATION_MAX_AGE_MS
+    }
+
     private var replyingNotificationPopupId by mutableStateOf<PopupChipId?>(null)
     private var touchedNotificationPopupId by mutableStateOf<PopupChipId?>(null)
 
@@ -473,7 +485,16 @@ constructor(
                 )
             }
         (activeChips + alertChips + utilities + ambientChips).map { chip ->
+            val content = chip.popupContent
             chip.copy(
+                popupContent =
+                    if (
+                        currentShownPopupIsConnectAnimation &&
+                            chip.chipId == currentShownPopupChipId &&
+                            content is PopupContentModel.SystemEvent
+                    ) {
+                        content.copy(isConnectAnimation = true)
+                    } else content,
                 isPopupShown = chip.chipId == currentShownPopupChipId,
                 showPopup = { showPopup(chip.chipId) },
                 hidePopup = { if (currentShownPopupChipId == chip.chipId) showPopup(null) },
@@ -652,10 +673,11 @@ constructor(
                         requests.forEach { consumedRequests[it.chipId] = it.autoPopupRequest!! }
                         requests
                             .firstOrNull { request ->
-                                visiblePopupChips.any { it.chipId == request.chipId }
+                                visiblePopupChips.any { it.chipId == request.chipId } &&
+                                    (!request.isBluetooth || canPlayConnectAnimation(request))
                             }
                             ?.let { chip ->
-                                showPopup(chip.chipId)
+                                showPopup(chip.chipId, isConnectAnimation = chip.isBluetooth)
                                 chip.onAutoPopupShown()
                                 if (
                                     chip.autoPopupDurationMs > 0L &&
@@ -732,6 +754,14 @@ constructor(
                 context.contentResolver.unregisterContentObserver(dynamicIslandObserver)
             }
         }
+    }
+
+    private val PopupChipModel.Shown.isBluetooth: Boolean
+        get() =
+            (popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Bluetooth
+
+    private companion object {
+        const val CONNECT_ANIMATION_MAX_AGE_MS = 8_000L
     }
 
     private data class PopupChipBundle(
