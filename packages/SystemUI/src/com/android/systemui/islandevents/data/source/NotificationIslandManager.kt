@@ -153,6 +153,7 @@ constructor(
     /** FeaturePods keeps already-visible cards current without treating updates as new alerts. */
     var updateVisibleNotifications: Boolean = false
     var detectLiveActivities: Boolean = false
+    var canAlert: (StatusBarNotification) -> Boolean = { true }
 
     @Volatile var disabledTypes: Set<String> = emptySet()
 
@@ -600,6 +601,7 @@ constructor(
 
                 val refreshVisible = updateVisibleNotifications &&
                     _notificationEvents.value.any { it.sbn.key == sbn.key }
+                if (!refreshVisible && !canAlert(sbn)) return
                 if (isMessagingStyle && latestMessageTime > 0L) {
                     val previous = seenMessagingTimestamps.put(sbn.key, latestMessageTime)
                     if (previous != null && previous == latestMessageTime && !refreshVisible) return
@@ -837,12 +839,6 @@ constructor(
 
     fun dismissNotification(event: IslandEvent.Notification) {
         _notificationEvents.value = _notificationEvents.value.filter { it.id != event.id }
-    }
-
-    /** Lets a later update alert, for a notification that was turned down and never shown. */
-    fun forgetNotification(event: IslandEvent.Notification) {
-        seenNotificationKeys.remove(event.sbn.key)
-        seenMessagingTimestamps.remove(event.sbn.key)
     }
 
     fun coalesceNotification(event: IslandEvent.Notification) {
