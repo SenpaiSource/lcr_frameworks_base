@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.dagger.qualifiers.Application
@@ -168,7 +169,8 @@ constructor(
                     )
                 if (
                     !isDynamicIslandEnabled ||
-                        (isLocked && (!isLockscreenEnabled || hideNotificationContentOnLockscreen))
+                        (isLocked && !isLockscreenEnabled) ||
+                        currentShownPopupChipId?.let(::isContentHidden) == true
                 ) {
                     showPopup(null)
                 }
@@ -204,17 +206,24 @@ constructor(
     private var isKeyguardShowing by mutableStateOf(privacyInteractor.isKeyguardShowing)
     private var privacyRevision by mutableIntStateOf(0)
 
-    /** Unlike [isOnLockscreen], this also covers activities shown over the lock screen. */
     private val isLocked: Boolean
         get() = isOnLockscreen || (isKeyguardShowing && !isReadyForAutoPopup)
 
-    /** Returns the chip as it may be shown right now, or null if it may not be shown at all. */
-    private fun protect(chip: PopupChipModel.Shown): PopupChipModel.Shown? {
-        // Read so that callers are recalculated when the privacy state changes.
-        privacyRevision
-        val hideContent = isLocked && hideNotificationContentOnLockscreen
-        return when (privacyInteractor.visibilityOf(chip, isLocked, hideContent)) {
-            PopupChipVisibility.Full -> if (hideContent) chip.withoutCalendarEntries() else chip
+    private val chipVisibilities: Map<PopupChipId, PopupChipVisibility> by
+        derivedStateOf(structuralEqualityPolicy()) {
+            privacyRevision
+            val locked = isLocked
+            val hideContent = locked && hideNotificationContentOnLockscreen
+            (systemEventChips.chips + candidateEventChips).associate {
+                it.chipId to privacyInteractor.visibilityOf(it, locked, hideContent)
+            }
+        }
+
+    private fun protect(chip: PopupChipModel.Shown): PopupChipModel.Shown? =
+        when (chipVisibilities[chip.chipId] ?: PopupChipVisibility.Full) {
+            PopupChipVisibility.Full ->
+                if (isLocked && hideNotificationContentOnLockscreen) chip.withoutCalendarEntries()
+                else chip
             PopupChipVisibility.Redacted ->
                 chip.redacted(context.getString(R.string.liquid_island_contents_hidden))
             PopupChipVisibility.IconOnly ->
@@ -230,16 +239,13 @@ constructor(
                 )
             PopupChipVisibility.Hidden -> null
         }
-    }
 
     private fun isContentHidden(id: PopupChipId): Boolean =
-        isLocked &&
-            hideNotificationContentOnLockscreen &&
-            availablePopupChips.any {
-                it.chipId == id &&
-                    it.sourceNotificationKey != null &&
-                    it.popupContent == PopupContentModel.None
-            }
+        when (chipVisibilities[id]) {
+            PopupChipVisibility.IconOnly,
+            PopupChipVisibility.Hidden -> true
+            else -> false
+        }
 
     private fun showPopup(id: PopupChipId?, isConnectAnimation: Boolean = false) {
         if (
