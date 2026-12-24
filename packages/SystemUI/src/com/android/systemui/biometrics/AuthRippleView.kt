@@ -350,6 +350,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
     /** Ripple that bursts outwards from the position of the sensor to the edges of the screen */
     fun startUnlockedRipple(onAnimationEnd: Runnable?) {
         cancelUnlockedRipple()
+        removePressRipple()
         unlockCompletion = onAnimationEnd
         startPlatformUnlockedRipple()
     }
@@ -393,6 +394,7 @@ class AuthRippleView(context: Context, attrs: AttributeSet?) : FrameLayout(conte
         highFrameRate: Boolean = false,
     ) {
         cancelUnlockedRipple()
+        removePressRipple()
         unlockCompletion = onAnimationEnd
         if (!ValueAnimator.areAnimatorsEnabled()) {
             finishUnlockedRipple()
