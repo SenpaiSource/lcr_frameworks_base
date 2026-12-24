@@ -195,6 +195,9 @@ abstract class AbsAppSnapshotController<TYPE extends WindowContainer<?>,
             return null;
         }
         final SnapshotSupplier supplier = captureSnapshot(source, allowAppTheme);
+        if (supplier == null) {
+            return null;
+        }
         supplier.setConsumer(t -> {
             synchronized (mService.mGlobalLock) {
                 if (!source.isAttached()) {
