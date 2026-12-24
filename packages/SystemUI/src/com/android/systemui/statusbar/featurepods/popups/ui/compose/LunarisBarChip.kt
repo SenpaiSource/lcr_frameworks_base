@@ -92,6 +92,7 @@ import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoChipLeadin
 import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoChipTrailing
 import com.android.systemui.statusbar.featurepods.info.ui.compose.accent
 import com.android.systemui.statusbar.featurepods.popups.ui.model.BluetoothBatteryComponent
+import com.android.systemui.statusbar.featurepods.popups.ui.model.LUNARIS_BAR_HOME_CARD_ID
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
@@ -226,7 +227,7 @@ private fun LunarisBarChipContent(
     val media = (viewModel.popupContent as? PopupContentModel.Media)?.model
     val utility = (viewModel.popupContent as? PopupContentModel.Utility)?.card
     val resting =
-        utility?.id == "lunarisbar_home" ||
+        utility?.id == LUNARIS_BAR_HOME_CARD_ID ||
             (utility != null && !utility.enabled("mini_enabled", true) && !companion) ||
             (media != null && !settings.enabled("media_mini", true) && !companion)
     val battery = if (utility?.type == "battery") rememberLunarisBarBattery() else null
