@@ -402,8 +402,8 @@ public class IconManager implements DemoModeCommandReceiver {
     }
 
     public void onSetBluetoothIcon(int viewIndex, BluetoothIconState state) {
-        StatusBarBluetoothView view = (StatusBarBluetoothView) mGroup.getChildAt(viewIndex);
-        if (view != null) {
+        View child = mGroup.getChildAt(viewIndex);
+        if (child instanceof StatusBarBluetoothView view) {
             view.applyBluetoothState(state);
         }
     }

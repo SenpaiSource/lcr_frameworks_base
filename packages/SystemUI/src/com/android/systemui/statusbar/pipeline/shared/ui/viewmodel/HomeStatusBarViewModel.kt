@@ -376,7 +376,7 @@ constructor(
         get() = dynamicIslandPopupChips.isShadeVisible
 
     override val isStatusBarVisibleForPopup
-        get() = statusBarPopupChips.isStatusBarVisible
+        get() = dynamicIslandPopupChips.isStatusBarVisible
 
     override val mediaTransitionChip
         get() = dynamicIslandPopupChips.mediaTransitionChip

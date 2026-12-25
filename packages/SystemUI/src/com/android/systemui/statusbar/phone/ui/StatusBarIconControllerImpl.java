@@ -327,6 +327,10 @@ public class StatusBarIconControllerImpl implements Tunable,
         }
 
         StatusBarIconHolder holder = mStatusBarIconList.getIconHolder(slot, 0);
+        if (holder != null && holder.getType() != StatusBarIconHolder.TYPE_BLUETOOTH) {
+            removeIcon(slot, 0);
+            holder = null;
+        }
         if (holder == null) {
             holder = StatusBarIconHolder.fromBluetoothIconState(state);
             setIcon(slot, holder);
