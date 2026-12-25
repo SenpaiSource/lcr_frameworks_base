@@ -31,7 +31,7 @@ object WallpaperPickerIntentUtils {
             // The gallery is Lock Styles' rather than the wallpaper picker's here.
             val lockScreens =
                 Intent(ACTION_LOCK_SCREENS).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
                     setPackage(LOCK_STYLES_PKG)
                 }
             if (lockScreens.resolveActivity(context.packageManager) != null) return lockScreens
