@@ -568,6 +568,13 @@ final class PopUpViewWmBridgeImpl implements PopUpViewWmBridge {
             } else {
                 task.moveTaskToBack(task);
             }
+            final TaskDisplayArea displayArea = task.getDisplayArea();
+            if (displayArea != null && task.isAttached()) {
+                displayArea.positionTaskBehindHome(task);
+            }
+            mAtms.mRootWindowContainer.ensureVisibilityAndConfig(
+                    null /* starting */, task.getDisplayContent(), false /* deferResume */);
+            mAtms.mRootWindowContainer.resumeFocusedTasksTopActivities();
             final ActivityRecord resumedActivity = task.mRootWindowContainer.getTopResumedActivity();
             if (resumedActivity != null && !resumedActivity.isSleeping()) {
                 mAtms.setLastResumedActivityUncheckLocked(
@@ -575,6 +582,10 @@ final class PopUpViewWmBridgeImpl implements PopUpViewWmBridge {
             }
         } else if (task.getDisplayContent() != null) {
             task.moveTaskToBack(task);
+            final TaskDisplayArea displayArea = task.getDisplayArea();
+            if (displayArea != null && task.isAttached()) {
+                displayArea.positionTaskBehindHome(task);
+            }
         }
     }
 
