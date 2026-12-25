@@ -14526,10 +14526,8 @@ public final class ViewRootImpl implements ViewParent,
 
     private boolean shouldSetFrameRateCategory() {
         // We only want to call setFrameRateCategory when it supports ARR.
-        if (sToolkitDisableCategoryOnMrrFlagValue) {
-            return shouldEnableDvrr() && mRenderTargetIsValid && mDisplay.hasArrSupport();
-        }
-        return shouldEnableDvrr() && mRenderTargetIsValid;
+        return shouldEnableDvrr() && mRenderTargetIsValid && mDisplay != null
+                && mDisplay.hasArrSupport();
     }
 
     private boolean shouldSetFrameRate() {
