@@ -261,8 +261,8 @@ final class PopUpViewWmBridgeImpl implements PopUpViewWmBridge {
         if (!(displayContent instanceof DisplayContent)) {
             return false;
         }
-        final WindowState shadeWindow = ((DisplayContent) displayContent).getWindow(w ->
-                w.toString().contains("NotificationShade"));
+        final DisplayPolicy policy = ((DisplayContent) displayContent).getDisplayPolicy();
+        final WindowState shadeWindow = policy != null ? policy.getNotificationShade() : null;
         return shadeWindow != null && shadeWindow.isVisible();
     }
 
