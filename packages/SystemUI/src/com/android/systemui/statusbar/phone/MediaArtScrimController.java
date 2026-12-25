@@ -24,8 +24,6 @@ import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.TransitionDrawable;
-import android.graphics.RenderEffect;
-import android.graphics.Shader;
 import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.os.Looper;
@@ -37,14 +35,18 @@ import com.android.systemui.media.MediaSessionManager;
 import com.android.systemui.scrim.ScrimView;
 import com.android.systemui.util.ScrimUtils;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
 public class MediaArtScrimController implements MediaSessionManager.MediaDataListener,
         ScrimUtils.ScrimEventListener {
     
     private static final String TAG = "MediaArtScrimController";
-    private static final float BLUR_RADIUS = 130f;
+    private static final int BLUR_RADIUS_PX = 14;
     private static final float MIN_QS_EXPANSION_FOR_MEDIA_ART = 0.15f;
     private static final float MIN_QS_EXPANSION_FOR_REMOVAL = 0.05f;
-    private static final int MAX_BITMAP_SIZE = 400;
+    private static final int MAX_BITMAP_SIZE = 160;
     private static final int DEFAULT_DIM_AMOUNT = 10;
     
     private static final long ARTWORK_UPDATE_DEBOUNCE_MS = 200L;
@@ -55,6 +57,8 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
     private final Context mContext;
     private final ContentResolver mContentResolver;
     private final Handler mHandler;
+    private final ExecutorService mBgExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger mApplyGeneration = new AtomicInteger();
     private final MediaSessionManager mMediaSessionManager;
     
     private ScrimView mNotificationsScrim;
@@ -64,13 +68,13 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
     private int mMediaArtDimAmount = DEFAULT_DIM_AMOUNT;
     private Drawable mCurrentMediaArtwork;
     private boolean mHasActiveMedia = false;
-    private RenderEffect mBlurEffect;
     private boolean mListening = false;
     private boolean mIsApplied = false;
+    private volatile boolean mDestroyed = false;
     
-    private float mOriginalBehindAlpha = -1f;
+    private boolean mHasSavedOriginalState = false;
     private Drawable mOriginalScrimBackground = null;
-    private int mOriginalTint = -1;
+    private int mOriginalTint = Color.TRANSPARENT;
     private boolean mKeyguardShowing = false;
     private boolean mBouncerShowing = false;
     private boolean mKeyguardGoingAway = false;
@@ -102,9 +106,6 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
         
         mMediaSessionManager = MediaSessionManager.Companion.get();
         
-        mBlurEffect = RenderEffect.createBlurEffect(
-                BLUR_RADIUS, BLUR_RADIUS, Shader.TileMode.MIRROR);
-        
         mContentResolver.registerContentObserver(
                 Settings.System.getUriFor(Settings.System.QS_MEDIA_ART_SCRIM_ENABLED),
                 false,
@@ -129,12 +130,10 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
     }
     
     private void saveOriginalScrimState() {
-        if (mNotificationsScrim != null && mOriginalTint == -1) {
+        if (mNotificationsScrim != null && !mHasSavedOriginalState) {
             mOriginalTint = mNotificationsScrim.getTint();
             mOriginalScrimBackground = mNotificationsScrim.getBackground();
-        }
-        if (mScrimBehind != null && mOriginalBehindAlpha < 0) {
-            mOriginalBehindAlpha = mScrimBehind.getViewAlpha();
+            mHasSavedOriginalState = true;
         }
     }
     
@@ -261,6 +260,7 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
         mHasActiveMedia = (state == PlaybackState.STATE_PLAYING);
         
         if (!mHasActiveMedia) {
+            mApplyGeneration.incrementAndGet();
             mCurrentMediaArtwork = null;
             mLastAppliedArtwork = null;
             if (mIsApplied) {
@@ -302,7 +302,6 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
             }
         } else if (!showing && wasShowing && mIsApplied) {
             if (mNotificationsScrim != null) {
-                mNotificationsScrim.setRenderEffect(mBlurEffect);
                 mNotificationsScrim.setViewAlpha(mQsExpansion);
                 mNotificationsScrim.setAlpha(mQsExpansion);
             }
@@ -376,56 +375,103 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
     }
     
     private void applyMediaArt() {
-        if (!shouldShowMediaArt()) {
+        if (mDestroyed || !shouldShowMediaArt()) {
             if (mIsApplied) {
                 restoreRegularScrimImmediate();
             }
             return;
         }
-        
-        boolean isReapplying = mIsApplied;
-        
-        if (mOriginalTint == -1) {
+
+        if (!mHasSavedOriginalState) {
             saveOriginalScrimState();
         }
-        
-        Bitmap bitmap = drawableToBitmap(mCurrentMediaArtwork);
-        if (bitmap != null) {
-            final Bitmap oldBitmapToRecycle = mCurrentBitmap;
 
-            mCurrentBitmap = applyDimToBitmap(bitmap);
-            BitmapDrawable newDrawable = new BitmapDrawable(
-                    mContext.getResources(), mCurrentBitmap);
-
-            if (ENABLE_CROSSFADE && isReapplying 
-                    && mLastAppliedArtwork != null 
-                    && mNotificationsScrim.getBackground() != null
-                    && !mBrightnessMirrorShowing) {
-                applyCrossfadeTransition(newDrawable);
-                if (oldBitmapToRecycle != null) {
-                    mHandler.postDelayed(() -> recycleBitmapSafely(oldBitmapToRecycle),
-                            CROSSFADE_DURATION_MS);
-                }
-            } else {
-                mNotificationsScrim.setBackground(newDrawable);
-                recycleBitmapSafely(oldBitmapToRecycle);
+        final int generation = mApplyGeneration.incrementAndGet();
+        final Drawable artwork = mCurrentMediaArtwork;
+        final int dimAmount = mMediaArtDimAmount;
+        final Bitmap sourceBitmap;
+        final Bitmap nonBitmapCopy;
+        if (artwork instanceof BitmapDrawable) {
+            Bitmap bmp = ((BitmapDrawable) artwork).getBitmap();
+            if (bmp == null || bmp.isRecycled()) {
+                Log.e(TAG, "Failed to create bitmap from artwork");
+                return;
             }
-            
-            mLastAppliedArtwork = mCurrentMediaArtwork;
-            
-            mNotificationsScrim.setMediaArtApplied(true);
-            mNotificationsScrim.setRenderEffect(mBlurEffect);
-            mNotificationsScrim.setTint(android.graphics.Color.TRANSPARENT);
-            mNotificationsScrim.setViewAlpha(mQsExpansion);
-            
-            mIsApplied = true;
-            mLastAppliedExpansion = mQsExpansion;
-            
-            Log.d(TAG, "Applied media art to notifications scrim with dim amount: " 
-                + mMediaArtDimAmount + (isReapplying && ENABLE_CROSSFADE ? " (with crossfade)" : ""));
+            sourceBitmap = bmp;
+            nonBitmapCopy = null;
         } else {
-            Log.e(TAG, "Failed to create bitmap from artwork");
+            sourceBitmap = null;
+            nonBitmapCopy = drawableToMutableBitmap(artwork);
+            if (nonBitmapCopy == null) {
+                Log.e(TAG, "Failed to create bitmap from artwork");
+                return;
+            }
         }
+
+        mBgExecutor.execute(() -> {
+            if (mDestroyed || generation != mApplyGeneration.get()) {
+                recycleBitmapSafely(nonBitmapCopy);
+                return;
+            }
+
+            Bitmap workBitmap = (nonBitmapCopy != null)
+                    ? nonBitmapCopy
+                    : scaleBitmapSafely(sourceBitmap);
+            if (workBitmap == null) {
+                Log.e(TAG, "Failed to scale artwork bitmap");
+                return;
+            }
+
+            Bitmap processed = applyDimToBitmap(workBitmap, dimAmount);
+            if (processed != workBitmap) {
+                recycleBitmapSafely(workBitmap);
+            }
+            boxBlurInPlace(processed, BLUR_RADIUS_PX);
+
+            if (mDestroyed || generation != mApplyGeneration.get()) {
+                recycleBitmapSafely(processed);
+                return;
+            }
+
+            mHandler.post(() -> {
+                if (mDestroyed || generation != mApplyGeneration.get()
+                        || mNotificationsScrim == null || !shouldShowMediaArt()) {
+                    recycleBitmapSafely(processed);
+                    return;
+                }
+
+                final boolean isReapplying = mIsApplied;
+                final Bitmap oldBitmapToRecycle = mCurrentBitmap;
+                mCurrentBitmap = processed;
+                BitmapDrawable newDrawable = new BitmapDrawable(
+                        mContext.getResources(), mCurrentBitmap);
+
+                if (ENABLE_CROSSFADE && isReapplying
+                        && mLastAppliedArtwork != null
+                        && mNotificationsScrim.getBackground() != null
+                        && !mBrightnessMirrorShowing) {
+                    applyCrossfadeTransition(newDrawable);
+                    if (oldBitmapToRecycle != null) {
+                        mHandler.postDelayed(() -> recycleBitmapSafely(oldBitmapToRecycle),
+                                CROSSFADE_DURATION_MS + 50);
+                    }
+                } else {
+                    mNotificationsScrim.setBackground(newDrawable);
+                    recycleBitmapSafely(oldBitmapToRecycle);
+                }
+
+                mLastAppliedArtwork = artwork;
+                mNotificationsScrim.setMediaArtApplied(true);
+                mNotificationsScrim.setTint(Color.TRANSPARENT);
+                mNotificationsScrim.setViewAlpha(mQsExpansion);
+
+                mIsApplied = true;
+                mLastAppliedExpansion = mQsExpansion;
+
+                Log.d(TAG, "Applied pre-blurred media art with dim amount: "
+                        + dimAmount + (isReapplying && ENABLE_CROSSFADE ? " (with crossfade)" : ""));
+            });
+        });
     }
     
     private void applyCrossfadeTransition(Drawable newDrawable) {
@@ -465,61 +511,51 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
         }
     }
     
-    private Bitmap applyDimToBitmap(Bitmap source) {
-        if (source == null || mMediaArtDimAmount <= 0) {
+    private Bitmap applyDimToBitmap(Bitmap source, int dimAmount) {
+        if (source == null || dimAmount <= 0) {
             return source;
         }
-        
+
         try {
-            Bitmap dimmedBitmap = source.copy(Bitmap.Config.ARGB_8888, true);
-            Canvas canvas = new Canvas(dimmedBitmap);
-            
-            float dimFactor = mMediaArtDimAmount / 100f;
+            Bitmap target = source.isMutable()
+                    ? source
+                    : source.copy(Bitmap.Config.ARGB_8888, true);
+            Canvas canvas = new Canvas(target);
+
+            float dimFactor = dimAmount / 100f;
             int overlayAlpha = (int) (dimFactor * 200);
-            
+
             canvas.drawColor(Color.argb(overlayAlpha, 0, 0, 0));
-            
+
             Log.d(TAG, "Applied dim factor: " + dimFactor + " (alpha: " + overlayAlpha + ")");
-            return dimmedBitmap;
+            return target;
         } catch (Exception e) {
             Log.e(TAG, "Error applying dim to bitmap", e);
             return source;
         }
     }
-    
-    private Bitmap drawableToBitmap(Drawable drawable) {
+
+    private Bitmap drawableToMutableBitmap(Drawable drawable) {
         if (drawable == null) return null;
-        
-        if (drawable instanceof BitmapDrawable) {
-            Bitmap bitmap = ((BitmapDrawable) drawable).getBitmap();
-            if (bitmap != null && !bitmap.isRecycled()) {
-                try {
-                    return scaleBitmapSafely(bitmap);
-                } catch (Exception e) {
-                    Log.e(TAG, "Error copying bitmap", e);
-                    return null;
-                }
-            }
-        }
-        
+
         try {
             int width = drawable.getIntrinsicWidth();
             int height = drawable.getIntrinsicHeight();
-            
+
             if (width <= 0 || height <= 0) {
                 width = MAX_BITMAP_SIZE;
                 height = MAX_BITMAP_SIZE;
             }
-            
+
             if (width > MAX_BITMAP_SIZE || height > MAX_BITMAP_SIZE) {
                 float scale = Math.min(
                     (float) MAX_BITMAP_SIZE / width,
                     (float) MAX_BITMAP_SIZE / height
                 );
-                width = (int) (width * scale);
-                height = (int) (height * scale);
+                width = Math.max(1, (int) (width * scale));
+                height = Math.max(1, (int) (height * scale));
             }
-            
+
             Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
             drawable.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
@@ -530,44 +566,58 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
             return null;
         }
     }
-    
+
     private Bitmap scaleBitmapSafely(Bitmap source) {
         if (source == null || source.isRecycled()) {
             return null;
         }
-        
+
         int width = source.getWidth();
         int height = source.getHeight();
-        
+
         if (width <= MAX_BITMAP_SIZE && height <= MAX_BITMAP_SIZE) {
-            return source.copy(Bitmap.Config.ARGB_8888, false);
+            return source.copy(Bitmap.Config.ARGB_8888, true);
         }
-        
+
         float scale = Math.min(
             (float) MAX_BITMAP_SIZE / width,
             (float) MAX_BITMAP_SIZE / height
         );
-        
-        int scaledWidth = (int) (width * scale);
-        int scaledHeight = (int) (height * scale);
-        
+
+        int scaledWidth = Math.max(1, (int) (width * scale));
+        int scaledHeight = Math.max(1, (int) (height * scale));
+
         try {
             Bitmap scaled = Bitmap.createScaledBitmap(
                 source, scaledWidth, scaledHeight, true);
-            
+
             if (scaled == source) {
-                return source.copy(Bitmap.Config.ARGB_8888, false);
+                return source.copy(Bitmap.Config.ARGB_8888, true);
             }
-            
-            Log.d(TAG, "Scaled bitmap from " + width + "x" + height 
+            if (!scaled.isMutable() || scaled.getConfig() != Bitmap.Config.ARGB_8888) {
+                Bitmap mutable = scaled.copy(Bitmap.Config.ARGB_8888, true);
+                recycleBitmapSafely(scaled);
+                scaled = mutable;
+            }
+
+            Log.d(TAG, "Scaled bitmap from " + width + "x" + height
                 + " to " + scaledWidth + "x" + scaledHeight);
             return scaled;
         } catch (OutOfMemoryError e) {
             Log.e(TAG, "Out of memory scaling bitmap", e);
             try {
-                int smallWidth = Math.min(width / 2, MAX_BITMAP_SIZE);
-                int smallHeight = Math.min(height / 2, MAX_BITMAP_SIZE);
-                return Bitmap.createScaledBitmap(source, smallWidth, smallHeight, true);
+                int smallWidth = Math.max(1, Math.min(width / 2, MAX_BITMAP_SIZE));
+                int smallHeight = Math.max(1, Math.min(height / 2, MAX_BITMAP_SIZE));
+                Bitmap scaled = Bitmap.createScaledBitmap(source, smallWidth, smallHeight, true);
+                if (scaled == source) {
+                    return source.copy(Bitmap.Config.ARGB_8888, true);
+                }
+                if (!scaled.isMutable() || scaled.getConfig() != Bitmap.Config.ARGB_8888) {
+                    Bitmap mutable = scaled.copy(Bitmap.Config.ARGB_8888, true);
+                    recycleBitmapSafely(scaled);
+                    scaled = mutable;
+                }
+                return scaled;
             } catch (Exception ex) {
                 Log.e(TAG, "Failed to create fallback bitmap", ex);
                 return null;
@@ -576,6 +626,72 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
             Log.e(TAG, "Error scaling bitmap", e);
             return null;
         }
+    }
+
+    private static void boxBlurInPlace(Bitmap bitmap, int radius) {
+        if (bitmap == null || bitmap.isRecycled() || !bitmap.isMutable() || radius < 1) {
+            return;
+        }
+        final int w = bitmap.getWidth();
+        final int h = bitmap.getHeight();
+        if (w < 2 || h < 2) {
+            return;
+        }
+        final int[] src = new int[w * h];
+        final int[] tmp = new int[w * h];
+        bitmap.getPixels(src, 0, w, 0, 0, w, h);
+        final int div = radius * 2 + 1;
+        for (int pass = 0; pass < 3; pass++) {
+            for (int y = 0; y < h; y++) {
+                int rowOffset = y * w;
+                int aSum = 0, rSum = 0, gSum = 0, bSum = 0;
+                for (int i = -radius; i <= radius; i++) {
+                    int px = src[rowOffset + Math.max(0, Math.min(w - 1, i))];
+                    aSum += (px >>> 24) & 0xFF;
+                    rSum += (px >>> 16) & 0xFF;
+                    gSum += (px >>> 8) & 0xFF;
+                    bSum += px & 0xFF;
+                }
+                for (int x = 0; x < w; x++) {
+                    tmp[rowOffset + x] = ((aSum / div) << 24)
+                            | ((rSum / div) << 16)
+                            | ((gSum / div) << 8)
+                            | (bSum / div);
+                    int pOut = src[rowOffset + Math.max(0, Math.min(w - 1, x - radius))];
+                    int pIn = src[rowOffset + Math.max(0, Math.min(w - 1, x + radius + 1))];
+                    aSum += ((pIn >>> 24) & 0xFF) - ((pOut >>> 24) & 0xFF);
+                    rSum += ((pIn >>> 16) & 0xFF) - ((pOut >>> 16) & 0xFF);
+                    gSum += ((pIn >>> 8) & 0xFF) - ((pOut >>> 8) & 0xFF);
+                    bSum += (pIn & 0xFF) - (pOut & 0xFF);
+                }
+            }
+            for (int x = 0; x < w; x++) {
+                int aSum = 0, rSum = 0, gSum = 0, bSum = 0;
+                for (int i = -radius; i <= radius; i++) {
+                    int py = Math.max(0, Math.min(h - 1, i));
+                    int px = tmp[py * w + x];
+                    aSum += (px >>> 24) & 0xFF;
+                    rSum += (px >>> 16) & 0xFF;
+                    gSum += (px >>> 8) & 0xFF;
+                    bSum += px & 0xFF;
+                }
+                for (int y = 0; y < h; y++) {
+                    src[y * w + x] = ((aSum / div) << 24)
+                            | ((rSum / div) << 16)
+                            | ((gSum / div) << 8)
+                            | (bSum / div);
+                    int outY = Math.max(0, Math.min(h - 1, y - radius));
+                    int inY = Math.max(0, Math.min(h - 1, y + radius + 1));
+                    int pOut = tmp[outY * w + x];
+                    int pIn = tmp[inY * w + x];
+                    aSum += ((pIn >>> 24) & 0xFF) - ((pOut >>> 24) & 0xFF);
+                    rSum += ((pIn >>> 16) & 0xFF) - ((pOut >>> 16) & 0xFF);
+                    gSum += ((pIn >>> 8) & 0xFF) - ((pOut >>> 8) & 0xFF);
+                    bSum += (pIn & 0xFF) - (pOut & 0xFF);
+                }
+            }
+        }
+        bitmap.setPixels(src, 0, w, 0, 0, w, h);
     }
 
     private void recycleBitmapSafely(Bitmap bitmap) {
@@ -590,6 +706,8 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
     }
     
     private void restoreRegularScrimImmediate() {
+        mApplyGeneration.incrementAndGet();
+
         if (mNotificationsScrim == null || !mIsApplied) {
             return;
         }
@@ -603,8 +721,12 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
             mPendingStateUpdate = null;
         }
         
-        mNotificationsScrim.setBackground(null);
-        mNotificationsScrim.setRenderEffect(null);
+        if (mHasSavedOriginalState) {
+            mNotificationsScrim.setBackground(mOriginalScrimBackground);
+            mNotificationsScrim.setTint(mOriginalTint);
+        } else {
+            mNotificationsScrim.setBackground(null);
+        }
         mNotificationsScrim.setMediaArtApplied(false);
         
         mIsApplied = false;
@@ -613,9 +735,9 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
         
         cleanupBitmap();
         
-        mOriginalTint = -1;
+        mHasSavedOriginalState = false;
+        mOriginalTint = Color.TRANSPARENT;
         mOriginalScrimBackground = null;
-        mOriginalBehindAlpha = -1f;
         
         Log.d(TAG, "Restored regular scrim immediately");
     }
@@ -731,6 +853,8 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
     }
     
     public void destroy() {
+        mDestroyed = true;
+        mApplyGeneration.incrementAndGet();
         if (mPendingStateUpdate != null) {
             mHandler.removeCallbacks(mPendingStateUpdate);
             mPendingStateUpdate = null;
@@ -749,10 +873,11 @@ public class MediaArtScrimController implements MediaSessionManager.MediaDataLis
         }
         restoreRegularScrim();
         cleanupBitmap();
+        mBgExecutor.shutdown();
         mCurrentMediaArtwork = null;
         mLastAppliedArtwork = null;
         mPendingArtwork = null;
         mOriginalScrimBackground = null;
-        mBlurEffect = null;
+        mHasSavedOriginalState = false;
     }
 }
