@@ -89,6 +89,9 @@ public final class ScreenOffSuctionAnimator {
     public static final int STYLE_THERMAL = 7;
     public static final int STYLE_PEEL = 8;
     public static final int STYLE_RIPPLE = 9;
+    public static final int STYLE_COLORFADE = 10;
+    public static final int STYLE_CRT = 11;
+    public static final int STYLE_SCALE = 12;
 
     private static final long DURATION_MS = 500L;
     private static final long BURN_DURATION_MS = 650L;
@@ -503,6 +506,73 @@ public final class ScreenOffSuctionAnimator {
             + "    return half4(0.0, 0.0, 0.0, 1.0);\n"
             + "}\n";
 
+    private static final String COLORFADE_SHADER = FX_HEADER
+            + "half4 main(float2 p) {\n"
+            + "    float3 c = tex(p);\n"
+            + "    float fade = 1.0 - smoothstep(0.0, 1.0, uT);\n"
+            + "    float lum = luma(c);\n"
+            + "    c = mix(float3(lum), c, mix(0.25, 1.0, fade));\n"
+            + "    return half4(half3(c * (fade * fade)), 1.0);\n"
+            + "}\n";
+
+    private static final String CRT_SHADER = FX_HEADER
+            + "float scurve(float v, float s) {\n"
+            + "    float x = v - 0.5;\n"
+            + "    float k = 1.0 / (1.0 + exp(-s * 0.5));\n"
+            + "    float y = 1.0 / (1.0 + exp(-s * x));\n"
+            + "    return clamp((y - (1.0 - k)) / (2.0 * k - 1.0), 0.0, 1.0);\n"
+            + "}\n"
+            + "half4 main(float2 p) {\n"
+            + "    float2 h = uSize * 0.5;\n"
+            + "    if (uT < 0.5) {\n"
+            + "        float st = uT * 2.0;\n"
+            + "        float ar = max(0.004, 1.0 - scurve(st, 7.5));\n"
+            + "        float ag = max(0.004, 1.0 - scurve(st, 8.0));\n"
+            + "        float ab = max(0.004, 1.0 - scurve(st, 8.5));\n"
+            + "        float dy = p.y - h.y;\n"
+            + "        float yr = h.y + dy / ar;\n"
+            + "        float yg = h.y + dy / ag;\n"
+            + "        float yb = h.y + dy / ab;\n"
+            + "        float3 c = float3(0.0);\n"
+            + "        if (yr >= 0.0 && yr <= uSize.y) c.r = tex(float2(p.x, yr)).r;\n"
+            + "        if (yg >= 0.0 && yg <= uSize.y) c.g = tex(float2(p.x, yg)).g;\n"
+            + "        if (yb >= 0.0 && yb <= uSize.y) c.b = tex(float2(p.x, yb)).b;\n"
+            + "        if (yg >= 0.0 && yg <= uSize.y) {\n"
+            + "            c += float3(1.0 - ag);\n"
+            + "        }\n"
+            + "        return half4(half3(clamp(c, 0.0, 1.0)), 1.0);\n"
+            + "    }\n"
+            + "    float st = (uT - 0.5) * 2.0;\n"
+            + "    float ag = scurve(st, 8.0);\n"
+            + "    float halfW = h.x * max(0.0, 1.0 - ag);\n"
+            + "    float halfH = max(1.5, uMinDim * 0.004 * (1.0 - 0.6 * ag));\n"
+            + "    if (abs(p.x - h.x) <= halfW && abs(p.y - h.y) <= halfH) {\n"
+            + "        float b = (1.0 - ag * 0.75) * (1.0 - smoothstep(0.8, 1.0, st));\n"
+            + "        return half4(half3(float3(b)), 1.0);\n"
+            + "    }\n"
+            + "    return half4(0.0, 0.0, 0.0, 1.0);\n"
+            + "}\n";
+
+    private static final String SCALE_SHADER = FX_HEADER
+            + "float scurve(float v, float s) {\n"
+            + "    float x = v - 0.5;\n"
+            + "    float k = 1.0 / (1.0 + exp(-s * 0.5));\n"
+            + "    float y = 1.0 / (1.0 + exp(-s * x));\n"
+            + "    return clamp((y - (1.0 - k)) / (2.0 * k - 1.0), 0.0, 1.0);\n"
+            + "}\n"
+            + "half4 main(float2 p) {\n"
+            + "    float s = 1.0 - scurve(uT, 8.0);\n"
+            + "    if (s <= 0.002) {\n"
+            + "        return half4(0.0, 0.0, 0.0, 1.0);\n"
+            + "    }\n"
+            + "    float2 h = uSize * 0.5;\n"
+            + "    float2 src = h + (p - h) / s;\n"
+            + "    if (src.x < 0.0 || src.x > uSize.x || src.y < 0.0 || src.y > uSize.y) {\n"
+            + "        return half4(0.0, 0.0, 0.0, 1.0);\n"
+            + "    }\n"
+            + "    return half4(half3(tex(src) * s), 1.0);\n"
+            + "}\n";
+
     private static final String SHADER = ""
             + "uniform shader uContent;\n"
             + "uniform float2 uSize;\n"
@@ -683,6 +753,12 @@ public final class ScreenOffSuctionAnimator {
                 return STYLE_PEEL;
             case "ripple":
                 return STYLE_RIPPLE;
+            case "colorfade":
+                return STYLE_COLORFADE;
+            case "crt":
+                return STYLE_CRT;
+            case "scale":
+                return STYLE_SCALE;
             default:
                 return STYLE_SUCTION;
         }
@@ -947,7 +1023,11 @@ public final class ScreenOffSuctionAnimator {
             case STYLE_SHATTER:
                 return SHATTER_DURATION_MS;
             case STYLE_FLASH:
+            case STYLE_COLORFADE:
+            case STYLE_SCALE:
                 return FLASH_DURATION_MS;
+            case STYLE_CRT:
+                return DURATION_MS;
             case STYLE_NEON:
             case STYLE_HALFTONE:
             case STYLE_THERMAL:
@@ -977,6 +1057,12 @@ public final class ScreenOffSuctionAnimator {
                 return THERMAL_SHADER;
             case STYLE_PEEL:
                 return PEEL_SHADER;
+            case STYLE_COLORFADE:
+                return COLORFADE_SHADER;
+            case STYLE_CRT:
+                return CRT_SHADER;
+            case STYLE_SCALE:
+                return SCALE_SHADER;
             default:
                 return RIPPLE_SHADER;
         }
