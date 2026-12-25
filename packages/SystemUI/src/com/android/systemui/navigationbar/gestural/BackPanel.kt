@@ -556,13 +556,13 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
 
         val arrowPaint =
             arrowPaint.apply { alpha = (255 * min(arrowAlpha.pos, backgroundAlpha.pos)).toInt() }
+        if (isLeftPanel) {
+            canvas.scale(-1f, 1f, dx / 2f, dy / 2f)
+        }
         if (backGestureStyle == NavigationEdgeBackPlugin.BACK_GESTURE_STYLE_STOCK) {
             arrowPaint.style = Paint.Style.STROKE
             canvas.drawPath(calculateArrowPath(dx = dx, dy = dy), arrowPaint)
         } else {
-            if (isLeftPanel) {
-                canvas.scale(-1f, 1f, dx / 2f, dy / 2f)
-            }
             canvas.drawPath(calculateArrowPathEx(arrowPath, arrowPaint, x = dx, y = dy), arrowPaint)
         }
         canvas.restore()
