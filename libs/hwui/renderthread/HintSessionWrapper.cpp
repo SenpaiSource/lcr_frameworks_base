@@ -67,8 +67,8 @@ HintSessionWrapper::~HintSessionWrapper() {
 }
 
 void HintSessionWrapper::destroy() {
-    ++mCpuLoadUpRequestId;
-    mPendingCpuLoadUpDeadline = 0;
+    mCpuLoadUpRequestId.fetch_add(1, std::memory_order_acq_rel);
+    mPendingCpuLoadUpDeadline.store(0, std::memory_order_release);
     if (mHintSessionFuture.has_value()) {
         mHintSession = mHintSessionFuture->get();
         mHintSessionFuture = std::nullopt;
@@ -107,7 +107,7 @@ bool HintSessionWrapper::init() {
                 sendPendingCpuLoadUpHint();
                 return true;
             }
-            mPendingCpuLoadUpDeadline = 0;
+            mPendingCpuLoadUpDeadline.store(0, std::memory_order_release);
         }
         return false;
     }
@@ -197,14 +197,16 @@ void HintSessionWrapper::sendCpuLoadResetHint() {
 }
 
 void HintSessionWrapper::sendCpuLoadIncreaseHint() {
-    mPendingCpuLoadUpDeadline = systemTime() + kCpuLoadUpMaxDelay;
-    retryCpuLoadUpHint(++mCpuLoadUpRequestId);
+    mPendingCpuLoadUpDeadline.store(systemTime() + kCpuLoadUpMaxDelay, std::memory_order_release);
+    retryCpuLoadUpHint(mCpuLoadUpRequestId.fetch_add(1, std::memory_order_acq_rel) + 1);
 }
 
 void HintSessionWrapper::retryCpuLoadUpHint(uint64_t requestId) {
-    if (requestId != mCpuLoadUpRequestId || mPendingCpuLoadUpDeadline == 0) return;
-    if (systemTime() >= mPendingCpuLoadUpDeadline) {
-        mPendingCpuLoadUpDeadline = 0;
+    nsecs_t deadline = mPendingCpuLoadUpDeadline.load(std::memory_order_acquire);
+    if (requestId != mCpuLoadUpRequestId.load(std::memory_order_acquire) || deadline == 0) return;
+    if (systemTime() >= deadline) {
+        mPendingCpuLoadUpDeadline.compare_exchange_strong(
+                deadline, 0, std::memory_order_acq_rel);
         return;
     }
     if (init()) {
@@ -212,7 +214,8 @@ void HintSessionWrapper::retryCpuLoadUpHint(uint64_t requestId) {
         return;
     }
     if (!mHintSessionFuture.has_value()) {
-        mPendingCpuLoadUpDeadline = 0;
+        mPendingCpuLoadUpDeadline.compare_exchange_strong(
+                deadline, 0, std::memory_order_acq_rel);
         return;
     }
     RenderThread::getInstance().queue().postDelayed(
@@ -222,8 +225,7 @@ void HintSessionWrapper::retryCpuLoadUpHint(uint64_t requestId) {
 }
 
 void HintSessionWrapper::sendPendingCpuLoadUpHint() {
-    const nsecs_t deadline = mPendingCpuLoadUpDeadline;
-    mPendingCpuLoadUpDeadline = 0;
+    const nsecs_t deadline = mPendingCpuLoadUpDeadline.exchange(0, std::memory_order_acq_rel);
     if (mHintSession != nullptr && systemTime() < deadline) {
         mBinding->sendHint(mHintSession, static_cast<int32_t>(SessionHint::CPU_LOAD_UP));
     }
@@ -245,8 +247,8 @@ nsecs_t HintSessionWrapper::getLastUpdate() {
 // Requires passing in its shared_ptr since it shouldn't own a shared_ptr to itself
 void HintSessionWrapper::delayedDestroy(RenderThread& rt, nsecs_t delay,
                                         std::shared_ptr<HintSessionWrapper> wrapperPtr) {
-    ++mCpuLoadUpRequestId;
-    mPendingCpuLoadUpDeadline = 0;
+    mCpuLoadUpRequestId.fetch_add(1, std::memory_order_acq_rel);
+    mPendingCpuLoadUpDeadline.store(0, std::memory_order_release);
     nsecs_t lastUpdate = wrapperPtr->getLastUpdate();
     rt.queue().postDelayed(delay, [lastUpdate = lastUpdate, wrapper = wrapperPtr]() mutable {
         if (wrapper->getLastUpdate() == lastUpdate) {

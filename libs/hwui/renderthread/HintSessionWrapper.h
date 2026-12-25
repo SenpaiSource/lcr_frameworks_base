@@ -19,6 +19,7 @@
 #include <android/performance_hint.h>
 #include <private/performance_hint_private.h>
 
+#include <atomic>
 #include <cstdint>
 #include <future>
 #include <memory>
@@ -70,8 +71,8 @@ private:
     int mResetsSinceLastReport = 0;
     nsecs_t mLastFrameNotification = 0;
     nsecs_t mLastTargetWorkDuration = 0;
-    nsecs_t mPendingCpuLoadUpDeadline = 0;
-    uint64_t mCpuLoadUpRequestId = 0;
+    std::atomic<nsecs_t> mPendingCpuLoadUpDeadline{0};
+    std::atomic<uint64_t> mCpuLoadUpRequestId{0};
 
     pid_t mUiThreadId;
     pid_t mRenderThreadId;
