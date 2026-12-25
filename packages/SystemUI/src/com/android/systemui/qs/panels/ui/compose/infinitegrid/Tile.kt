@@ -279,8 +279,11 @@ fun ContentScope.Tile(
             if (dynamicTargetResolutionEnabled()) tile.expandable
             else remember { Expandable(mutableSetOf()) }
         val outerShape = if (wantCircle && !classicStyle) RoundedCornerShape(0.dp) else tileShape
-        val outerColor: () -> Color =
-            if (wantCircle || classicStyle) { { Color.Transparent } } else { { animatedColor } }
+        val currentOuterColor by
+            rememberUpdatedState(
+                if (wantCircle || classicStyle) Color.Transparent else animatedColor
+            )
+        val outerColor: () -> Color = remember { { currentOuterColor } }
         val focusBorderColor = MaterialTheme.colorScheme.secondary
         Tooltip(
             text = uiState.label,
@@ -306,7 +309,6 @@ fun ContentScope.Tile(
                         }
                         .sysuiResTag("tile_expandable")
                         .fillMaxWidth()
-                        .tileToggleAnimation(animationStyle, uiState.visualState)
                         .bounceable(
                             currentBounceableInfo.bounceable,
                             currentBounceableInfo.previousTile,
@@ -384,6 +386,7 @@ fun ContentScope.Tile(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(tileHeight)
+                                .tileToggleAnimation(animationStyle, uiState.visualState)
                                 .thenIf(!classicStyle) {
                                     Modifier
                                         .clip(CircleShape)
@@ -439,7 +442,11 @@ fun ContentScope.Tile(
                     iconOnly = iconOnly,
                     isDualTarget = isDualTarget,
                     classicStyle = classicStyle,
-                    modifier = contentRevealModifier,
+                    modifier =
+                        contentRevealModifier.tileToggleAnimation(
+                            animationStyle,
+                            uiState.visualState,
+                        ),
                     colors = colors,
                     gradientShape = outerShape,
                 ) {
