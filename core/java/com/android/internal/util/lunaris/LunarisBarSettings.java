@@ -100,15 +100,16 @@ public final class LunarisBarSettings {
     public static Map<String, Integer> systemDefaults() {
         Map<String, Integer> defaults = new LinkedHashMap<>();
         defaults.put("status_bar_show_dynamic_island", 0);
-        for (String feature : new String[] {"battery", "unlock", "bluetooth", "calls",
-                "notifications", "ongoing_activities", "hotspot", "vpn", "ringer", "timer",
-                "audio_recording", "now_playing", "recent_apps", "weather", "weather_alerts",
-                "calendar", "steps", "lyrics", "lockscreen", "disable_in_landscape"}) {
+        for (String feature : new String[] {"unlock", "now_playing", "recent_apps", "weather",
+                "weather_alerts", "calendar", "steps", "lyrics", "lockscreen",
+                "disable_in_landscape"}) {
             defaults.put("status_bar_dynamic_island_" + feature, 0);
         }
         defaults.put("status_bar_dynamic_island_hide_notification_content_on_lockscreen", 1);
-        for (String feature : new String[] {"media_controls", "screen_recording", "alarms",
-                "flashlight", "stopwatch", "live_scores", "redesigned_media"}) {
+        for (String feature : new String[] {"battery", "bluetooth", "calls", "notifications",
+                "ongoing_activities", "hotspot", "vpn", "ringer", "timer", "audio_recording",
+                "media_controls", "screen_recording", "alarms", "flashlight", "stopwatch",
+                "live_scores", "redesigned_media"}) {
             defaults.put("status_bar_dynamic_island_" + feature, 1);
         }
         defaults.put("status_bar_dynamic_island_width_scale", 100);

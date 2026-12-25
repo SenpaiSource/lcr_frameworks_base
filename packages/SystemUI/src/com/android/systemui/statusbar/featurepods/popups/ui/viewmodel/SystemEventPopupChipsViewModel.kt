@@ -136,7 +136,7 @@ constructor(
                         DynamicIslandFeatureSettings.observeDynamicIslandFeatureEnabled(
                             context,
                             feature.settingKey,
-                            defaultValue = false,
+                            defaultValue = feature.defaultEnabled,
                         )
                     }
                 ) { enabled ->

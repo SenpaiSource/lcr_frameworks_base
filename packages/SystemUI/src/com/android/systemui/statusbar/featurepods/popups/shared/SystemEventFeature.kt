@@ -3,9 +3,13 @@ package com.android.systemui.statusbar.featurepods.popups.shared
 import com.android.systemui.islandevents.model.IslandEvent
 
 /** Each added event has an independent, opt-in System setting and source filter. */
-enum class SystemEventFeature(val settingKey: String, val notificationType: String? = null) {
+enum class SystemEventFeature(
+    val settingKey: String,
+    val notificationType: String? = null,
+    val defaultEnabled: Boolean = true,
+) {
     BATTERY(DynamicIslandFeatureSettings.BATTERY),
-    UNLOCK(DynamicIslandFeatureSettings.UNLOCK),
+    UNLOCK(DynamicIslandFeatureSettings.UNLOCK, defaultEnabled = false),
     BLUETOOTH(DynamicIslandFeatureSettings.BLUETOOTH),
     CALLS(DynamicIslandFeatureSettings.CALLS, "call"),
     NOTIFICATIONS(DynamicIslandFeatureSettings.NOTIFICATIONS, "notification"),
@@ -15,8 +19,8 @@ enum class SystemEventFeature(val settingKey: String, val notificationType: Stri
     RINGER(DynamicIslandFeatureSettings.RINGER),
     TIMER(DynamicIslandFeatureSettings.TIMER, "timer"),
     AUDIO_RECORDING(DynamicIslandFeatureSettings.AUDIO_RECORDING, "audio_recording"),
-    NOW_PLAYING(DynamicIslandFeatureSettings.NOW_PLAYING, "now_playing"),
-    RECENT_APPS(DynamicIslandFeatureSettings.RECENT_APPS);
+    NOW_PLAYING(DynamicIslandFeatureSettings.NOW_PLAYING, "now_playing", defaultEnabled = false),
+    RECENT_APPS(DynamicIslandFeatureSettings.RECENT_APPS, defaultEnabled = false);
 
     companion object {
         fun forEvent(event: IslandEvent): SystemEventFeature? = when (event) {

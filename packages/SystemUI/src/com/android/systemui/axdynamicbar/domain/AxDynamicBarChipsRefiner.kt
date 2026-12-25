@@ -20,9 +20,11 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.statusbar.chips.ui.model.MultipleOngoingActivityChipsModel
 import com.android.systemui.statusbar.chips.ui.viewmodel.OngoingActivityChipsRefiner
 import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 
 @SysUISingleton
 class AxDynamicBarChipsRefiner @Inject constructor(
@@ -31,6 +33,9 @@ class AxDynamicBarChipsRefiner @Inject constructor(
 
     private val _chipsFlow = MutableStateFlow(MultipleOngoingActivityChipsModel())
     val chipsFlow: StateFlow<MultipleOngoingActivityChipsModel> = _chipsFlow.asStateFlow()
+
+    override val invalidationFlow: Flow<Unit> =
+        combine(settings.isEnabled, settings.disabledEventTypes) { _, _ -> }
 
     override fun transform(input: MultipleOngoingActivityChipsModel): MultipleOngoingActivityChipsModel {
         _chipsFlow.value = input

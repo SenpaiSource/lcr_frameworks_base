@@ -130,10 +130,10 @@ constructor(
     private var mediaHiddenAfterPause by mutableStateOf(false)
     private var lunarisBarState by mutableStateOf(readLunarisBarState(context))
     private var isCallsEnabled by
-        mutableStateOf(context.contentResolver.readDynamicIslandFeatureEnabled(CALLS, false))
+        mutableStateOf(context.contentResolver.readDynamicIslandFeatureEnabled(CALLS, true))
     private var isNotificationsEnabled by
         mutableStateOf(
-            context.contentResolver.readDynamicIslandFeatureEnabled(NOTIFICATIONS, false)
+            context.contentResolver.readDynamicIslandFeatureEnabled(NOTIFICATIONS, true)
         )
     private var isLockscreenEnabled by
         mutableStateOf(
@@ -154,9 +154,9 @@ constructor(
             override fun onChange(selfChange: Boolean) {
                 isDynamicIslandEnabled = readDynamicIslandEnabled(context)
                 isCallsEnabled =
-                    context.contentResolver.readDynamicIslandFeatureEnabled(CALLS, false)
+                    context.contentResolver.readDynamicIslandFeatureEnabled(CALLS, true)
                 isNotificationsEnabled =
-                    context.contentResolver.readDynamicIslandFeatureEnabled(NOTIFICATIONS, false)
+                    context.contentResolver.readDynamicIslandFeatureEnabled(NOTIFICATIONS, true)
                 isLockscreenEnabled =
                     context.contentResolver.readDynamicIslandFeatureEnabled(
                         LOCKSCREEN,
