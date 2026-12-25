@@ -640,6 +640,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     int mShortPressOnWindowBehavior;
     boolean mStylusButtonsEnabled = true;
     boolean mKidsModeEnabled;
+    boolean mFlingVelocityInitialized;
+    int mFlingVelocityMin = -1;
+    int mFlingVelocityMax = -1;
     boolean mHasSoftInput = false;
     boolean mUseTvRouting;
     boolean mAllowStartActivityForLongPressOnPowerDuringSetup;
@@ -3611,6 +3614,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 Settings.Secure.USER_SETUP_COMPLETE, 0, UserHandle.USER_CURRENT) != 0;
         boolean updateRotation = false;
         boolean updateKidsModeSettings = false;
+        boolean invalidateViewConfig = false;
         final boolean kidsModeEnabled;
         int mDeviceHardwareWakeKeys = mContext.getResources().getInteger(
                 org.lineageos.platform.internal.R.integer.config_deviceHardwareWakeKeys);
@@ -3813,9 +3817,26 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 mKidsModeEnabled = kidsModeEnabled;
                 updateKidsModeSettings = true;
             }
+
+            final int flingVelocityMin = Settings.System.getIntForUser(resolver,
+                    Settings.System.FLING_VELOCITY_MIN, -1, UserHandle.USER_CURRENT);
+            final int flingVelocityMax = Settings.System.getIntForUser(resolver,
+                    Settings.System.FLING_VELOCITY_MAX, -1, UserHandle.USER_CURRENT);
+            if (!mFlingVelocityInitialized) {
+                mFlingVelocityMin = flingVelocityMin;
+                mFlingVelocityMax = flingVelocityMax;
+                mFlingVelocityInitialized = true;
+            } else if (mFlingVelocityMin != flingVelocityMin
+                    || mFlingVelocityMax != flingVelocityMax) {
+                mFlingVelocityMin = flingVelocityMin;
+                mFlingVelocityMax = flingVelocityMax;
+                invalidateViewConfig = true;
+            }
         }
 
-        ViewConfiguration.invalidateConfigurationCache();
+        if (invalidateViewConfig) {
+            ViewConfiguration.invalidateConfigurationCache();
+        }
 
         if (updateKidsModeSettings) {
             updateKidsModeSettings(kidsModeEnabled);
