@@ -30,6 +30,8 @@ import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_PIP;
 import static android.view.WindowManager.TRANSIT_SLEEP;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
+import static android.window.TransitionInfo.FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION;
+import static android.window.TransitionInfo.FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS;
 import static android.window.TransitionInfo.FLAG_MOVED_TO_TOP;
 import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 
@@ -469,6 +471,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         private boolean mKeyguardLocked = false;
         private boolean mWillFinishToHome = false;
         private Transitions.TransitionHandler mTakeoverHandler = null;
+        private boolean mHasExitPopUpViewDisplayRotate = false;
+        private int mLaunchingPopUpTaskId = -1;
+        private TransitionInfo.Change mLaunchingPopUpChange = null;
 
         /** The animation is idle, waiting for the user to choose a task to switch to. */
         private static final int STATE_NORMAL = 0;
@@ -676,6 +681,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             mTransition = null;
             mPendingPauseSnapshotsForCancel = null;
             mPipTaskId = -1;
+            mLaunchingPopUpTaskId = -1;
+            mLaunchingPopUpChange = null;
+            mHasExitPopUpViewDisplayRotate = false;
             mPipTask = null;
             mPipTransaction = null;
             mPendingRunnerFinishCb = null;
@@ -1212,7 +1220,12 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     return;
                 }
                 if (taskInfo != null
-                        && taskInfo.configuration.windowConfiguration.isAlwaysOnTop()) {
+                        && (change.hasPopUpViewFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)
+                                || taskInfo.configuration.windowConfiguration.isAlwaysOnTop())) {
+                    if (change.hasPopUpViewFlags(FLAG_LAUNCH_POP_UP_VIEW_FROM_RECENTS)) {
+                        mLaunchingPopUpTaskId = taskInfo.taskId;
+                        mLaunchingPopUpChange = change;
+                    }
                     ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                             "[%d]   Canceling due to always on top task", mInstanceId);
                     // Tasks that are always on top (e.g. bubbles), will handle their own transition
@@ -1284,6 +1297,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         closingTasks.add(change);
                     }
                 } else if (change.getMode() == TRANSIT_CHANGE) {
+                    if (change.hasPopUpViewFlags(FLAG_EXIT_POP_UP_VIEW_DISPLAY_ROTATION)) {
+                        mHasExitPopUpViewDisplayRotate = true;
+                    }
                     // Finish recents animation if the display is changed, so the default
                     // transition handler can play the animation such as rotation effect.
                     if (change.hasFlags(TransitionInfo.FLAG_IS_DISPLAY)
@@ -1720,6 +1736,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             boolean returningToApp = !toHome
                     && !mWillFinishToHome
                     && mPausingTasks != null
+                    && !mHasExitPopUpViewDisplayRotate
                     && mState == STATE_NORMAL;
             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                     "[%d] RecentsController.finishInner: toHome=%b userLeave=%b "
@@ -2014,6 +2031,33 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 // This means recents is not *actually* finishing, so of course we gotta
                 // do special stuff in WMCore to accommodate.
                 wct.setDoNotPip(task.mToken);
+            }
+            if (task.mTaskInfo != null && task.mTaskInfo.taskId == mLaunchingPopUpTaskId
+                    && mLaunchingPopUpChange != null
+                    && mLaunchingPopUpChange.mPopUpView != null
+                    && mLaunchingPopUpChange.mPopUpView.mEndScale > 0f) {
+                // Keep the task surface visible at the exact popup transition start geometry so
+                // reparenting out of the recents leash never blinks or flashes fullscreen.
+                final TransitionInfo.Change.PopUpView popUp = mLaunchingPopUpChange.mPopUpView;
+                final float endScale = popUp.mEndScale;
+                final float startScale = endScale * 0.96f;
+                final Rect crop = popUp.mWindowCrop;
+                final float contentW = crop != null && !crop.isEmpty()
+                        ? crop.width() : popUp.mAppBounds.width();
+                final float contentH = crop != null && !crop.isEmpty()
+                        ? crop.height() : popUp.mAppBounds.height();
+                final float deltaScale = endScale - startScale;
+                final float startX = popUp.mEndPos.x + contentW * deltaScale * 0.5f;
+                final float startY = popUp.mEndPos.y + contentH * deltaScale * 0.5f;
+                finishTransaction.setPosition(task.mTaskSurface, startX, startY)
+                        .setScale(task.mTaskSurface, startScale, startScale)
+                        .setCornerRadius(task.mTaskSurface, popUp.mEndCornerRadius)
+                        .setAlpha(task.mTaskSurface, 1f)
+                        .show(task.mTaskSurface);
+                if (crop != null && !crop.isEmpty()) {
+                    finishTransaction.setWindowCrop(task.mTaskSurface, crop);
+                }
+                return;
             }
             // Since we will reparent out of the leashes, pre-emptively hide the child
             // surface to match the leash. Otherwise, there will be a flicker before the
