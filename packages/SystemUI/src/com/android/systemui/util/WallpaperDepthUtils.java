@@ -107,6 +107,11 @@ public class WallpaperDepthUtils {
     private float mWallpaperZoomPivotY;
 
     private boolean mDWallpaperEnabled;
+    private boolean mCounterScaleRegistered;
+    private final ViewTreeObserver.OnPreDrawListener mCounterScale = () -> {
+        counterDepthLayerParentScale();
+        return true;
+    };
     private boolean mSpatialEffectEnabled;
     private int mDWallOpacity = 255;
     private String mWallpaperSubjectPath;
@@ -219,21 +224,21 @@ public class WallpaperDepthUtils {
         mLockScreenSubject.setVisibility(View.GONE);
 
         mDepthLayer = new FrameLayout(mContext) {
-            private final ViewTreeObserver.OnPreDrawListener mCounterScale = () -> {
-                counterDepthLayerParentScale();
-                return true;
-            };
-
             @Override
             protected void onAttachedToWindow() {
                 super.onAttachedToWindow();
-                getViewTreeObserver().addOnPreDrawListener(mCounterScale);
-                counterDepthLayerParentScale();
+                updateCounterScaleListener();
             }
 
             @Override
             protected void onDetachedFromWindow() {
-                getViewTreeObserver().removeOnPreDrawListener(mCounterScale);
+                if (mCounterScaleRegistered) {
+                    ViewTreeObserver vto = getViewTreeObserver();
+                    if (vto.isAlive()) {
+                        vto.removeOnPreDrawListener(mCounterScale);
+                    }
+                    mCounterScaleRegistered = false;
+                }
                 super.onDetachedFromWindow();
             }
         };
@@ -253,6 +258,29 @@ public class WallpaperDepthUtils {
         mDepthLayer.setElevation(DEPTH_SUBJECT_Z);
         mDepthLayer.addView(mLockScreenSubject);
         registerTunable();
+    }
+
+    private void updateCounterScaleListener() {
+        if (mDepthLayer == null) return;
+        boolean shouldRegister = mDWallpaperEnabled && mDepthLayer.isAttachedToWindow();
+        if (shouldRegister == mCounterScaleRegistered) return;
+        ViewTreeObserver vto = mDepthLayer.getViewTreeObserver();
+        if (!vto.isAlive()) {
+            mCounterScaleRegistered = false;
+            return;
+        }
+        if (shouldRegister) {
+            vto.addOnPreDrawListener(mCounterScale);
+            mCounterScaleRegistered = true;
+            counterDepthLayerParentScale();
+        } else {
+            vto.removeOnPreDrawListener(mCounterScale);
+            mCounterScaleRegistered = false;
+            if (mDepthLayer.getScaleX() != 1f || mDepthLayer.getScaleY() != 1f) {
+                mDepthLayer.setScaleX(1f);
+                mDepthLayer.setScaleY(1f);
+            }
+        }
     }
 
     private void counterDepthLayerParentScale() {
@@ -444,6 +472,7 @@ public class WallpaperDepthUtils {
             switch (key) {
                 case WALLPAPER_DEPTH_ENABLED_KEY:
                     mDWallpaperEnabled = TunerService.parseIntegerSwitch(newValue, false);
+                    updateCounterScaleListener();
                     updateWallpaperZoomListener();
                     updateDepthWallpaper(true);
                     updateSpatialEffectActive();
@@ -1114,6 +1143,9 @@ public class WallpaperDepthUtils {
                                     0,
                                     mDisplayBounds,
                                     mDensity);
+                    if (resizedBg != bgRaw) {
+                        bgRaw.recycle();
+                    }
 
                     if (resizedBg != null) {
                         backgroundDrawable =
