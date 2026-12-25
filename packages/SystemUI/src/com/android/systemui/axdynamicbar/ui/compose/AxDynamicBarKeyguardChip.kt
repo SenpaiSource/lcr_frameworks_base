@@ -962,7 +962,7 @@ private fun KeyguardNotificationPillIcon(
 @Composable
 private fun IncomingCallShakeIcon(event: IslandEvent.Call) {
     val transition = rememberInfiniteTransition(label = "kg_incoming_call_shake")
-    val shakeRotation by transition.animateFloat(
+    val shakeRotationState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
@@ -982,7 +982,7 @@ private fun IncomingCallShakeIcon(event: IslandEvent.Call) {
         ),
         label = "kg_incoming_call_rot",
     )
-    val shakeOffsetX by transition.animateFloat(
+    val shakeOffsetXState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
@@ -1007,8 +1007,8 @@ private fun IncomingCallShakeIcon(event: IslandEvent.Call) {
         modifier = Modifier
             .size(SizeIconSm)
             .graphicsLayer {
-                rotationZ = shakeRotation
-                translationX = shakeOffsetX.dp.toPx()
+                rotationZ = shakeRotationState.value
+                translationX = shakeOffsetXState.value.dp.toPx()
             },
     ) {
         event.appIcon?.let { icon ->
@@ -1159,7 +1159,7 @@ private fun KeyguardBatteryChip(
 @Composable
 private fun AnimatedChargingBoltIcon(color: Color, iconSize: Dp = BatteryIconSize) {
     val transition = rememberInfiniteTransition(label = "kg_bolt")
-    val glow by transition.animateFloat(
+    val glowState = transition.animateFloat(
         initialValue = 0.5f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1180,7 +1180,7 @@ private fun AnimatedChargingBoltIcon(color: Color, iconSize: Dp = BatteryIconSiz
         boltPath.lineTo(w * 0.75f, h * 0.42f)
         boltPath.lineTo(w * 0.55f, h * 0.42f)
         boltPath.close()
-        drawPath(boltPath, color.copy(alpha = glow))
+        drawPath(boltPath, color.copy(alpha = glowState.value))
     }
 }
 
