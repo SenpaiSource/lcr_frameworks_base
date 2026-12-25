@@ -54,6 +54,7 @@ import android.content.pm.ShortcutInfo;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.util.ArrayMap;
@@ -224,6 +225,13 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
     private final Optional<ClientFullscreenRequestController> mClientFullscreenRequestController;
     private final Optional<PackageUpdateController> mPackageUpdateController;
 
+    private static IBinder sSidebarSplitBinder;
+
+    @Nullable
+    public static IBinder getSidebarSplitBinder() {
+        return sSidebarSplitBinder;
+    }
+
     @VisibleForTesting
     StageCoordinator mStageCoordinator;
 
@@ -340,6 +348,9 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
         mClientFullscreenRequestController.ifPresent(c -> {
             new SplitScreenFullscreenRequestHandler(mTaskOrganizer, mStageCoordinator, c);
         });
+        sSidebarSplitBinder = new SidebarSplitDragController(
+                mContext, this, mTaskOrganizer, mDisplayController, mRootTDAOrganizer,
+                mMainExecutor);
     }
 
     protected StageCoordinator createStageCoordinator() {

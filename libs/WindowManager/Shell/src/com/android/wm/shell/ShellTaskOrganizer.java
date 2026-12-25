@@ -1235,6 +1235,73 @@ public class ShellTaskOrganizer extends TaskOrganizer {
     }
 
     /**
+     * Finds the topmost visible root fullscreen standard task and its surface leash on the given
+     * display. Used for live split-screen drag previews from the system sidebar.
+     */
+    @Nullable
+    public Pair<RunningTaskInfo, SurfaceControl> getTopFullscreenStandardTask(int displayId) {
+        synchronized (mLock) {
+            TaskAppearedInfo best = null;
+            long homeOrRecentsActiveTime = -1L;
+            for (int i = 0; i < mTasks.size(); i++) {
+                final TaskAppearedInfo info = mTasks.valueAt(i);
+                final RunningTaskInfo taskInfo = info.getTaskInfo();
+                final SurfaceControl leash = info.getLeash();
+                if (taskInfo == null || taskInfo.displayId != displayId
+                        || !taskInfo.isVisible || !taskInfo.isRunning
+                        || taskInfo.parentTaskId != ActivityTaskManager.INVALID_TASK_ID) {
+                    continue;
+                }
+                final int activityType = taskInfo.getActivityType();
+                final int topType = taskInfo.topActivityType;
+                if (activityType == ACTIVITY_TYPE_HOME
+                        || activityType == WindowConfiguration.ACTIVITY_TYPE_RECENTS
+                        || topType == ACTIVITY_TYPE_HOME
+                        || topType == WindowConfiguration.ACTIVITY_TYPE_RECENTS) {
+                    if (taskInfo.isFocused) {
+                        return null;
+                    }
+                    if (taskInfo.lastActiveTime > homeOrRecentsActiveTime) {
+                        homeOrRecentsActiveTime = taskInfo.lastActiveTime;
+                    }
+                    continue;
+                }
+                if (leash == null || !leash.isValid()
+                        || taskInfo.getWindowingMode() != WINDOWING_MODE_FULLSCREEN
+                        || activityType != WindowConfiguration.ACTIVITY_TYPE_STANDARD) {
+                    continue;
+                }
+                if (best == null
+                        || (taskInfo.isFocused && !best.getTaskInfo().isFocused)
+                        || (taskInfo.isFocused == best.getTaskInfo().isFocused
+                                && taskInfo.lastActiveTime > best.getTaskInfo().lastActiveTime)) {
+                    best = info;
+                }
+            }
+            if (best == null) {
+                return null;
+            }
+            final RunningTaskInfo bestInfo = best.getTaskInfo();
+            if (!bestInfo.isFocused) {
+                if (homeOrRecentsActiveTime > bestInfo.lastActiveTime) {
+                    return null;
+                }
+                if (mLastFocusedTaskInfo != null
+                        && mLastFocusedTaskInfo.displayId == displayId
+                        && (mLastFocusedTaskInfo.getActivityType() == ACTIVITY_TYPE_HOME
+                                || mLastFocusedTaskInfo.getActivityType()
+                                        == WindowConfiguration.ACTIVITY_TYPE_RECENTS
+                                || mLastFocusedTaskInfo.topActivityType == ACTIVITY_TYPE_HOME
+                                || mLastFocusedTaskInfo.topActivityType
+                                        == WindowConfiguration.ACTIVITY_TYPE_RECENTS)) {
+                    return null;
+                }
+            }
+            return Pair.create(bestInfo, best.getLeash());
+        }
+    }
+
+    /**
      * Shows/hides the given task surface.  Not for general use as changing the task visibility may
      * conflict with other Transitions.  This is currently ONLY used to temporarily hide a task
      * while a drag is in session.
