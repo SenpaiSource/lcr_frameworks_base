@@ -16,11 +16,16 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.widget.ImageView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,18 +52,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +84,9 @@ import com.android.systemui.qs.composefragment.cosMediaRipple
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.media.shared.model.MediaControlChipModel
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: MediaSeekBarStyle) {
@@ -112,16 +122,33 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
             delay(200)
         } while (true)
     }
-    var wavePhase by remember { mutableFloatStateOf(0f) }
+    val wavePhaseState = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(settings.mediaBackground, settings.isReducedMotion, model.isPlaying) {
         if (settings.mediaBackground != 3 || settings.isReducedMotion || !model.isPlaying)
             return@LaunchedEffect
+        var phase = wavePhaseState.floatValue
         var previous = 0L
         while (true) withFrameNanos { now ->
-            if (previous != 0L)
-                wavePhase = (wavePhase + (now - previous) / 1e9f * 0.7f) % (2f * Math.PI.toFloat())
+            if (previous != 0L) {
+                phase = (phase + (now - previous) / 1e9f * 0.7f) % (2f * Math.PI.toFloat())
+                wavePhaseState.floatValue = phase
+            }
             previous = now
         }
+    }
+    val blurredArtwork by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = artwork,
+        key2 = settings.mediaBackground,
+    ) {
+        if (settings.mediaBackground != 2 || artwork == null) {
+            value = null
+            return@produceState
+        }
+        val nonBitmap = if (artwork is BitmapDrawable) null else drawableToSmallBitmap(artwork)
+        value = withContext(Dispatchers.Default) {
+            blurArtworkBitmap(artwork, nonBitmap)
+        }?.asImageBitmap()
     }
     Box(
         Modifier.widthIn(max = 420.dp)
@@ -143,18 +170,24 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
             1,
             2 ->
                 if (artwork != null) {
-                    AndroidView(
-                        factory = {
-                            ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-                        },
-                        update = { it.setImageDrawable(artwork) },
-                        modifier =
-                            Modifier.matchParentSize()
-                                .then(
-                                    if (settings.mediaBackground == 2) Modifier.blur(24.dp)
-                                    else Modifier
-                                ),
-                    )
+                    if (settings.mediaBackground == 2) {
+                        blurredArtwork?.let { bmp ->
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                    } else {
+                        AndroidView(
+                            factory = {
+                                ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                            },
+                            update = { it.setImageDrawable(artwork) },
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
                     Box(
                         Modifier.matchParentSize()
                             .background(
@@ -171,30 +204,39 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
             4 -> {
                 val primary = MaterialTheme.colorScheme.primaryContainer
                 val secondary = MaterialTheme.colorScheme.tertiaryContainer
+                val bgBrush = remember(primary, secondary) {
+                    Brush.linearGradient(listOf(primary, secondary))
+                }
+                val wavePaths = remember { Array(3) { Path() } }
+                val waveColors = remember(colors.accent) {
+                    Array(3) { layer -> colors.accent.copy(alpha = 0.08f + layer * 0.04f) }
+                }
                 Canvas(Modifier.matchParentSize()) {
-                    drawRect(Brush.linearGradient(listOf(primary, secondary)))
+                    drawRect(bgBrush)
                     if (settings.mediaBackground == 3) {
+                        val phase = wavePhaseState.floatValue
+                        val width = size.width
+                        val height = size.height
+                        val invWidth = 1f / width.coerceAtLeast(1f)
+                        val step = 12.dp.toPx().coerceAtLeast(1f)
                         for (layer in 0..2) {
-                            val path =
-                                Path().apply {
-                                    moveTo(0f, size.height)
-                                    var x = 0f
-                                    while (x <= size.width) {
-                                        lineTo(
-                                            x,
-                                            size.height * (0.5f + layer * 0.12f) +
-                                                sin(
-                                                    x / size.width.coerceAtLeast(1f) * 7f +
-                                                        layer +
-                                                        wavePhase
-                                                ) * size.height * 0.12f,
-                                        )
-                                        x += 3.dp.toPx()
-                                    }
-                                    lineTo(size.width, size.height)
-                                    close()
-                                }
-                            drawPath(path, colors.accent.copy(alpha = 0.08f + layer * 0.04f))
+                            val baseY = height * (0.5f + layer * 0.12f)
+                            val amp = height * 0.12f
+                            val path = wavePaths[layer]
+                            path.reset()
+                            path.moveTo(0f, height)
+                            var x = 0f
+                            while (x < width) {
+                                path.lineTo(
+                                    x,
+                                    baseY + sin(x * invWidth * 7f + layer + phase) * amp,
+                                )
+                                x += step
+                            }
+                            path.lineTo(width, baseY + sin(7f + layer + phase) * amp)
+                            path.lineTo(width, height)
+                            path.close()
+                            drawPath(path, waveColors[layer])
                         }
                     }
                 }
@@ -391,4 +433,134 @@ private fun LunarisBarMediaButton(
             }
         }
     }
+}
+
+private const val MEDIA_BLUR_MAX_SIZE = 128
+private const val MEDIA_BLUR_RADIUS = 10
+
+private fun drawableToSmallBitmap(drawable: Drawable): Bitmap? {
+    return try {
+        var width = drawable.intrinsicWidth
+        var height = drawable.intrinsicHeight
+        if (width <= 0 || height <= 0) {
+            width = MEDIA_BLUR_MAX_SIZE
+            height = MEDIA_BLUR_MAX_SIZE
+        }
+        if (width > MEDIA_BLUR_MAX_SIZE || height > MEDIA_BLUR_MAX_SIZE) {
+            val scale = minOf(
+                MEDIA_BLUR_MAX_SIZE.toFloat() / width,
+                MEDIA_BLUR_MAX_SIZE.toFloat() / height,
+            )
+            width = (width * scale).toInt().coerceAtLeast(1)
+            height = (height * scale).toInt().coerceAtLeast(1)
+        }
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, width, height)
+            drawable.draw(canvas)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun blurArtworkBitmap(artwork: Drawable, nonBitmapCopy: Bitmap?): Bitmap? {
+    val work = nonBitmapCopy ?: run {
+        val src = (artwork as? BitmapDrawable)?.bitmap ?: return null
+        if (src.isRecycled) return null
+        val w = src.width
+        val h = src.height
+        try {
+            val scaled = if (w > MEDIA_BLUR_MAX_SIZE || h > MEDIA_BLUR_MAX_SIZE) {
+                val scale = minOf(
+                    MEDIA_BLUR_MAX_SIZE.toFloat() / w,
+                    MEDIA_BLUR_MAX_SIZE.toFloat() / h,
+                )
+                val sw = (w * scale).toInt().coerceAtLeast(1)
+                val sh = (h * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(src, sw, sh, true).let { s ->
+                    if (s === src) {
+                        src.copy(Bitmap.Config.ARGB_8888, true)
+                    } else if (!s.isMutable || s.config != Bitmap.Config.ARGB_8888) {
+                        val m = s.copy(Bitmap.Config.ARGB_8888, true)
+                        s.recycle()
+                        m
+                    } else {
+                        s
+                    }
+                }
+            } else {
+                src.copy(Bitmap.Config.ARGB_8888, true)
+            }
+            scaled
+        } catch (_: Exception) {
+            null
+        }
+    } ?: return null
+
+    if (work.isRecycled || !work.isMutable) return work
+    val w = work.width
+    val h = work.height
+    if (w < 2 || h < 2) return work
+
+    val src = IntArray(w * h)
+    val tmp = IntArray(w * h)
+    work.getPixels(src, 0, w, 0, 0, w, h)
+    val r = MEDIA_BLUR_RADIUS
+    val div = r * 2 + 1
+    repeat(3) {
+        for (y in 0 until h) {
+            val row = y * w
+            var aSum = 0
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (i in -r..r) {
+                val px = src[row + i.coerceIn(0, w - 1)]
+                aSum += (px ushr 24) and 0xFF
+                rSum += (px ushr 16) and 0xFF
+                gSum += (px ushr 8) and 0xFF
+                bSum += px and 0xFF
+            }
+            for (x in 0 until w) {
+                tmp[row + x] = ((aSum / div) shl 24) or
+                    ((rSum / div) shl 16) or
+                    ((gSum / div) shl 8) or
+                    (bSum / div)
+                val pOut = src[row + (x - r).coerceIn(0, w - 1)]
+                val pIn = src[row + (x + r + 1).coerceIn(0, w - 1)]
+                aSum += ((pIn ushr 24) and 0xFF) - ((pOut ushr 24) and 0xFF)
+                rSum += ((pIn ushr 16) and 0xFF) - ((pOut ushr 16) and 0xFF)
+                gSum += ((pIn ushr 8) and 0xFF) - ((pOut ushr 8) and 0xFF)
+                bSum += (pIn and 0xFF) - (pOut and 0xFF)
+            }
+        }
+        for (x in 0 until w) {
+            var aSum = 0
+            var rSum = 0
+            var gSum = 0
+            var bSum = 0
+            for (i in -r..r) {
+                val px = tmp[i.coerceIn(0, h - 1) * w + x]
+                aSum += (px ushr 24) and 0xFF
+                rSum += (px ushr 16) and 0xFF
+                gSum += (px ushr 8) and 0xFF
+                bSum += px and 0xFF
+            }
+            for (y in 0 until h) {
+                src[y * w + x] = ((aSum / div) shl 24) or
+                    ((rSum / div) shl 16) or
+                    ((gSum / div) shl 8) or
+                    (bSum / div)
+                val pOut = tmp[(y - r).coerceIn(0, h - 1) * w + x]
+                val pIn = tmp[(y + r + 1).coerceIn(0, h - 1) * w + x]
+                aSum += ((pIn ushr 24) and 0xFF) - ((pOut ushr 24) and 0xFF)
+                rSum += ((pIn ushr 16) and 0xFF) - ((pOut ushr 16) and 0xFF)
+                gSum += ((pIn ushr 8) and 0xFF) - ((pOut ushr 8) and 0xFF)
+                bSum += (pIn and 0xFF) - (pOut and 0xFF)
+            }
+        }
+    }
+    work.setPixels(src, 0, w, 0, 0, w, h)
+    return work
 }
