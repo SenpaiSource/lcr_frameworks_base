@@ -789,6 +789,7 @@ public final class ViewRootImpl implements ViewParent,
 
     boolean mWillDrawSoon;
     private boolean mIsNeedDrawLast = false;
+    private boolean mTraversalPostedLast = false;
     private boolean mResident = false;
     private boolean mHideByCache = false;
     /** Set to true while in performTraversals for detecting when die(true) is called from internal
@@ -3371,7 +3372,8 @@ public final class ViewRootImpl implements ViewParent,
             // the scheduled traversals have occurred unless the message is
             // specifically "asynchronous" - see Message#setAsynchronous
             postTraversalBarrier();
-            if (mIsNeedDrawLast && mChoreographer.isEnableTraversalLast()) {
+            mTraversalPostedLast = mIsNeedDrawLast && mChoreographer.isEnableTraversalLast();
+            if (mTraversalPostedLast) {
                 mChoreographer.postVsyncCallback(
                         Choreographer.CALLBACK_TRAVERSAL_LAST, mTraversalCallback);
             } else {
@@ -3388,19 +3390,21 @@ public final class ViewRootImpl implements ViewParent,
         if (mTraversalScheduled) {
             mTraversalScheduled = false;
             removeTraversalBarrier();
-            if (mIsNeedDrawLast && mChoreographer.isEnableTraversalLast()) {
+            if (mTraversalPostedLast) {
                 mChoreographer.removeVsyncCallback(
                         Choreographer.CALLBACK_TRAVERSAL_LAST, mTraversalCallback);
             } else {
                 mChoreographer.removeVsyncCallback(
                         Choreographer.CALLBACK_TRAVERSAL, mTraversalCallback);
             }
+            mTraversalPostedLast = false;
         }
     }
 
     void doTraversal(long frameTimeNanos) {
         if (mTraversalScheduled) {
             mTraversalScheduled = false;
+            mTraversalPostedLast = false;
             removeTraversalBarrier();
             performTraversals(frameTimeNanos);
             if (mFirstFrameDrawn) {
