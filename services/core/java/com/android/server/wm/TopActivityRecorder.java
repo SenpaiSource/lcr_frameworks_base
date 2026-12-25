@@ -6,16 +6,10 @@
 package com.android.server.wm;
 
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
-import static android.os.Process.THREAD_PRIORITY_DEFAULT;
 
 import android.app.WindowConfiguration;
 import android.content.ComponentName;
-import android.os.Handler;
 import android.util.Slog;
-
-import com.android.server.ServiceThread;
-
-import java.util.ArrayList;
 
 public class TopActivityRecorder {
 
@@ -31,17 +25,11 @@ public class TopActivityRecorder {
 
     private final Object mFocusLock = new Object();
 
-    private final Handler mHandler;
-    private final ServiceThread mServiceThread;
-
     private ActivityInfo mTopFullscreenActivity = null;
 
     private WindowManagerService mWms;
 
     private TopActivityRecorder() {
-        mServiceThread = new ServiceThread(TAG, THREAD_PRIORITY_DEFAULT, false);
-        mServiceThread.start();
-        mHandler = new Handler(mServiceThread.getLooper());
     }
 
     void initWms(WindowManagerService wms) {
@@ -49,32 +37,44 @@ public class TopActivityRecorder {
     }
 
     void onAppFocusChanged(ActivityRecord focus, Task task) {
+        final WindowManagerService wms = mWms;
+        if (wms == null) {
+            return;
+        }
+        final DisplayContent dc = wms.getDefaultDisplayContentLocked();
+        final ActivityRecord newFocus = focus != null ? focus : (dc != null ? dc.topRunningActivity() : null);
+        if (newFocus == null) {
+            return;
+        }
+        final Task newTask = task != null ? task : newFocus.getTask();
+        if (newTask == null) {
+            return;
+        }
+        final int windowingMode = newTask.getWindowConfiguration().getWindowingMode();
+        if (windowingMode != WindowConfiguration.WINDOWING_MODE_UNDEFINED
+                && windowingMode != WindowConfiguration.WINDOWING_MODE_FULLSCREEN) {
+            return;
+        }
+        final ComponentName newComponent = newFocus.mActivityComponent;
+        final String newPackage = newFocus.packageName;
+        final int newTaskId = newTask.mTaskId;
+        final boolean isHome = newFocus.isActivityTypeHome();
+        final boolean changed;
         synchronized (mFocusLock) {
-            final DisplayContent dc = mWms.getDefaultDisplayContentLocked();
-            final ActivityRecord newFocus = focus != null ? focus : dc.topRunningActivity();
-            if (newFocus == null) {
-                return;
-            }
-            final Task newTask = task != null ? task : newFocus.getTask();
-            if (newTask == null) {
-                return;
-            }
-            final int windowingMode = newTask.getWindowConfiguration().getWindowingMode();
-            if (windowingMode == WindowConfiguration.WINDOWING_MODE_UNDEFINED
-                    || windowingMode == WindowConfiguration.WINDOWING_MODE_FULLSCREEN) {
-                final ComponentName oldComponent = getTopFullscreenComponentLocked();
-                final ComponentName newComponent = newFocus.mActivityComponent;
-                if (!newComponent.equals(oldComponent)) {
-                    if (mTopFullscreenActivity != null &&
-                            mTopFullscreenActivity.task == newTask) {
-                        mTopFullscreenActivity.componentName = newFocus.mActivityComponent;
-                        mTopFullscreenActivity.packageName = newFocus.packageName;
-                    } else {
-                        mTopFullscreenActivity = new ActivityInfo(newFocus, newTask);
-                    }
-                    logD("Top fullscreen window activity changed to " + newFocus);
+            final ComponentName oldComponent = getTopFullscreenComponentLocked();
+            changed = !newComponent.equals(oldComponent);
+            if (changed) {
+                if (mTopFullscreenActivity != null && mTopFullscreenActivity.taskId == newTaskId) {
+                    mTopFullscreenActivity.componentName = newComponent;
+                    mTopFullscreenActivity.packageName = newPackage;
+                } else {
+                    mTopFullscreenActivity = new ActivityInfo(
+                            newComponent, newPackage, newTaskId, isHome);
                 }
             }
+        }
+        if (changed) {
+            logD("Top fullscreen window activity changed to " + newFocus);
         }
     }
 
@@ -95,30 +95,27 @@ public class TopActivityRecorder {
         if (mTopFullscreenActivity == null) {
             return INVALID_TASK_ID;
         }
-        if (mTopFullscreenActivity.task == null) {
-            return INVALID_TASK_ID;
-        }
-        return mTopFullscreenActivity.task.mTaskId;
+        return mTopFullscreenActivity.taskId;
     }
 
     private static final class ActivityInfo {
         ComponentName componentName;
         String packageName;
-        Task task;
+        int taskId;
         boolean isHome;
 
-        ActivityInfo(ActivityRecord r, Task task) {
-            this.componentName = r.mActivityComponent;
-            this.packageName = r.packageName;
-            this.task = task;
-            this.isHome = r.isActivityTypeHome();
+        ActivityInfo(ComponentName componentName, String packageName, int taskId, boolean isHome) {
+            this.componentName = componentName;
+            this.packageName = packageName;
+            this.taskId = taskId;
+            this.isHome = isHome;
         }
 
         @Override
         public String toString() {
             final StringBuilder sb = new StringBuilder();
             sb.append("componentName=").append(componentName);
-            sb.append(", task=").append(task);
+            sb.append(", taskId=").append(taskId);
             sb.append(", isHome=").append(isHome);
             return sb.toString();
         }
@@ -126,9 +123,5 @@ public class TopActivityRecorder {
 
     private static void logD(String msg) {
         Slog.d(TAG, msg);
-    }
-
-    private static void logE(String msg) {
-        Slog.e(TAG, msg);
     }
 }
