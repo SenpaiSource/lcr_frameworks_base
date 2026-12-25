@@ -57,6 +57,19 @@ java_library {
     static_libs: ["WindowManager-Shell-shared"],
 }
 
+java_library {
+    name: "wm_shell_sidebar_split_aidl",
+    srcs: [
+        "src/com/android/wm/shell/splitscreen/ISidebarSplitController.aidl",
+    ],
+    aidl: {
+        include_dirs: [
+            "frameworks/base/libs/WindowManager/Shell/src",
+            "frameworks/base/libs/WindowManager/Shell/shared/src",
+        ],
+    },
+}
+
 // TODO(b/168581922) protologtool do not support kotlin(*.kt)
 filegroup {
     name: "wm_shell-sources-kt",
