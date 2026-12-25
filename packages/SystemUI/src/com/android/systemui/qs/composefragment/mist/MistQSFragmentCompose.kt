@@ -620,7 +620,6 @@ constructor(
 
         SideEffect {
             sharedLayoutActive = sharedLayout
-            qqsVisible.value = sceneState.shouldComposeLiveAxQs()
         }
         DisposableEffect(Unit) {
             onDispose {
@@ -677,6 +676,23 @@ constructor(
                         }
                     }
             }
+            launch {
+                snapshotFlow {
+                    viewModel.isQsVisibleAndAnyShadeExpanded && sceneState.shouldComposeLiveAxQs()
+                }
+                    .collect { qqsVisible.value = it }
+            }
+            launch {
+                snapshotFlow {
+                    viewModel.isQsFullyCollapsed && !panelSwipeActive &&
+                        (!isSeparateShade || !viewModel.isPanelExpanded)
+                }
+                    .collect { collapsed ->
+                        if (collapsed) {
+                            scrollState.scrollTo(0)
+                        }
+                    }
+            }
         }
 
         val qqsSquishinessState =
@@ -699,20 +715,18 @@ constructor(
                 state = sceneState,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                scene(QuickSettings, alwaysCompose = true) {
-                    if (sceneState.shouldComposeLiveAxQs()) {
-                        LaunchedEffect(Unit) { viewModel.onQSOpen() }
-                        Element(
-                            QuickSettings.rootElementKey,
-                            Modifier,
-                        ) {
-                            QuickSettingsElement(sharedLayout = sharedLayout)
-                        }
+                scene(QuickSettings) {
+                    LaunchedEffect(Unit) { viewModel.onQSOpen() }
+                    Element(
+                        QuickSettings.rootElementKey,
+                        Modifier,
+                    ) {
+                        QuickSettingsElement(sharedLayout = sharedLayout)
                     }
                 }
 
-                scene(QuickQuickSettings, alwaysCompose = true) {
-                    if (!sharedLayout && sceneState.shouldComposeLiveAxQs()) {
+                scene(QuickQuickSettings) {
+                    if (!sharedLayout) {
                         LaunchedEffect(Unit) { viewModel.onQQSOpen() }
                         // Cannot pass the element modifier in because the top element has a `testTag`
                         // and this would overwrite it.
@@ -1314,19 +1328,6 @@ constructor(
                     Elements.QuickSettingsContent,
                     modifier = Modifier.weight(1f),
                 ) {
-                    // scrollState never changes
-                    LaunchedEffect(Unit) {
-                        snapshotFlow {
-                                viewModel.isQsFullyCollapsed && !panelSwipeActive &&
-                                    (!isSeparateShade || !viewModel.isPanelExpanded)
-                            }
-                            .collect { collapsed ->
-                                if (collapsed) {
-                                    scrollState.scrollTo(0)
-                                }
-                            }
-                    }
-
                     val isListening: () -> Boolean =
                         remember(viewModel, sharedLayout) {
                                 derivedStateOf {
