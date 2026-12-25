@@ -3404,7 +3404,9 @@ public final class ViewRootImpl implements ViewParent,
             removeTraversalBarrier();
             performTraversals(frameTimeNanos);
             if (mFirstFrameDrawn) {
-                ViewCacheManager.getInstance().onTraversalEnd(this);
+                if (ViewCacheManager.isFeatureEnabled()) {
+                    ViewCacheManager.getInstance().onTraversalEnd(this);
+                }
                 mFirstFrameDrawn = false;
             }
         }
