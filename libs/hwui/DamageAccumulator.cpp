@@ -43,6 +43,7 @@ struct DirtyStack {
     // When this frame is pop'd, this rect is mapped through the above transform
     // and applied to the previous (aka parent) frame
     SkRect pendingDirty;
+    float accumulatedAlpha;
     DirtyStack* prev;
     DirtyStack* next;
 };
@@ -53,6 +54,7 @@ DamageAccumulator::DamageAccumulator() {
     // Create a root that we will not pop off
     mHead->prev = mHead;
     mHead->type = TransformNone;
+    mHead->accumulatedAlpha = 1.0f;
 }
 
 static void computeTransformImpl(const DirtyStack* currentFrame, Matrix4* outMatrix) {
@@ -81,17 +83,7 @@ void DamageAccumulator::computeCurrentTransform(Matrix4* outMatrix) const {
 }
 
 float DamageAccumulator::computeCurrentAlpha() const {
-    float alpha = 1.0f;
-    const DirtyStack* frame = mHead;
-    while (frame->prev != frame) {
-        if (frame->type == TransformRenderNode) {
-            const float nodeAlpha = frame->renderNode->properties().getAlpha();
-            if (!std::isfinite(nodeAlpha) || nodeAlpha <= 0.0f) return 0.0f;
-            alpha *= std::min(nodeAlpha, 1.0f);
-        }
-        frame = frame->prev;
-    }
-    return alpha;
+    return mHead->accumulatedAlpha;
 }
 
 void DamageAccumulator::pushCommon() {
@@ -106,15 +98,24 @@ void DamageAccumulator::pushCommon() {
 }
 
 void DamageAccumulator::pushTransform(const RenderNode* transform) {
+    const float parentAlpha = mHead->accumulatedAlpha;
     pushCommon();
     mHead->type = TransformRenderNode;
     mHead->renderNode = transform;
+    const float nodeAlpha = transform->properties().getAlpha();
+    if (!std::isfinite(nodeAlpha) || nodeAlpha <= 0.0f || parentAlpha <= 0.0f) {
+        mHead->accumulatedAlpha = 0.0f;
+    } else {
+        mHead->accumulatedAlpha = parentAlpha * std::min(nodeAlpha, 1.0f);
+    }
 }
 
 void DamageAccumulator::pushTransform(const Matrix4* transform) {
+    const float parentAlpha = mHead->accumulatedAlpha;
     pushCommon();
     mHead->type = TransformMatrix4;
     mHead->matrix4 = transform;
+    mHead->accumulatedAlpha = parentAlpha;
 }
 
 void DamageAccumulator::popTransform() {

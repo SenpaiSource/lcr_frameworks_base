@@ -59,6 +59,8 @@ public final class BackgroundBlurDrawable extends Drawable {
     private final Path mRectPath = new Path();
     private final float[] mTmpRadii = new float[8];
     private final Rect mCanvasClip = new Rect();
+    private final Rect mLastCanvasClip = new Rect();
+    private boolean mHasCanvasClip;
 
     private boolean mVisible = true;
 
@@ -93,7 +95,7 @@ public final class BackgroundBlurDrawable extends Drawable {
             new RenderNode.PositionUpdateListener() {
             @Override
             public boolean needsRenderState() {
-                return true;
+                return mApplyRenderNodeAlpha;
             }
 
             @Override
@@ -142,7 +144,11 @@ public final class BackgroundBlurDrawable extends Drawable {
         canvas.getClipBounds(mCanvasClip);
         if (!mCanvasClip.intersect(getBounds())) mCanvasClip.setEmpty();
         mCanvasClip.offset(-getBounds().left, -getBounds().top);
-        mRenderNode.setClipRect(mCanvasClip);
+        if (!mHasCanvasClip || !mCanvasClip.equals(mLastCanvasClip)) {
+            mRenderNode.setClipRect(mCanvasClip);
+            mLastCanvasClip.set(mCanvasClip);
+            mHasCanvasClip = true;
+        }
         if (mUseDrawableAlphaForTint) {
             final int tintAlpha = mPaint.getAlpha();
             mPaint.setAlpha(Math.round(tintAlpha * getAlpha() / 255f));
@@ -244,6 +250,11 @@ public final class BackgroundBlurDrawable extends Drawable {
     public void setApplyRenderNodeAlpha(boolean apply) {
         if (mApplyRenderNodeAlpha != apply) {
             mApplyRenderNodeAlpha = apply;
+            if (!apply) {
+                mRenderNodeAlpha[0] = 1f;
+            }
+            mRenderNode.removePositionUpdateListener(mPositionUpdateListener);
+            mRenderNode.addPositionUpdateListener(mPositionUpdateListener);
             mAggregator.onBlurDrawableUpdated(this);
             invalidateSelf();
         }
