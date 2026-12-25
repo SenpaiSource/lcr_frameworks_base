@@ -8,9 +8,9 @@ package org.derpfest.display;
 import android.annotation.SystemService;
 import android.content.Context;
 import android.os.RemoteException;
+import android.text.TextUtils;
 import android.util.Slog;
 
-import com.android.internal.util.lunaris.Utils;
 import com.android.internal.util.lunaris.DisplayRefreshRateHelper;
 
 /** @hide */
@@ -63,8 +63,8 @@ public class RefreshRateManager {
             Slog.e(TAG, "Failed to get refresh rate for package. Service is null");
             return -1;
         }
-        if (!Utils.isPackageInstalled(mContext, packageName)) {
-            Slog.e(TAG, "Failed to get refresh rate for package. Package " + packageName + " is unavailable");
+        if (TextUtils.isEmpty(packageName)) {
+            Slog.e(TAG, "Failed to get refresh rate for package. Package name is empty");
             return -1;
         }
         try {
@@ -79,8 +79,8 @@ public class RefreshRateManager {
             Slog.e(TAG, "Failed to set refresh rate for package. Service is null");
             return;
         }
-        if (!Utils.isPackageInstalled(mContext, packageName)) {
-            Slog.e(TAG, "Failed to set refresh rate for package. Package " + packageName + " is unavailable");
+        if (TextUtils.isEmpty(packageName)) {
+            Slog.e(TAG, "Failed to set refresh rate for package. Package name is empty");
             return;
         }
         if (refreshRate > 0f &&
@@ -100,8 +100,8 @@ public class RefreshRateManager {
             Slog.e(TAG, "Failed to unset refresh rate for package. Service is null");
             return;
         }
-        if (!Utils.isPackageInstalled(mContext, packageName)) {
-            Slog.e(TAG, "Failed to unset refresh rate for package. Package " + packageName + " is unavailable");
+        if (TextUtils.isEmpty(packageName)) {
+            Slog.e(TAG, "Failed to unset refresh rate for package. Package name is empty");
             return;
         }
         try {
