@@ -40,7 +40,7 @@ constructor(private val screenCaptureDeviceStateRepository: ScreenCaptureDeviceS
         get() = isLargeScreenScreencaptureEnabled && Flags.largeScreenRecording()
 
     val shouldShowNewRecordingToolbar: Boolean
-        get() = isSmallScreenRecordingEnabled || isLargeScreenRecordingEnabled
+        get() = false
 
     val isMarkupAvailable: Boolean
         get() = Flags.newScreenRecordToolbarMarkup()
