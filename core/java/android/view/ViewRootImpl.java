@@ -2614,6 +2614,10 @@ public final class ViewRootImpl implements ViewParent,
             if (noSizeChange && noConfigOrDisplayChange
                     && mBasePackageName != null
                     && mBasePackageName.startsWith("com.android.launcher")) {
+                setFrame(frame);
+                mTmpFrames.displayFrame.set(displayFrame);
+                mForceNextWindowRelayout = true;
+                mSeqId = seqId > mSeqId ? seqId : mSeqId;
                 mSyncSeqId = seqId;
                 mLastSyncSeqId = mSyncSeqId;
                 reportNextDraw("resized");
