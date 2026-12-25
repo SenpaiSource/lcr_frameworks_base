@@ -893,10 +893,18 @@ class TransitionAnimator(
          * Recalculate the end state and pivot, and if the target has changed, recalibrate the
          * springs.
          */
-        fun maybeUpdateEndState() {
+        fun maybeUpdateEndState(springState: SpringState, currentState: State) {
+            val previousPivot = pivot
             updateEndStateAndPivot()
 
             val (newTargetX, newTargetY) = extractPivotAttributes(endState, pivot)
+            if (pivot != previousPivot) {
+                val (currentX, currentY) = extractPivotAttributes(currentState, pivot)
+                springState.x = currentX
+                springState.y = currentY
+                springX?.setStartValue(currentX)
+                springY?.setStartValue(currentY)
+            }
             if (newTargetX != targetX) {
                 targetX = newTargetX
                 springX?.animateToFinalPosition(targetX)
@@ -1061,7 +1069,7 @@ class TransitionAnimator(
 
             controller.onTransitionAnimationProgress(newState, state.scale, state.scale)
 
-            maybeUpdateEndState()
+            maybeUpdateEndState(state, newState)
         }
 
         val (startX, startY) = extractPivotAttributes(startState, pivot)
