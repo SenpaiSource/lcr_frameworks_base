@@ -269,6 +269,12 @@ internal fun LunarisBarMorphPopup(
     Layout(
         modifier =
             Modifier.fillMaxSize()
+                .lunarisBarDepth(
+                    radius = targetRadiusDp,
+                    alpha = { surfaceAlpha() * scene.heightFraction },
+                ) {
+                    scene.frame
+                }
                 .onGloballyPositioned {
                     view.getLocationOnScreen(screenLocation)
                     scene.screenOffset =

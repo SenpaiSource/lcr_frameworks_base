@@ -231,6 +231,12 @@ internal fun ColorOsPopupMotion(
     Layout(
         modifier =
             Modifier.fillMaxSize()
+                .lunarisBarDepth(
+                    radius = lunarisBarExpandedRadiusDp(settings, popupContent, chipId) * cardScale,
+                    alpha = { surfaceAlpha * revealFraction },
+                ) {
+                    frame
+                }
                 .onGloballyPositioned {
                     view.getLocationOnScreen(screenLocation)
                     screenOffset = Offset(screenLocation[0].toFloat(), screenLocation[1].toFloat())
