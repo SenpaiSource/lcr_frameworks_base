@@ -69,6 +69,7 @@ public class SleepModeTile extends QSTileImpl<BooleanState> {
     private final Icon mIcon = ResourceIcon.get(com.android.internal.R.drawable.ic_sleep);
 
     private final UserSettingObserver mSetting;
+    private final SettingsObserver mSettingsObserver;
 
     private boolean mIsTurningOn = false;
 
@@ -96,8 +97,7 @@ public class SleepModeTile extends QSTileImpl<BooleanState> {
                 handleRefreshState(value);
             }
         };
-        SettingsObserver settingsObserver = new SettingsObserver(mainHandler);
-        settingsObserver.observe();
+        mSettingsObserver = new SettingsObserver(mainHandler);
     }
 
     @Override
@@ -204,6 +204,9 @@ public class SleepModeTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleSetListening(boolean listening) {
+        super.handleSetListening(listening);
+        mSetting.setListening(listening);
+        mSettingsObserver.setListening(listening);
     }
 
     @Override
@@ -212,18 +215,25 @@ public class SleepModeTile extends QSTileImpl<BooleanState> {
     }
 
     private class SettingsObserver extends ContentObserver {
+        private boolean mListening;
+
         SettingsObserver(Handler handler) {
             super(handler);
         }
 
-        void observe() {
+        void setListening(boolean listening) {
+            if (mListening == listening) {
+                return;
+            }
             ContentResolver resolver = mContext.getContentResolver();
-            resolver.registerContentObserver(Settings.Secure.getUriFor(
-                    Settings.Secure.SLEEP_MODE_ENABLED), false, this,
-                    UserHandle.USER_ALL);
-            resolver.registerContentObserver(Settings.Secure.getUriFor(
-                    Settings.Secure.SLEEP_MODE_AUTO_MODE), false, this,
-                    UserHandle.USER_ALL);
+            if (listening) {
+                resolver.registerContentObserver(Settings.Secure.getUriFor(
+                        Settings.Secure.SLEEP_MODE_AUTO_MODE), false, this,
+                        UserHandle.USER_ALL);
+            } else {
+                resolver.unregisterContentObserver(this);
+            }
+            mListening = listening;
         }
 
         @Override
