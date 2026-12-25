@@ -122,6 +122,7 @@ public class UdfpsAnimation extends ImageView {
     private boolean mAnimationLoading;
     private volatile boolean mDestroyed;
     private String mAnimationPackage;
+    private boolean mDisabledByUser;
     private boolean mReloadAnimation = true;
     private volatile int mAnimationLoadGeneration;
 
@@ -202,6 +203,7 @@ public class UdfpsAnimation extends ImageView {
                 Settings.Secure.getUriFor(UdfpsThemes.SETTING), false, mSettingsObserver,
                 UserHandle.USER_ALL);
         for (String setting : new String[] {
+                Settings.System.UDFPS_ANIM_ENABLED,
                 Settings.System.UDFPS_ANIM_SIZE, Settings.System.UDFPS_ANIM_OFFSET}) {
             mContext.getContentResolver().registerContentObserver(
                     Settings.System.getUriFor(setting), false, mSettingsObserver,
@@ -254,7 +256,9 @@ public class UdfpsAnimation extends ImageView {
     private void updateAnimationStyle() {
         if (mDestroyed) return;
 
-        final String overlay = UdfpsThemes.overlayPackage(mContext,
+        mDisabledByUser = Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.UDFPS_ANIM_ENABLED, 1, UserHandle.USER_CURRENT) == 0;
+        final String overlay = mDisabledByUser ? null : UdfpsThemes.overlayPackage(mContext,
                 UdfpsThemes.CATEGORY_ANIMATION);
         if (!mReloadAnimation && Objects.equals(overlay, mAnimationPackage)) return;
 
@@ -326,6 +330,10 @@ public class UdfpsAnimation extends ImageView {
 
     public boolean isAnimationEnabled() {
         return mAnimationLoading || mFrames != null;
+    }
+
+    public boolean isDisabledByUser() {
+        return mDisabledByUser;
     }
 
     private void startFrames() {

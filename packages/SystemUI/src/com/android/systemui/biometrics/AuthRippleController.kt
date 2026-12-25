@@ -353,7 +353,8 @@ constructor(
             override fun onFingerDown() {
                 // only show dwell ripple for device entry
                 if (keyguardUpdateMonitor.isFingerprintDetectionRunning &&
-                        udfpsController?.isAnimationEnabled() != true) {
+                        udfpsController?.isAnimationEnabled() != true &&
+                        udfpsController?.isAnimationDisabledByUser() == false) {
                     if (SceneContainerFlag.isEnabled) {
                         authRippleInteractor.sendAuthRippleEvent(
                             AuthRippleInteractor.AuthRippleEvent.PulseOut
