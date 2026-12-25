@@ -405,6 +405,14 @@ constructor(
                         }
                     }
             }
+            launch {
+                snapshotFlow { viewModel.isQsFullyCollapsed }
+                    .collect { collapsed ->
+                        if (collapsed) {
+                            scrollState.scrollTo(0)
+                        }
+                    }
+            }
         }
 
         SceneTransitionLayout(
@@ -412,12 +420,12 @@ constructor(
             modifier = Modifier.fillMaxSize(),
             debugName = "QuickSettings",
         ) {
-            scene(QuickSettings, alwaysCompose = true) {
+            scene(QuickSettings) {
                 LaunchedEffect(Unit) { viewModel.onQSOpen() }
                 Element(QuickSettings.rootElementKey, Modifier) { QuickSettingsElement() }
             }
 
-            scene(QuickQuickSettings, alwaysCompose = true) {
+            scene(QuickQuickSettings) {
                 LaunchedEffect(Unit) { viewModel.onQQSOpen() }
                 // Cannot pass the element modifier in because the top element has a `testTag`
                 // and this would overwrite it.
@@ -840,16 +848,6 @@ constructor(
         ) {
             if (viewModel.isQsEnabled) {
                 Element(Elements.QuickSettingsContent, modifier = Modifier.weight(1f)) {
-                    // scrollState never changes
-                    LaunchedEffect(Unit) {
-                        snapshotFlow { viewModel.isQsFullyCollapsed }
-                            .collect { collapsed ->
-                                if (collapsed) {
-                                    scrollState.scrollTo(0)
-                                }
-                            }
-                    }
-
                     Column(
                         modifier =
                             Modifier.fillMaxSize()
