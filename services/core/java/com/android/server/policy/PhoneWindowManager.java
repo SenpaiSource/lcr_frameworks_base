@@ -3573,9 +3573,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
             mThreeFingersSwipeAction = threeFingersSwipeAction;
             if (mThreeFingersSwipeAction != Action.NOTHING && !mThreeFingersSwipeHasAction) {
                 mThreeFingersSwipeHasAction = true;
-                mWindowManagerFuncs.registerPointerEventListener(mThreeFingersSwipe, DEFAULT_DISPLAY);
+                mThreeFingersSwipe.start();
             } else if (mThreeFingersSwipeAction == Action.NOTHING && mThreeFingersSwipeHasAction) {
-                mWindowManagerFuncs.unregisterPointerEventListener(mThreeFingersSwipe, DEFAULT_DISPLAY);
+                mThreeFingersSwipe.stop();
                 mThreeFingersSwipeHasAction = false;
             }
             try {
