@@ -544,6 +544,7 @@ internal fun LunarisBarPopupMotion(
     Layout(
         modifier =
             Modifier.fillMaxSize()
+                .lunarisBarDepth(radius, alpha = { surfaceAlpha * heightFraction }) { frame }
                 .onGloballyPositioned {
                     val location = IntArray(2)
                     view.getLocationOnScreen(location)

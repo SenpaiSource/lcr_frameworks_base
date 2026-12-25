@@ -307,6 +307,12 @@ internal fun LunarisBarConnectPopup(
             contentAlignment = AbsoluteAlignment.TopLeft,
             modifier =
                 Modifier.fillMaxSize()
+                    .lunarisBarDepth(
+                        radius = ExpandedRadius,
+                        alpha = { motion.surfaceAlpha.value * motion.height.value },
+                    ) {
+                        motion.geometry?.let { motion.frame(it) } ?: Rect.Zero
+                    }
                     .graphicsLayer {
                         val geometry = motion.geometry
                         if (geometry == null) {
