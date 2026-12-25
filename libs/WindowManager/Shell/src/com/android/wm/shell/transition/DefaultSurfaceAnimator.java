@@ -194,8 +194,11 @@ public class DefaultSurfaceAnimator implements Runnable {
     private static class DefaultAnimationAdapter extends AnimationAdapter {
         final float[] mMatrix = new float[9];
         final float[] mPrevMatrix = new float[9];
+        boolean mPrevMatrixInitialized = false;
+        boolean mPrevMatrixIsIdentity = false;
         float mPrevAlpha = Float.NaN;
         final Rect mPrevAnimClipRect = new Rect();
+        boolean mAnimClipRectApplied = false;
         boolean mCornerRadiusApplied = false;
         @NonNull final Animation mAnim;
         @Nullable final Point mPosition;
@@ -232,13 +235,19 @@ public class DefaultSurfaceAnimator implements Runnable {
             final SurfaceControl leash = mLeash;
             transformation.clear();
             mAnim.getTransformation(currentPlayTime, transformation);
+            final android.graphics.Matrix matrix = transformation.getMatrix();
             if (mPosition != null) {
-                transformation.getMatrix().postTranslate(mPosition.x, mPosition.y);
+                matrix.postTranslate(mPosition.x, mPosition.y);
             }
-            transformation.getMatrix().getValues(mMatrix);
-            if (!Arrays.equals(mMatrix, mPrevMatrix)) {
-                t.setMatrix(leash, transformation.getMatrix(), mMatrix);
-                System.arraycopy(mMatrix, 0, mPrevMatrix, 0, 9);
+            final boolean isIdentity = matrix.isIdentity();
+            if (!mPrevMatrixInitialized || !isIdentity || !mPrevMatrixIsIdentity) {
+                matrix.getValues(mMatrix);
+                if (!mPrevMatrixInitialized || !Arrays.equals(mMatrix, mPrevMatrix)) {
+                    t.setMatrix(leash, matrix, mMatrix);
+                    System.arraycopy(mMatrix, 0, mPrevMatrix, 0, 9);
+                    mPrevMatrixInitialized = true;
+                    mPrevMatrixIsIdentity = isIdentity;
+                }
             }
             final float alpha = transformation.getAlpha();
             if (alpha != mPrevAlpha) {
@@ -272,9 +281,10 @@ public class DefaultSurfaceAnimator implements Runnable {
                     }
                     needCrop = true;
                 }
-                if (needCrop && !mAnimClipRect.equals(mPrevAnimClipRect)) {
+                if (needCrop && (!mAnimClipRectApplied || !mAnimClipRect.equals(mPrevAnimClipRect))) {
                     t.setWindowCrop(leash, mAnimClipRect);
                     mPrevAnimClipRect.set(mAnimClipRect);
+                    mAnimClipRectApplied = true;
                 }
             }
         }
