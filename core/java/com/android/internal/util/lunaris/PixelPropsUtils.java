@@ -146,50 +146,28 @@ public final class PixelPropsUtils {
     public static synchronized void init(Context context) {
         if (sInitialized || Process.isIsolated() || context == null) return;
         sInitialized = true;
-        registerSpoofSettingsObserver(context);
+        loadSpoofSettings(context);
     }
 
-    private static void registerSpoofSettingsObserver(Context context) {
+    private static void loadSpoofSettings(Context context) {
         final Context appContext = context.getApplicationContext();
         final ContentResolver cr = (appContext != null ? appContext : context).getContentResolver();
-        final Runnable refresh = () -> {
-            try {
-                sPhotosSpoofEnabled = Settings.Secure.getInt(
-                        cr, Settings.Secure.PI_PHOTOS_SPOOF, 1) == 1;
-                sSnapchatSpoofEnabled = Settings.Secure.getInt(
-                        cr, Settings.Secure.PI_SNAPCHAT_SPOOF, 0) == 1;
-                sPixelPropsSpoofEnabled = Settings.Secure.getInt(
-                        cr, Settings.Secure.PI_PP_SPOOF, 1) == 1;
-                final String rawTargets = Settings.Secure.getString(cr, PI_PP_TARGETS_KEY);
-                sPpTargets = (rawTargets == null)
-                        ? new ArraySet<>(PixelDeviceRepository.DEFAULT_PP_TARGETS)
-                        : rawTargets.isEmpty() ? new ArraySet<>()
-                                : new ArraySet<>(Arrays.asList(rawTargets.split(",")));
-                sPpModel = Settings.Secure.getString(cr, PI_PP_MODEL_KEY);
-            } catch (Throwable t) {
-                // Settings provider not ready yet; cache stays at safe defaults
-            }
-        };
         try {
-            final android.database.ContentObserver observer =
-                    new android.database.ContentObserver(null) {
-                @Override
-                public void onChange(boolean selfChange) { refresh.run(); }
-            };
-            cr.registerContentObserver(
-                    Settings.Secure.getUriFor(Settings.Secure.PI_PHOTOS_SPOOF), false, observer);
-            cr.registerContentObserver(
-                    Settings.Secure.getUriFor(Settings.Secure.PI_SNAPCHAT_SPOOF), false, observer);
-            cr.registerContentObserver(
-                    Settings.Secure.getUriFor(Settings.Secure.PI_PP_SPOOF), false, observer);
-            cr.registerContentObserver(
-                    Settings.Secure.getUriFor(PI_PP_TARGETS_KEY), false, observer);
-            cr.registerContentObserver(
-                    Settings.Secure.getUriFor(PI_PP_MODEL_KEY), false, observer);
+            sPhotosSpoofEnabled = Settings.Secure.getInt(
+                    cr, Settings.Secure.PI_PHOTOS_SPOOF, 1) == 1;
+            sSnapchatSpoofEnabled = Settings.Secure.getInt(
+                    cr, Settings.Secure.PI_SNAPCHAT_SPOOF, 0) == 1;
+            sPixelPropsSpoofEnabled = Settings.Secure.getInt(
+                    cr, Settings.Secure.PI_PP_SPOOF, 1) == 1;
+            final String rawTargets = Settings.Secure.getString(cr, PI_PP_TARGETS_KEY);
+            sPpTargets = (rawTargets == null)
+                    ? new ArraySet<>(PixelDeviceRepository.DEFAULT_PP_TARGETS)
+                    : rawTargets.isEmpty() ? new ArraySet<>()
+                            : new ArraySet<>(Arrays.asList(rawTargets.split(",")));
+            sPpModel = Settings.Secure.getString(cr, PI_PP_MODEL_KEY);
         } catch (Throwable t) {
-            // Observer registration failed; cached defaults remain
+            // Settings provider not ready yet; cache stays at safe defaults
         }
-        refresh.run();
     }
 
     private static boolean isGoogleCameraPackage(String packageName) {
