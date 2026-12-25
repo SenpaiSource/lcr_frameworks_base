@@ -59,13 +59,8 @@ public class StackScrollAlgorithm {
     private static final SourceType STACK_SCROLL_ALGO = SourceType.from("StackScrollAlgorithm");
     private final ViewGroup mHostView;
     private final LockscreenNotificationStack mLockscreenNotificationStack;
-<<<<<<< HEAD
-||||||| parent of e50ed502b761 (SystemUI: Enhance Modular QS split notification shade layout and stacking)
-    @Nullable
-=======
     private final SeparateShadeNotificationStack mSeparateShadeNotificationStack;
     @Nullable
->>>>>>> e50ed502b761 (SystemUI: Enhance Modular QS split notification shade layout and stacking)
     private final HeadsUpAnimator mHeadsUpAnimator;
 
     private float mPaddingBetweenElements;
