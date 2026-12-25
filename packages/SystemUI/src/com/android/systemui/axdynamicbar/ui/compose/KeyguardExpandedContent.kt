@@ -731,12 +731,18 @@ private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActio
         (remainingMs.toFloat() / event.originalDurationMs).coerceIn(0f, 1f)
     else 0f
 
-    val pulseTransition = rememberInfiniteTransition(label = "timer_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f, targetValue = if (remainingMs < 10_000L) 1.06f else 1f,
-        animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
-        label = "timer_pulse_scale",
-    )
+    val shouldPulse = !event.isPaused && remainingMs in 1L until 10_000L
+    val pulseScaleState = if (shouldPulse) {
+        val pulseTransition = rememberInfiniteTransition(label = "timer_pulse")
+        pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
+            label = "timer_pulse_scale",
+        )
+    } else {
+        null
+    }
 
     KeyguardPanelSurface { Column(
         modifier = Modifier
@@ -765,7 +771,11 @@ private fun KeyguardTimerPanel(event: IslandEvent.Timer, interactor: IslandActio
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(SizeAlbumLg)
-                .graphicsLayer { scaleX = pulseScale; scaleY = pulseScale },
+                .graphicsLayer {
+                    val s = pulseScaleState?.value ?: 1f
+                    scaleX = s
+                    scaleY = s
+                },
         ) {
             ProgressRing(
                 progress = elapsedFraction,
