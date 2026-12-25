@@ -1,0 +1,514 @@
+/*
+ * Copyright (C) 2026 Lunaris CLO
+ * SPDX-License-Identifier: Apache-2.0
+ */
+package com.android.systemui.lunaris
+
+import android.content.Context
+import android.content.res.Configuration
+import android.database.ContentObserver
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Handler
+import android.os.UserHandle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import com.android.systemui.CoreStartable
+import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.statusbar.policy.ConfigurationController
+import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Lightweight Screen Shade / Anti-Peeping overlay controller.
+ * Attaches zero windows and consumes zero resources when disabled.
+ */
+@SysUISingleton
+class AntiPeepController
+@Inject
+constructor(
+    @Application private val context: Context,
+    @Main private val mainHandler: Handler,
+    private val configurationController: ConfigurationController,
+) : CoreStartable, ConfigurationController.ConfigurationListener {
+
+    private val wm = context.getSystemService(WindowManager::class.java)
+    private val density = context.resources.displayMetrics.density
+
+    private var attached = false
+    private var enabled = false
+    private var opacity = DEFAULT_OPACITY
+    private var topRatio = DEFAULT_TOP_RATIO
+    private var bottomRatio = DEFAULT_BOTTOM_RATIO
+    private var exitXRatio = DEFAULT_EXIT_X_RATIO
+    private var exitYRatio = DEFAULT_EXIT_Y_RATIO
+
+    private var topShade: View? = null
+    private var bottomShade: View? = null
+    private var topHandle: View? = null
+    private var bottomHandle: View? = null
+    private var exitButton: View? = null
+
+    private val observer =
+        object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                readSettings()
+                if (enabled) {
+                    if (!attached) show() else updateLayout()
+                } else {
+                    hide()
+                }
+            }
+        }
+
+    override fun start() {
+        val resolver = context.contentResolver
+        listOf(
+            KEY_ENABLED,
+            KEY_OPACITY,
+            KEY_TOP_RATIO,
+            KEY_BOTTOM_RATIO,
+            KEY_EXIT_X_RATIO,
+            KEY_EXIT_Y_RATIO,
+        ).forEach { key ->
+            resolver.registerContentObserver(
+                Settings.System.getUriFor(key),
+                false,
+                observer,
+                UserHandle.USER_ALL,
+            )
+        }
+        configurationController.addCallback(this)
+        readSettings()
+        if (enabled) show()
+    }
+
+    override fun onConfigChanged(newConfig: Configuration) {
+        if (attached) updateLayout()
+    }
+
+    private fun readSettings() {
+        val cr = context.contentResolver
+        enabled = Settings.System.getIntForUser(cr, KEY_ENABLED, 0, UserHandle.USER_CURRENT) == 1
+        opacity = Settings.System.getIntForUser(
+            cr,
+            KEY_OPACITY,
+            DEFAULT_OPACITY,
+            UserHandle.USER_CURRENT,
+        ).coerceIn(10, 95)
+        topRatio = Settings.System.getFloatForUser(
+            cr,
+            KEY_TOP_RATIO,
+            DEFAULT_TOP_RATIO,
+            UserHandle.USER_CURRENT,
+        ).coerceIn(0.05f, 0.80f)
+        bottomRatio = Settings.System.getFloatForUser(
+            cr,
+            KEY_BOTTOM_RATIO,
+            DEFAULT_BOTTOM_RATIO,
+            UserHandle.USER_CURRENT,
+        ).coerceIn(topRatio + MIN_GAP_RATIO, 0.95f)
+        exitXRatio = Settings.System.getFloatForUser(
+            cr,
+            KEY_EXIT_X_RATIO,
+            DEFAULT_EXIT_X_RATIO,
+            UserHandle.USER_CURRENT,
+        ).coerceIn(0.05f, 0.95f)
+        exitYRatio = Settings.System.getFloatForUser(
+            cr,
+            KEY_EXIT_Y_RATIO,
+            DEFAULT_EXIT_Y_RATIO,
+            UserHandle.USER_CURRENT,
+        ).coerceIn(0.06f, 0.92f)
+    }
+
+    private fun saveFloat(key: String, value: Float) {
+        Settings.System.putFloatForUser(
+            context.contentResolver,
+            key,
+            value,
+            UserHandle.USER_CURRENT,
+        )
+    }
+
+    private fun saveInt(key: String, value: Int) {
+        Settings.System.putIntForUser(
+            context.contentResolver,
+            key,
+            value,
+            UserHandle.USER_CURRENT,
+        )
+    }
+
+    private fun screenWidth(): Int = wm?.maximumWindowMetrics?.bounds?.width()
+        ?: context.resources.displayMetrics.widthPixels
+
+    private fun screenHeight(): Int = wm?.maximumWindowMetrics?.bounds?.height()
+        ?: context.resources.displayMetrics.heightPixels
+
+    private fun shadeColor(): Int {
+        val alpha = ((opacity / 100f) * 255f).roundToInt().coerceIn(25, 242)
+        return Color.argb(alpha, 0, 0, 0)
+    }
+
+    private fun shadeParams(y: Int, h: Int): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            h.coerceAtLeast(1),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.y = y
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            title = "AntiPeepShade"
+        }
+
+    private fun interactiveParams(x: Int, y: Int, w: Int, h: Int): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            w,
+            h,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            privateFlags = privateFlags or WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
+            title = "AntiPeepControl"
+        }
+
+    private fun show() {
+        val manager = wm ?: return
+        if (attached) return
+
+        val topView = View(context).apply { setBackgroundColor(shadeColor()) }
+        val bottomView = View(context).apply { setBackgroundColor(shadeColor()) }
+
+        val hW = dp(56)
+        val hH = dp(28)
+        val tHandle = createHandleView(isTop = true)
+        val bHandle = createHandleView(isTop = false)
+        val exitBtn = createExitButton()
+
+        val sh = screenHeight()
+        val sw = screenWidth()
+        val topY = (topRatio * sh).roundToInt()
+        val bottomY = (bottomRatio * sh).roundToInt()
+
+        runCatching {
+            manager.addView(topView, shadeParams(0, topY))
+            manager.addView(bottomView, shadeParams(bottomY, sh - bottomY))
+            manager.addView(tHandle, interactiveParams((sw - hW) - dp(24), topY - hH, hW, hH))
+            manager.addView(bHandle, interactiveParams((sw - hW) - dp(24), bottomY, hW, hH))
+            val btnSize = dp(44)
+            val ex = (exitXRatio * sw - btnSize / 2f).roundToInt().coerceIn(dp(8), sw - btnSize - dp(8))
+            val ey = (exitYRatio * sh - btnSize / 2f).roundToInt().coerceIn(dp(24), sh - btnSize - dp(24))
+            manager.addView(exitBtn, interactiveParams(ex, ey, btnSize, btnSize))
+            topShade = topView
+            bottomShade = bottomView
+            topHandle = tHandle
+            bottomHandle = bHandle
+            exitButton = exitBtn
+            attached = true
+        }.onFailure {
+            listOf(topView, bottomView, tHandle, bHandle, exitBtn).forEach {
+                runCatching { manager.removeViewImmediate(it) }
+            }
+        }
+    }
+
+    private fun hide() {
+        if (!attached) return
+        val manager = wm ?: return
+        listOf(topShade, bottomShade, topHandle, bottomHandle, exitButton).forEach { view ->
+            if (view != null) {
+                runCatching { manager.removeViewImmediate(view) }
+            }
+        }
+        topShade = null
+        bottomShade = null
+        topHandle = null
+        bottomHandle = null
+        exitButton = null
+        attached = false
+    }
+
+    private fun updateLayout() {
+        val manager = wm ?: return
+        if (!attached) return
+        val sw = screenWidth()
+        val sh = screenHeight()
+        val topY = (topRatio * sh).roundToInt()
+        val bottomY = (bottomRatio * sh).roundToInt()
+        val hW = dp(56)
+        val hH = dp(28)
+        val btnSize = dp(44)
+        val color = shadeColor()
+
+        topShade?.let {
+            it.setBackgroundColor(color)
+            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
+                y = 0
+                height = topY.coerceAtLeast(1)
+            }
+            runCatching { manager.updateViewLayout(it, lp) }
+        }
+        bottomShade?.let {
+            it.setBackgroundColor(color)
+            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
+                y = bottomY
+                height = (sh - bottomY).coerceAtLeast(1)
+            }
+            runCatching { manager.updateViewLayout(it, lp) }
+        }
+        topHandle?.let {
+            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
+                x = (sw - hW) - dp(24)
+                y = (topY - hH).coerceAtLeast(0)
+            }
+            runCatching { manager.updateViewLayout(it, lp) }
+        }
+        bottomHandle?.let {
+            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
+                x = (sw - hW) - dp(24)
+                y = bottomY.coerceAtMost(sh - hH)
+            }
+            runCatching { manager.updateViewLayout(it, lp) }
+        }
+        exitButton?.let {
+            val ex = (exitXRatio * sw - btnSize / 2f).roundToInt().coerceIn(dp(8), sw - btnSize - dp(8))
+            val ey = (exitYRatio * sh - btnSize / 2f).roundToInt().coerceIn(dp(24), sh - btnSize - dp(24))
+            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
+                x = ex
+                y = ey
+            }
+            runCatching { manager.updateViewLayout(it, lp) }
+        }
+    }
+
+    private fun createHandleView(isTop: Boolean): View {
+        val view = HandleTabView(context, isTop)
+        var startRawX = 0f
+        var startRawY = 0f
+        var startTop = 0f
+        var startBottom = 0f
+        var startOpacity = 0
+
+        view.setOnTouchListener { _, event ->
+            val sh = screenHeight().toFloat().coerceAtLeast(1f)
+            val sw = screenWidth().toFloat().coerceAtLeast(1f)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startTop = topRatio
+                    startBottom = bottomRatio
+                    startOpacity = opacity
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dyRatio = (event.rawY - startRawY) / sh
+                    val dxRatio = (event.rawX - startRawX) / sw
+                    if (abs(event.rawX - startRawX) > abs(event.rawY - startRawY) * 1.4f) {
+                        // Horizontal drag adjusts transparency smoothly
+                        opacity = (startOpacity + (dxRatio * 90f).roundToInt()).coerceIn(10, 95)
+                    } else if (isTop) {
+                        topRatio = (startTop + dyRatio).coerceIn(0.05f, bottomRatio - MIN_GAP_RATIO)
+                    } else {
+                        bottomRatio = (startBottom + dyRatio).coerceIn(topRatio + MIN_GAP_RATIO, 0.95f)
+                    }
+                    updateLayout()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    saveFloat(KEY_TOP_RATIO, topRatio)
+                    saveFloat(KEY_BOTTOM_RATIO, bottomRatio)
+                    saveInt(KEY_OPACITY, opacity)
+                    true
+                }
+                else -> false
+            }
+        }
+        return view
+    }
+
+    private fun createExitButton(): View {
+        val view = ExitButtonView(context)
+        var startRawX = 0f
+        var startRawY = 0f
+        var startX = 0f
+        var startY = 0f
+        var moved = false
+        val touchSlop = dp(8)
+
+        view.setOnTouchListener { _, event ->
+            val sw = screenWidth().toFloat().coerceAtLeast(1f)
+            val sh = screenHeight().toFloat().coerceAtLeast(1f)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startX = exitXRatio
+                    startY = exitYRatio
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startRawX
+                    val dy = event.rawY - startRawY
+                    if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        moved = true
+                    }
+                    if (moved) {
+                        exitXRatio = (startX + dx / sw).coerceIn(0.06f, 0.94f)
+                        exitYRatio = (startY + dy / sh).coerceIn(0.06f, 0.92f)
+                        updateLayout()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        saveFloat(KEY_EXIT_X_RATIO, exitXRatio)
+                        saveFloat(KEY_EXIT_Y_RATIO, exitYRatio)
+                    } else {
+                        saveInt(KEY_ENABLED, 0)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+        return view
+    }
+
+    private fun dp(v: Int): Int = (v * density).roundToInt()
+
+    /** Compact rounded tab with a 4-way diamond drag icon matching the Screen Shade UI. */
+    private class HandleTabView(context: Context, isTop: Boolean) : View(context) {
+        private val d = context.resources.displayMetrics.density
+        private val bg = GradientDrawable().apply {
+            setColor(Color.argb(215, 28, 30, 36))
+            val r = 14f * d
+            cornerRadii = if (isTop) {
+                floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            } else {
+                floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+            }
+        }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        private val path = Path()
+
+        init {
+            background = bg
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val o = 6.5f * d
+            val w = 2.6f * d
+            // 4-way tiny diamond arrows
+            path.reset()
+            // Up
+            path.moveTo(cx, cy - o)
+            path.lineTo(cx - w, cy - o + w)
+            path.lineTo(cx + w, cy - o + w)
+            path.close()
+            // Down
+            path.moveTo(cx, cy + o)
+            path.lineTo(cx - w, cy + o - w)
+            path.lineTo(cx + w, cy + o - w)
+            path.close()
+            // Left
+            path.moveTo(cx - o, cy)
+            path.lineTo(cx - o + w, cy - w)
+            path.lineTo(cx - o + w, cy + w)
+            path.close()
+            // Right
+            path.moveTo(cx + o, cy)
+            path.lineTo(cx + o - w, cy - w)
+            path.lineTo(cx + o - w, cy + w)
+            path.close()
+            canvas.drawPath(path, paint)
+        }
+    }
+
+    /** Movable circular exit button matching the top-right exit icon. */
+    private class ExitButtonView(context: Context) : View(context) {
+        private val d = context.resources.displayMetrics.density
+        private val bg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(220, 32, 35, 42))
+            setStroke((1f * d).roundToInt(), Color.argb(90, 255, 255, 255))
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 1.9f * d
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        init {
+            background = bg
+            contentDescription = "Exit Anti-Peeping"
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val s = 7.5f * d
+            // Door outline on left + right-pointing exit arrow
+            canvas.drawLine(cx - s, cy - s, cx + s * 0.1f, cy - s, strokePaint)
+            canvas.drawLine(cx - s, cy - s, cx - s, cy + s, strokePaint)
+            canvas.drawLine(cx - s, cy + s, cx + s * 0.1f, cy + s, strokePaint)
+            canvas.drawLine(cx - s * 0.35f, cy, cx + s, cy, strokePaint)
+            canvas.drawLine(cx + s * 0.45f, cy - s * 0.55f, cx + s, cy, strokePaint)
+            canvas.drawLine(cx + s * 0.45f, cy + s * 0.55f, cx + s, cy, strokePaint)
+        }
+    }
+
+    companion object {
+        const val KEY_ENABLED = "anti_peep_enabled"
+        const val KEY_OPACITY = "anti_peep_opacity"
+        const val KEY_TOP_RATIO = "anti_peep_top_ratio"
+        const val KEY_BOTTOM_RATIO = "anti_peep_bottom_ratio"
+        const val KEY_EXIT_X_RATIO = "anti_peep_exit_x_ratio"
+        const val KEY_EXIT_Y_RATIO = "anti_peep_exit_y_ratio"
+
+        const val DEFAULT_OPACITY = 75
+        const val DEFAULT_TOP_RATIO = 0.62f
+        const val DEFAULT_BOTTOM_RATIO = 0.80f
+        const val DEFAULT_EXIT_X_RATIO = 0.84f
+        const val DEFAULT_EXIT_Y_RATIO = 0.12f
+        private const val MIN_GAP_RATIO = 0.10f
+    }
+}
