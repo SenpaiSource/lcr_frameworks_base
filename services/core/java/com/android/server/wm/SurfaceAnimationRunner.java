@@ -180,9 +180,15 @@ class SurfaceAnimationRunner {
                 }
                 mSurfaceAnimationHandler.post(() -> {
                     anim.mAnim.cancel();
-                    mChoreographer.removeVsyncCallback(CALLBACK_TRAVERSAL,
-                            mApplyTransactionRunnable);
-                    applyTransaction(-1);
+                    final boolean noRunningAnims;
+                    synchronized (mLock) {
+                        noRunningAnims = mRunningAnimations.isEmpty();
+                    }
+                    if (noRunningAnims && mApplyScheduled) {
+                        mChoreographer.removeVsyncCallback(CALLBACK_TRAVERSAL,
+                                mApplyTransactionRunnable);
+                        applyTransaction(-1);
+                    }
                 });
             }
         }
