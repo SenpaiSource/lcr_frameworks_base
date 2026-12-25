@@ -7891,6 +7891,11 @@ public final class Settings {
         public static final String LOCKSCREEN_ENABLE_POWER_MENU = "lockscreen_enable_power_menu";
 
         /**
+         * @hide
+         */
+        public static final String UDFPS_ANIM_ENABLED = "udfps_anim_enabled";
+
+        /**
          * UDFPS animation size (scale 0-100, where 50 = 100% default size)
          * @hide
          */
