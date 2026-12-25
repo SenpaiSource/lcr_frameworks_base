@@ -74,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asComposePath
@@ -144,36 +146,45 @@ private fun EqualizerBars(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val h1: Float
-    val h2: Float
-    val h3: Float
-    if (isPlaying) {
+    val qsMotion = LocalLunarisQsElementMotion.current
+    val isPanelVisible by remember(qsMotion) {
+        derivedStateOf { qsMotion == null || qsMotion.expansion() > 0.05f }
+    }
+    val animateBars = isPlaying && isPanelVisible
+    val h1: () -> Float
+    val h2: () -> Float
+    val h3: () -> Float
+    if (animateBars) {
         val inf = rememberInfiniteTransition(label = "eq")
-        h1 = inf.animateFloat(
+        val s1 = inf.animateFloat(
             initialValue = 0.30f, targetValue = 1.00f,
             animationSpec = infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "b1",
-        ).value
-        h2 = inf.animateFloat(
+        )
+        val s2 = inf.animateFloat(
             initialValue = 0.80f, targetValue = 0.35f,
             animationSpec = infiniteRepeatable(tween(450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "b2",
-        ).value
-        h3 = inf.animateFloat(
+        )
+        val s3 = inf.animateFloat(
             initialValue = 0.50f, targetValue = 0.90f,
             animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "b3",
-        ).value
+        )
+        h1 = { s1.value }
+        h2 = { s2.value }
+        h3 = { s3.value }
     } else {
-        h1 = 0.30f
-        h2 = 0.80f
-        h3 = 0.50f
+        h1 = { 0.30f }
+        h2 = { 0.80f }
+        h3 = { 0.50f }
     }
     val alpha by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = tween(300),
         label = "eq_alpha",
     )
+    val barOrigin = TransformOrigin(0.5f, 1f)
     Row(
         modifier = modifier
             .graphicsLayer { this.alpha = alpha }
@@ -185,7 +196,11 @@ private fun EqualizerBars(
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .fillMaxHeight(h)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleY = h()
+                        transformOrigin = barOrigin
+                    }
                     .clip(RoundedCornerShape(2.dp))
                     .background(color),
             )

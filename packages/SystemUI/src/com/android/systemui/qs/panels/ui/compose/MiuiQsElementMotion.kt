@@ -455,13 +455,18 @@ private fun Modifier.miuiQsElementMotionLayer(
             }
         }
         if (motion.interacting && !resetNow) return@LaunchedEffect
+        val alreadyAtTarget =
+            appearanceProgress.value == target &&
+                horizontal.value == target &&
+                vertical.value == target &&
+                !appearanceProgress.isRunning &&
+                !horizontal.isRunning &&
+                !vertical.isRunning
         if (resetNow) {
-            snapProgress(target)
-        } else if (ready &&
-            (appearanceProgress.value != target || horizontal.value != target ||
-            vertical.value != target || appearanceProgress.isRunning ||
-            horizontal.isRunning || vertical.isRunning)
-        ) {
+            if (!alreadyAtTarget) {
+                snapProgress(target)
+            }
+        } else if (ready && !alreadyAtTarget) {
             delaying = true
             try {
                 val revealing = target == 1f
