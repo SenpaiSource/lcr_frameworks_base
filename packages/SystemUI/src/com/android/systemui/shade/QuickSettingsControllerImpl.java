@@ -2684,8 +2684,14 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         }
         if (!useSpring) {
             animator.addUpdateListener(animation -> {
-                setQsOverscroll(overscroll * (1f - animation.getAnimatedFraction()));
-                setExpansionHeight((Float) animation.getAnimatedValue());
+                mBatchingQsExpansionUpdates = true;
+                try {
+                    setQsOverscroll(overscroll * (1f - animation.getAnimatedFraction()));
+                    setExpansionHeight((Float) animation.getAnimatedValue());
+                } finally {
+                    mBatchingQsExpansionUpdates = false;
+                    updateQsFrameTranslation();
+                }
             });
         }
         animator.addListener(new AnimatorListenerAdapter() {

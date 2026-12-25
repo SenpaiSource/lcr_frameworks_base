@@ -229,17 +229,26 @@ object QSTileIconShapes {
         } catch (_: RuntimeException) {
             PathParser.createPathFromPathData(PATH_BY_KEY[DEFAULT_KEY]!!)
         }
+        @Volatile private var cachedSize: Size = Size.Unspecified
+        @Volatile private var cachedOutline: Outline? = null
 
         override fun createOutline(
             size: Size,
             layoutDirection: LayoutDirection,
             density: Density,
         ): Outline {
+            val existing = cachedOutline
+            if (existing != null && cachedSize == size) {
+                return existing
+            }
             val scaled = android.graphics.Path(basePath)
             val matrix = Matrix()
             matrix.setScale(size.width / 100f, size.height / 100f)
             scaled.transform(matrix)
-            return Outline.Generic(scaled.asComposePath())
+            val outline = Outline.Generic(scaled.asComposePath())
+            cachedSize = size
+            cachedOutline = outline
+            return outline
         }
     }
 }
