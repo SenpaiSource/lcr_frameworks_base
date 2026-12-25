@@ -68,6 +68,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +95,7 @@ import com.android.systemui.ActivityIntentHelper
 import com.android.systemui.Dependency
 import com.android.systemui.media.dialog.MediaOutputDialogReceiver
 import com.android.systemui.plugins.ActivityStarter
+import com.android.systemui.qs.composefragment.LocalQsPanelVisible
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CustomColorScheme
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.policy.KeyguardStateController
@@ -181,18 +184,30 @@ private fun IosMusicPlayerContent(
         else                                  -> Icons.Filled.Smartphone
     }
 
-    // Pulsing icon alpha when playing
-    val infiniteTransition = rememberInfiniteTransition(label = "audio_pulse")
-    val alphaAnim by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "audio_pulse_alpha",
-    )
-    val iconAlpha = if (mediaState.isPlaying) alphaAnim else 0.5f
+    // Pulsing icon alpha only while playing and visible
+    val qsVisible = LocalQsPanelVisible.current
+    val qsMotion = LocalLunarisQsElementMotion.current
+    val isPanelVisible by remember(qsVisible, qsMotion) {
+        derivedStateOf {
+            (qsVisible == null || qsVisible()) &&
+                (qsMotion == null || qsMotion.expansion() > 0.05f)
+        }
+    }
+    val animatePulse = hasMedia && mediaState.isPlaying && isPanelVisible
+    val pulseAlphaState = if (animatePulse) {
+        val infiniteTransition = rememberInfiniteTransition(label = "audio_pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.4f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(800, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "audio_pulse_alpha",
+        )
+    } else {
+        null
+    }
 
     // Optimistic play/pause state so the UI responds immediately.
     var localIsPlaying by remember(mediaState.controller, mediaState.isPlaying) {
@@ -370,8 +385,16 @@ private fun IosMusicPlayerContent(
                     Icon(
                         imageVector = deviceIcon,
                         contentDescription = "Audio Output",
-                        tint = if (hasMedia) Color.White.copy(alpha = iconAlpha) else onVariant,
-                        modifier = Modifier.size(14.dp),
+                        tint = if (hasMedia) Color.White else onVariant,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .graphicsLayer {
+                                alpha = when {
+                                    !hasMedia -> 1f
+                                    pulseAlphaState != null -> pulseAlphaState.value
+                                    else -> 0.5f
+                                }
+                            },
                     )
                 }
             }

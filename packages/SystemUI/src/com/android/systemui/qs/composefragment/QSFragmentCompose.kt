@@ -191,6 +191,7 @@ import lineageos.providers.LineageSettings
 
 val LocalBlurEnabled = staticCompositionLocalOf { false }
 val LocalQsScrolling = compositionLocalOf { false }
+val LocalQsPanelVisible = staticCompositionLocalOf<(() -> Boolean)?> { null }
 
 @SuppressLint("ValidFragment")
 class QSFragmentCompose
@@ -813,12 +814,14 @@ constructor(
                         )
                     ) {
                         Element(Elements.MaterialControlPanel, Modifier.fillMaxWidth()) {
-                            MaterialControlPanel(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = qsHorizontalMargin()),
-                                verticalPadding = 4.dp,
-                            )
+                            CompositionLocalProvider(LocalQsPanelVisible provides isListening) {
+                                MaterialControlPanel(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = qsHorizontalMargin()),
+                                    verticalPadding = 4.dp,
+                                )
+                            }
                         }
                         Box(modifier = Modifier.padding(horizontal = qsHorizontalMargin())) {
                             QuickQuickSettingsLayout(
@@ -879,28 +882,6 @@ constructor(
                         Spacer(
                             modifier = Modifier.height { qqsPadding + qsExtraPadding.roundToPx() }
                         )
-                        Element(Elements.MaterialControlPanel, Modifier.fillMaxWidth()) {
-                            MaterialControlPanel(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = qsHorizontalMargin()),
-                                verticalPadding = 4.dp,
-                            )
-                        }
-                        val BrightnessSlider: @Composable () -> Unit = {
-                            Element(Elements.BrightnessSlider, modifier = modifier) {
-                                BrightnessSlider(viewModel, layoutState)
-                            }
-                        }
-                        val VolumeQS: @Composable () -> Unit = {
-                            Element(Elements.VolumeSliderQS, modifier = modifier) {
-                                VolumeSliderQSElement(viewModel, layoutState)
-                            }
-                        }
-                        // When always compose is false, this will always be true, and
-                        // we'll be listening whenever this is composed. When always
-                        // compose is true, we look a the second condition and we'll
-                        // listen if QS is visible AND we are not fully collapsed.
                         val isListening: () -> Boolean =
                             remember(viewModel) {
                                     derivedStateOf {
@@ -912,6 +893,26 @@ constructor(
                                     }
                                 }
                                 .let { state -> { state.value } }
+                        Element(Elements.MaterialControlPanel, Modifier.fillMaxWidth()) {
+                            CompositionLocalProvider(LocalQsPanelVisible provides isListening) {
+                                MaterialControlPanel(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = qsHorizontalMargin()),
+                                    verticalPadding = 4.dp,
+                                )
+                            }
+                        }
+                        val BrightnessSlider: @Composable () -> Unit = {
+                            Element(Elements.BrightnessSlider, modifier = modifier) {
+                                BrightnessSlider(viewModel, layoutState)
+                            }
+                        }
+                        val VolumeQS: @Composable () -> Unit = {
+                            Element(Elements.VolumeSliderQS, modifier = modifier) {
+                                VolumeSliderQSElement(viewModel, layoutState)
+                            }
+                        }
                         val TileGrid =
                             @Composable {
                                 Box {
