@@ -68,9 +68,10 @@ public final class AxDialogBlurController {
     private final AxBlurCustomization mCustomization;
     private BlurObservers mObservers;
     private AxBlurCustomization.State mCustomizationState;
-    private final ViewTreeObserver.OnPreDrawListener mPreDrawListener = () -> {
-        updateBackgrounds();
-        return true;
+    private final ViewTreeObserver.OnGlobalLayoutListener mGlobalLayoutListener = () -> {
+        if (mObservers != null) {
+            updateBackgrounds();
+        }
     };
     private final View.OnAttachStateChangeListener mAttachListener =
             new View.OnAttachStateChangeListener() {
@@ -161,7 +162,7 @@ public final class AxDialogBlurController {
                 Settings.System.getUriFor(Settings.System.DIALOG_BLUR_ENABLED), false,
                 observers.mSettingsObserver);
         mWindowManager.addCrossWindowBlurEnabledListener(handler::post, observers.mBlurListener);
-        mRootView.getViewTreeObserver().addOnPreDrawListener(mPreDrawListener);
+        mRootView.getViewTreeObserver().addOnGlobalLayoutListener(mGlobalLayoutListener);
         updateSettings();
     }
 
@@ -175,7 +176,7 @@ public final class AxDialogBlurController {
             mResolver.unregisterContentObserver(observers.mSettingsObserver);
             mWindowManager.removeCrossWindowBlurEnabledListener(observers.mBlurListener);
             if (mRootView.getViewTreeObserver().isAlive()) {
-                mRootView.getViewTreeObserver().removeOnPreDrawListener(mPreDrawListener);
+                mRootView.getViewTreeObserver().removeOnGlobalLayoutListener(mGlobalLayoutListener);
             }
         }
         mRadius = 0;
