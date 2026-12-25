@@ -458,31 +458,33 @@ public abstract class LayoutInflater {
                   + Integer.toHexString(resource) + ")");
         }
 
-        ViewCacheManager cache = ViewCacheManager.getInstance();
-        cache.recordLayoutRes(resource);
-        if (cache.isEnable()) {
-            View cached = cache.tryGet(resource);
-            if (cached != null) {
-                if (root != null) {
-                    try {
-                        XmlResourceParser parser = res.getLayout(resource);
+        if (ViewCacheManager.isFeatureEnabled()) {
+            ViewCacheManager cache = ViewCacheManager.getInstance();
+            cache.recordLayoutRes(resource);
+            if (cache.isEnable()) {
+                View cached = cache.tryGet(resource);
+                if (cached != null) {
+                    if (root != null) {
                         try {
-                            AttributeSet attrs = Xml.asAttributeSet(parser);
-                            advanceToRootNode(parser);
-                            ViewGroup.LayoutParams params = root.generateLayoutParams(attrs);
-                            if (!attachToRoot) {
-                                cached.setLayoutParams(params);
-                                return cached;
+                            XmlResourceParser parser = res.getLayout(resource);
+                            try {
+                                AttributeSet attrs = Xml.asAttributeSet(parser);
+                                advanceToRootNode(parser);
+                                ViewGroup.LayoutParams params = root.generateLayoutParams(attrs);
+                                if (!attachToRoot) {
+                                    cached.setLayoutParams(params);
+                                    return cached;
+                                }
+                                root.addView(cached, params);
+                                return root;
+                            } finally {
+                                parser.close();
                             }
-                            root.addView(cached, params);
-                            return root;
-                        } finally {
-                            parser.close();
+                        } catch (Exception e) {
                         }
-                    } catch (Exception e) {
+                    } else {
+                        return cached;
                     }
-                } else {
-                    return cached;
                 }
             }
         }

@@ -15,26 +15,30 @@
  */
 package com.android.internal.util;
 
-import android.app.ActivityThread;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.util.Log;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class ViewCacheData {
     private static final String FILE_NAME = "view-cache-data";
     private static final String KEY_DEPEND_UI = "depend_ui";
+    private static final int MAX_LAYOUTS_PER_ACTIVITY = 64;
+    private static final int MAX_DEPEND_UI = 256;
+    private static final int MAX_ACTIVITIES = 64;
 
     private final SharedPreferences mPrefs;
-    private final Map<String, String> mCachedData = new HashMap<>();
-    private StringBuilder mPendingBuilder = new StringBuilder();
+    private final LinkedHashMap<String, String> mCachedData = new LinkedHashMap<>();
+    private final Set<Integer> mPendingIds = new LinkedHashSet<>();
     private String mPendingActivity;
     private boolean mDirty;
-    private final List<Integer> mDependUiList = new ArrayList<>();
+    private final Set<Integer> mDependUiSet = new LinkedHashSet<>();
 
     public ViewCacheData(Context context) {
         mPrefs = context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE);
@@ -44,90 +48,105 @@ public class ViewCacheData {
     private void load() {
         Map<String, ?> all = mPrefs.getAll();
         for (Map.Entry<String, ?> e : all.entrySet()) {
-            String val = (String) e.getValue();
-            if (val != null) {
-                String key = e.getKey();
-                if (KEY_DEPEND_UI.equals(key)) {
-                    parseDependUi(val);
-                } else {
-                    mCachedData.put(key, val);
-                }
+            Object raw = e.getValue();
+            if (!(raw instanceof String)) continue;
+            String val = (String) raw;
+            String key = e.getKey();
+            if (KEY_DEPEND_UI.equals(key)) {
+                parseDependUi(val);
+            } else if (mCachedData.size() < MAX_ACTIVITIES) {
+                mCachedData.put(key, val);
             }
         }
     }
 
     private void parseDependUi(String val) {
         for (String s : val.split("/")) {
+            if (mDependUiSet.size() >= MAX_DEPEND_UI) break;
             try {
-                mDependUiList.add(Integer.parseInt(s));
+                mDependUiSet.add(Integer.parseInt(s));
             } catch (NumberFormatException ignored) {
             }
         }
     }
 
     public synchronized List<Integer> getLayoutsForActivity(String activityName) {
+        if (activityName == null) return null;
         String val = mCachedData.get(activityName);
         if (val == null) return null;
-        List<Integer> ids = new ArrayList<>();
+        Set<Integer> ids = new LinkedHashSet<>();
         for (String s : val.split("/")) {
+            if (ids.size() >= MAX_LAYOUTS_PER_ACTIVITY) break;
             try {
                 ids.add(Integer.parseInt(s));
             } catch (NumberFormatException ignored) {
             }
         }
-        return ids;
+        return new ArrayList<>(ids);
     }
 
     public synchronized boolean isValid(int layoutId) {
-        return !mDependUiList.contains(layoutId);
+        return !mDependUiSet.contains(layoutId);
     }
 
     public synchronized void recordDependUi(int layoutId) {
-        if (!mDependUiList.contains(layoutId)) {
-            mDependUiList.add(layoutId);
-            String current = mDependUiList.isEmpty() ? "" : joinIds(mDependUiList);
-            mPrefs.edit().putString(KEY_DEPEND_UI, current).apply();
+        if (mDependUiSet.size() >= MAX_DEPEND_UI) return;
+        if (mDependUiSet.add(layoutId)) {
+            mPrefs.edit().putString(KEY_DEPEND_UI, joinIds(mDependUiSet)).apply();
         }
     }
 
     public synchronized void record(int layoutId) {
-        if (mPendingActivity == null) {
-            mPendingActivity = resolveProcessName();
+        if (mPendingActivity != null) {
+            record(mPendingActivity, layoutId);
         }
-        if (mPendingBuilder.length() > 0) {
-            mPendingBuilder.append("/");
+    }
+
+    public synchronized void record(String activityName, int layoutId) {
+        if (activityName == null || layoutId == 0) return;
+        if (!activityName.equals(mPendingActivity)) {
+            mPendingIds.clear();
+            mPendingActivity = activityName;
+            mDirty = false;
         }
-        mPendingBuilder.append(layoutId);
-        mDirty = true;
+        if (mPendingIds.size() < MAX_LAYOUTS_PER_ACTIVITY && mPendingIds.add(layoutId)) {
+            mDirty = true;
+        }
     }
 
     public synchronized void sync() {
-        if (!mDirty || mPendingActivity == null) return;
-        String current = mPendingBuilder.toString();
-        String old = mCachedData.get(mPendingActivity);
-        if (!current.equals(old)) {
-            mCachedData.put(mPendingActivity, current);
-            mPrefs.edit().putString(mPendingActivity, current).apply();
+        sync(mPendingActivity);
+    }
+
+    public synchronized void sync(String activityName) {
+        if (!mDirty || activityName == null || !activityName.equals(mPendingActivity)) {
+            mPendingIds.clear();
+            mPendingActivity = null;
+            mDirty = false;
+            return;
         }
-        mPendingBuilder.setLength(0);
+        String current = joinIds(mPendingIds);
+        String old = mCachedData.get(activityName);
+        if (!current.equals(old)) {
+            SharedPreferences.Editor editor = mPrefs.edit();
+            if (!mCachedData.containsKey(activityName) && mCachedData.size() >= MAX_ACTIVITIES) {
+                String oldestKey = mCachedData.keySet().iterator().next();
+                mCachedData.remove(oldestKey);
+                editor.remove(oldestKey);
+            }
+            mCachedData.put(activityName, current);
+            editor.putString(activityName, current).apply();
+        }
+        mPendingIds.clear();
         mPendingActivity = null;
         mDirty = false;
     }
 
-    private static String resolveProcessName() {
-        try {
-            ActivityThread at = ActivityThread.currentActivityThread();
-            return at != null ? at.getProcessName() : null;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private static String joinIds(List<Integer> ids) {
+    private static String joinIds(Collection<Integer> ids) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < ids.size(); i++) {
-            if (i > 0) sb.append("/");
-            sb.append(ids.get(i));
+        for (int id : ids) {
+            if (sb.length() > 0) sb.append("/");
+            sb.append(id);
         }
         return sb.toString();
     }
