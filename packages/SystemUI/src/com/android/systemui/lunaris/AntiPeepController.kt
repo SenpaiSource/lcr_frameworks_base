@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Region
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -20,7 +21,9 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
+import android.widget.FrameLayout
 import com.android.systemui.CoreStartable
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
@@ -32,6 +35,8 @@ import kotlin.math.roundToInt
 
 /**
  * Lightweight Screen Shade / Anti-Peeping overlay controller.
+ * Uses a single overlay window with a custom touchable region so the shades and
+ * drag handles always move together in the same frame with zero IPC lag.
  * Attaches zero windows and consumes zero resources when disabled.
  */
 @SysUISingleton
@@ -54,11 +59,39 @@ constructor(
     private var exitXRatio = DEFAULT_EXIT_X_RATIO
     private var exitYRatio = DEFAULT_EXIT_Y_RATIO
 
+    private var container: FrameLayout? = null
     private var topShade: View? = null
     private var bottomShade: View? = null
     private var topHandle: View? = null
     private var bottomHandle: View? = null
     private var exitButton: View? = null
+
+    private var lastWidth = 0
+    private var lastHeight = 0
+
+    private val handleWidthPx = dp(56)
+    private val handleHeightPx = dp(28)
+    private val handleRightMarginPx = dp(24)
+    private val exitBtnSizePx = dp(44)
+
+    private val touchRegionListener =
+        ViewTreeObserver.OnComputeInternalInsetsListener { info ->
+            info.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+            val region = info.touchableRegion
+            region.setEmpty()
+            addViewToRegion(topHandle, region)
+            addViewToRegion(bottomHandle, region)
+            addViewToRegion(exitButton, region)
+        }
+
+    private fun addViewToRegion(view: View?, region: Region) {
+        if (view == null || view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) {
+            return
+        }
+        val left = view.x.roundToInt()
+        val top = view.y.roundToInt()
+        region.op(left, top, left + view.width, top + view.height, Region.Op.UNION)
+    }
 
     private val observer =
         object : ContentObserver(mainHandler) {
@@ -162,150 +195,161 @@ constructor(
         return Color.argb(alpha, 0, 0, 0)
     }
 
-    private fun shadeParams(y: Int, h: Int): WindowManager.LayoutParams =
+    private fun containerParams(): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
-            h.coerceAtLeast(1),
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            this.y = y
-            layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            title = "AntiPeepShade"
-        }
-
-    private fun interactiveParams(x: Int, y: Int, w: Int, h: Int): WindowManager.LayoutParams =
-        WindowManager.LayoutParams(
-            w,
-            h,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            this.x = x
-            this.y = y
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             privateFlags = privateFlags or WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
-            title = "AntiPeepControl"
+            title = "AntiPeepOverlay"
         }
 
     private fun show() {
         val manager = wm ?: return
         if (attached) return
 
-        val topView = View(context).apply { setBackgroundColor(shadeColor()) }
-        val bottomView = View(context).apply { setBackgroundColor(shadeColor()) }
-
-        val hW = dp(56)
-        val hH = dp(28)
+        val root = FrameLayout(context)
+        val topView = View(context).apply {
+            setBackgroundColor(shadeColor())
+            pivotY = 0f
+        }
+        val bottomView = View(context).apply {
+            setBackgroundColor(shadeColor())
+            pivotY = 0f
+        }
         val tHandle = createHandleView(isTop = true)
         val bHandle = createHandleView(isTop = false)
         val exitBtn = createExitButton()
 
-        val sh = screenHeight()
         val sw = screenWidth()
-        val topY = (topRatio * sh).roundToInt()
-        val bottomY = (bottomRatio * sh).roundToInt()
+        val sh = screenHeight()
+        lastWidth = sw
+        lastHeight = sh
+
+        // Full-height shade views moved purely with translationY so dragging needs zero layout/IPC.
+        root.addView(
+            topView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, sh),
+        )
+        root.addView(
+            bottomView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, sh),
+        )
+        root.addView(
+            tHandle,
+            FrameLayout.LayoutParams(handleWidthPx, handleHeightPx),
+        )
+        root.addView(
+            bHandle,
+            FrameLayout.LayoutParams(handleWidthPx, handleHeightPx),
+        )
+        root.addView(
+            exitBtn,
+            FrameLayout.LayoutParams(exitBtnSizePx, exitBtnSizePx),
+        )
+
+        topShade = topView
+        bottomShade = bottomView
+        topHandle = tHandle
+        bottomHandle = bHandle
+        exitButton = exitBtn
+        container = root
+
+        applyGeometry(sw, sh)
 
         runCatching {
-            manager.addView(topView, shadeParams(0, topY))
-            manager.addView(bottomView, shadeParams(bottomY, sh - bottomY))
-            manager.addView(tHandle, interactiveParams((sw - hW) - dp(24), topY - hH, hW, hH))
-            manager.addView(bHandle, interactiveParams((sw - hW) - dp(24), bottomY, hW, hH))
-            val btnSize = dp(44)
-            val ex = (exitXRatio * sw - btnSize / 2f).roundToInt().coerceIn(dp(8), sw - btnSize - dp(8))
-            val ey = (exitYRatio * sh - btnSize / 2f).roundToInt().coerceIn(dp(24), sh - btnSize - dp(24))
-            manager.addView(exitBtn, interactiveParams(ex, ey, btnSize, btnSize))
-            topShade = topView
-            bottomShade = bottomView
-            topHandle = tHandle
-            bottomHandle = bHandle
-            exitButton = exitBtn
+            manager.addView(root, containerParams())
+            root.viewTreeObserver.addOnComputeInternalInsetsListener(touchRegionListener)
             attached = true
         }.onFailure {
-            listOf(topView, bottomView, tHandle, bHandle, exitBtn).forEach {
-                runCatching { manager.removeViewImmediate(it) }
-            }
+            runCatching { manager.removeViewImmediate(root) }
+            container = null
+            topShade = null
+            bottomShade = null
+            topHandle = null
+            bottomHandle = null
+            exitButton = null
         }
     }
 
     private fun hide() {
         if (!attached) return
         val manager = wm ?: return
-        listOf(topShade, bottomShade, topHandle, bottomHandle, exitButton).forEach { view ->
-            if (view != null) {
-                runCatching { manager.removeViewImmediate(view) }
+        container?.let { root ->
+            if (root.viewTreeObserver.isAlive) {
+                root.viewTreeObserver.removeOnComputeInternalInsetsListener(touchRegionListener)
             }
+            runCatching { manager.removeViewImmediate(root) }
         }
+        container = null
         topShade = null
         bottomShade = null
         topHandle = null
         bottomHandle = null
         exitButton = null
+        lastWidth = 0
+        lastHeight = 0
         attached = false
     }
 
     private fun updateLayout() {
-        val manager = wm ?: return
         if (!attached) return
         val sw = screenWidth()
         val sh = screenHeight()
-        val topY = (topRatio * sh).roundToInt()
-        val bottomY = (bottomRatio * sh).roundToInt()
-        val hW = dp(56)
-        val hH = dp(28)
-        val btnSize = dp(44)
+        if (sw != lastWidth || sh != lastHeight) {
+            lastWidth = sw
+            lastHeight = sh
+            topShade?.layoutParams = (topShade?.layoutParams as? FrameLayout.LayoutParams)?.apply {
+                height = sh
+            }
+            bottomShade?.layoutParams =
+                (bottomShade?.layoutParams as? FrameLayout.LayoutParams)?.apply {
+                    height = sh
+                }
+        }
+        applyGeometry(sw, sh)
+    }
+
+    private fun applyGeometry(sw: Int, sh: Int) {
+        val topY = (topRatio * sh)
+        val bottomY = (bottomRatio * sh)
         val color = shadeColor()
 
         topShade?.let {
             it.setBackgroundColor(color)
-            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
-                y = 0
-                height = topY.coerceAtLeast(1)
-            }
-            runCatching { manager.updateViewLayout(it, lp) }
+            it.translationY = topY - sh
         }
         bottomShade?.let {
             it.setBackgroundColor(color)
-            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
-                y = bottomY
-                height = (sh - bottomY).coerceAtLeast(1)
-            }
-            runCatching { manager.updateViewLayout(it, lp) }
+            it.translationY = bottomY
         }
+        val handleX = (sw - handleWidthPx - handleRightMarginPx).toFloat()
         topHandle?.let {
-            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
-                x = (sw - hW) - dp(24)
-                y = (topY - hH).coerceAtLeast(0)
-            }
-            runCatching { manager.updateViewLayout(it, lp) }
+            it.translationX = handleX
+            it.translationY = (topY - handleHeightPx).coerceAtLeast(0f)
         }
         bottomHandle?.let {
-            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
-                x = (sw - hW) - dp(24)
-                y = bottomY.coerceAtMost(sh - hH)
-            }
-            runCatching { manager.updateViewLayout(it, lp) }
+            it.translationX = handleX
+            it.translationY = bottomY.coerceAtMost((sh - handleHeightPx).toFloat())
         }
         exitButton?.let {
-            val ex = (exitXRatio * sw - btnSize / 2f).roundToInt().coerceIn(dp(8), sw - btnSize - dp(8))
-            val ey = (exitYRatio * sh - btnSize / 2f).roundToInt().coerceIn(dp(24), sh - btnSize - dp(24))
-            val lp = (it.layoutParams as WindowManager.LayoutParams).apply {
-                x = ex
-                y = ey
-            }
-            runCatching { manager.updateViewLayout(it, lp) }
+            val ex = (exitXRatio * sw - exitBtnSizePx / 2f)
+                .coerceIn(dp(8).toFloat(), (sw - exitBtnSizePx - dp(8)).toFloat())
+            val ey = (exitYRatio * sh - exitBtnSizePx / 2f)
+                .coerceIn(dp(24).toFloat(), (sh - exitBtnSizePx - dp(24)).toFloat())
+            it.translationX = ex
+            it.translationY = ey
         }
+        container?.invalidate()
     }
 
     private fun createHandleView(isTop: Boolean): View {
@@ -339,7 +383,7 @@ constructor(
                     } else {
                         bottomRatio = (startBottom + dyRatio).coerceIn(topRatio + MIN_GAP_RATIO, 0.95f)
                     }
-                    updateLayout()
+                    applyGeometry(sw.roundToInt(), sh.roundToInt())
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -384,7 +428,7 @@ constructor(
                     if (moved) {
                         exitXRatio = (startX + dx / sw).coerceIn(0.06f, 0.94f)
                         exitYRatio = (startY + dy / sh).coerceIn(0.06f, 0.92f)
-                        updateLayout()
+                        applyGeometry(sw.roundToInt(), sh.roundToInt())
                     }
                     true
                 }
