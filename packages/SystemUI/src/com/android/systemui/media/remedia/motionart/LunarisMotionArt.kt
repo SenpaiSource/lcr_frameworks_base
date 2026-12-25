@@ -34,7 +34,9 @@ import java.nio.ByteBuffer
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -91,10 +93,12 @@ object LunarisMotionArt {
     private data class Lookup(val name: String?, val time: Long)
 
     private val lock = Mutex()
+    private val trimLock = Mutex()
+    private val inFlight = HashMap<String, CompletableDeferred<File?>>()
     private val lookups = LinkedHashMap<String, Lookup>(MAX_LOOKUPS, 0.75f, true)
-    private var viviEntries: List<ViviEntry> = emptyList()
-    private var viviRefreshTime = 0L
-    private var tidalRetryTime = 0L
+    @Volatile private var viviEntries: List<ViviEntry> = emptyList()
+    @Volatile private var viviRefreshTime = 0L
+    @Volatile private var tidalRetryTime = 0L
 
     suspend fun find(
         context: Context,
@@ -104,37 +108,65 @@ object LunarisMotionArt {
     ): File? =
         withContext(Dispatchers.IO) {
             if (normalise(artist).isEmpty() || normalise(title).isEmpty()) return@withContext null
+            val dir = File(context.createDeviceProtectedStorageContext().cacheDir, "motion_art")
+            val key = "$dir\u0000$artist\u0000$title\u0000$kind"
+            val now = SystemClock.elapsedRealtime()
+            val pending: CompletableDeferred<File?>?
+            val mine: CompletableDeferred<File?>
             lock.withLock {
                 currentCoroutineContext().ensureActive()
-                val dir = File(context.createDeviceProtectedStorageContext().cacheDir, "motion_art")
-                val key = "$dir\u0000$artist\u0000$title\u0000$kind"
-                val now = SystemClock.elapsedRealtime()
                 val known = lookups[key]
                 if (known != null) {
-                    if (known.name == null && now - known.time < MISS_TTL_MS)
-                        return@withLock null
+                    if (known.name == null && now - known.time < MISS_TTL_MS) {
+                        return@withContext null
+                    }
                     val cached = known.name?.let { File(dir, "$it.mp4") }
                     if (cached != null && isCached(cached)) {
                         cached.setLastModified(System.currentTimeMillis())
-                        return@withLock cached
+                        return@withContext cached
                     }
                 }
-                try {
-                    val name = resolve(dir, artist, title, kind)
-                    rememberLookup(key, Lookup(name, now))
-                    val file = name?.let { File(dir, "$it.mp4") } ?: return@withLock null
+                val existing = inFlight[key]
+                if (existing != null) {
+                    pending = existing
+                    mine = existing
+                } else {
+                    pending = null
+                    mine = CompletableDeferred()
+                    inFlight[key] = mine
+                }
+            }
+            if (pending != null) {
+                return@withContext pending.await()
+            }
+            var result: File? = null
+            try {
+                val name = resolve(dir, artist, title, kind)
+                lock.withLock { rememberLookup(key, Lookup(name, now)) }
+                val file = name?.let { File(dir, "$it.mp4") }
+                if (file != null) {
                     file.setLastModified(System.currentTimeMillis())
-                    trim(dir)
-                    file
-                } catch (e: IOException) {
-                    Log.w(TAG, "Motion art lookup failed", e)
-                    null
-                } catch (e: JSONException) {
-                    Log.w(TAG, "Invalid motion art response", e)
-                    null
-                } catch (e: IllegalArgumentException) {
-                    Log.w(TAG, "Invalid motion art URL", e)
-                    null
+                    trimLock.withLock { trim(dir) }
+                }
+                result = file
+                file
+            } catch (e: IOException) {
+                Log.w(TAG, "Motion art lookup failed", e)
+                null
+            } catch (e: JSONException) {
+                Log.w(TAG, "Invalid motion art response", e)
+                null
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "Invalid motion art URL", e)
+                null
+            } finally {
+                withContext(NonCancellable) {
+                    lock.withLock {
+                        if (inFlight[key] === mine) {
+                            inFlight.remove(key)
+                        }
+                    }
+                    mine.complete(result)
                 }
             }
         }
