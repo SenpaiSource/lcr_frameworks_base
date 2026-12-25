@@ -108,7 +108,7 @@ class UdfpsGlowRingDrawable(context: Context) : Drawable() {
         private const val THEME_ENGINE_DATA = "theme_engine_data"
         private const val THEME_UDFPS_CATEGORY = "android.theme.customization.udfps_icon"
 
-        fun isThemeStoreIconActive(context: Context): Boolean {
+        fun getThemeStoreIconPackage(context: Context): String? {
             val raw =
                 try {
                     Settings.Secure.getStringForUser(
@@ -117,17 +117,37 @@ class UdfpsGlowRingDrawable(context: Context) : Drawable() {
                         UserHandle.USER_CURRENT,
                     )
                 } catch (_: Exception) {
-                    return false
+                    return null
                 }
-            if (raw.isNullOrEmpty()) return false
+            if (raw.isNullOrEmpty()) return null
             return try {
-                val categoryThemes = JSONObject(raw).optJSONObject("categoryThemes") ?: return false
+                val categoryThemes = JSONObject(raw).optJSONObject("categoryThemes") ?: return null
                 val value = categoryThemes.optString(THEME_UDFPS_CATEGORY, "")
-                value.isNotEmpty() &&
-                    !value.equals("default", ignoreCase = true) &&
-                    !value.equals("none", ignoreCase = true)
+                if (
+                    value.isNotEmpty() &&
+                        !value.equals("default", ignoreCase = true) &&
+                        !value.equals("none", ignoreCase = true)
+                ) {
+                    value
+                } else {
+                    null
+                }
             } catch (_: Exception) {
-                false
+                null
+            }
+        }
+
+        fun isThemeStoreIconActive(context: Context): Boolean =
+            getThemeStoreIconPackage(context) != null
+
+        fun getThemeStoreIconDrawable(context: Context): Drawable? {
+            val pkg = getThemeStoreIconPackage(context) ?: return null
+            return try {
+                val res = context.packageManager.getResourcesForApplication(pkg)
+                val resId = res.getIdentifier("udfps_icon", "drawable", pkg)
+                if (resId != 0) res.getDrawable(resId, null) else null
+            } catch (_: Exception) {
+                null
             }
         }
 

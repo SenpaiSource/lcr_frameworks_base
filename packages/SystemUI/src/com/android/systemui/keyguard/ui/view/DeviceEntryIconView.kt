@@ -232,9 +232,10 @@ constructor(
             )
         } else if (UdfpsGlowRingDrawable.isThemeStoreIconActive(mContext)) {
             glowRingDrawable.setVisible(false, false)
+            val themeStoreIcon = UdfpsGlowRingDrawable.getThemeStoreIconDrawable(mContext)
             animatedIconDrawable.addState(
                 getIconState(IconType.FINGERPRINT, false),
-                aodFpDrawable,
+                themeStoreIcon ?: aodFpDrawable,
                 R.id.locked_fp,
             )
         } else {
