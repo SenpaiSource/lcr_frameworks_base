@@ -19,14 +19,22 @@ package com.android.server.policy;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.hardware.input.InputManager;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
+import android.util.Slog;
+import android.view.Display;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.InputEventReceiver;
+import android.view.InputMonitor;
 import android.view.MotionEvent;
-import android.view.WindowManagerPolicyConstants.PointerEventListener;
 
-public class ThreeFingersSwipeListener implements PointerEventListener {
+import com.android.server.UiThread;
+
+public class ThreeFingersSwipeListener {
 
     private static final String TAG = "ThreeFingersSwipeListener";
     private static final int THREE_GESTURE_STATE_NONE = 0;
@@ -44,6 +52,10 @@ public class ThreeFingersSwipeListener implements PointerEventListener {
     private int mScreenHeight;
     private int mScreenWidth;
     private final Callbacks mCallbacks;
+    private InputMonitor mInputMonitor;
+    private InputEventReceiver mInputEventReceiver;
+    private boolean mStarted;
+    private boolean mPointersPilfered;
 
     public ThreeFingersSwipeListener(Context context, Callbacks callbacks) {
         mPointerIds = new int[3];
@@ -63,10 +75,71 @@ public class ThreeFingersSwipeListener implements PointerEventListener {
         } catch (RemoteException e) {}
     }
 
-    @Override
-    public void onPointerEvent(MotionEvent event) {
-        if (event.getAction() == 0) {
+    public void start() {
+        UiThread.getHandler().post(this::startOnUiThread);
+    }
+
+    public void stop() {
+        UiThread.getHandler().post(this::stopOnUiThread);
+    }
+
+    private void startOnUiThread() {
+        if (mStarted) {
+            return;
+        }
+        final InputManager inputManager = mContext.getSystemService(InputManager.class);
+        if (inputManager == null) {
+            Slog.w(TAG, "InputManager unavailable; cannot start gesture monitor");
+            return;
+        }
+        mInputMonitor = inputManager.monitorGestureInput(
+                "three-fingers-swipe", Display.DEFAULT_DISPLAY);
+        if (mInputMonitor == null) {
+            Slog.w(TAG, "Failed to create InputMonitor for three-fingers-swipe");
+            return;
+        }
+        mInputEventReceiver = new InputEventReceiver(
+                mInputMonitor.getInputChannel(), UiThread.getHandler().getLooper()) {
+            @Override
+            public void onInputEvent(InputEvent event) {
+                try {
+                    if (event instanceof MotionEvent
+                            && (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) {
+                        onPointerEvent((MotionEvent) event);
+                    }
+                } finally {
+                    finishInputEvent(event, false);
+                }
+            }
+        };
+        mStarted = true;
+    }
+
+    private void stopOnUiThread() {
+        if (!mStarted) {
+            return;
+        }
+        mStarted = false;
+        mPointersPilfered = false;
+        changeThreeGestureState(THREE_GESTURE_STATE_NONE);
+        if (mInputEventReceiver != null) {
+            mInputEventReceiver.dispose();
+            mInputEventReceiver = null;
+        }
+        if (mInputMonitor != null) {
+            mInputMonitor.dispose();
+            mInputMonitor = null;
+        }
+    }
+
+    private void onPointerEvent(MotionEvent event) {
+        final int actionMasked = event.getActionMasked();
+        if (actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_CANCEL) {
+            mPointersPilfered = false;
             changeThreeGestureState(THREE_GESTURE_STATE_NONE);
+            if (actionMasked == MotionEvent.ACTION_CANCEL) {
+                return;
+            }
         } else if (mThreeGestureState == THREE_GESTURE_STATE_NONE && event.getPointerCount() == 3) {
             if (checkIsStartThreeGesture(event)) {
                 changeThreeGestureState(THREE_GESTURE_STATE_DETECTING);
@@ -98,6 +171,10 @@ public class ThreeFingersSwipeListener implements PointerEventListener {
                 }
                 if (distance >= ((float) mThreeGestureThreshold)) {
                     changeThreeGestureState(THREE_GESTURE_STATE_DETECTED_TRUE);
+                    if (mInputMonitor != null && !mPointersPilfered) {
+                        mPointersPilfered = true;
+                        mInputMonitor.pilferPointers();
+                    }
                     mCallbacks.onSwipeThreeFingers();
                 }
             }
