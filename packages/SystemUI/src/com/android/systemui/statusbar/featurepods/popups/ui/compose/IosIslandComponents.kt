@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -91,6 +92,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.info.ui.compose.InfoGlyph
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
@@ -607,7 +609,25 @@ internal fun IosMinimalWaveformGlyph(
 }
 
 @Composable
-internal fun IosFaceUnlockGlyph(
+internal fun IosUnlockGlyph(
+    isFingerprint: Boolean,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    if (isFingerprint) {
+        Icon(
+            painter = painterResource(R.drawable.dynamic_island_fingerprint),
+            contentDescription = null,
+            tint = IosColors.Green,
+            modifier = modifier.size(size),
+        )
+    } else {
+        IosFaceUnlockGlyph(size = size, modifier = modifier)
+    }
+}
+
+@Composable
+private fun IosFaceUnlockGlyph(
     color: Color = IosColors.Green,
     size: Dp,
     modifier: Modifier = Modifier,
@@ -940,7 +960,11 @@ internal fun IosMinimalChipGlyph(
                     return true
                 }
                 SystemEventKind.Unlock -> {
-                    IosFaceUnlockGlyph(color = IosColors.Green, size = size, modifier = modifier)
+                    IosUnlockGlyph(
+                        isFingerprint = content.isFingerprintUnlock,
+                        size = size,
+                        modifier = modifier,
+                    )
                     return true
                 }
                 SystemEventKind.Ringer -> {
