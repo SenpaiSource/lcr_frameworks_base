@@ -876,8 +876,8 @@ private fun IosUnlockPopup(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IosFaceUnlockGlyph(
-            color = IosColors.Green,
+        IosUnlockGlyph(
+            isFingerprint = model.isFingerprintUnlock,
             size = if (compact) 26.dp else 30.dp,
             modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
         )

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.hardware.biometrics.BiometricSourceType
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -228,6 +229,9 @@ constructor(
         var callRecordingActive = false
         var callAudioRoute: Int? = null
         var callAudioMuted: Boolean? = null
+        val isFingerprintUnlock =
+            event is IslandEvent.BiometricUnlock &&
+                event.sourceType == BiometricSourceType.FINGERPRINT.ordinal
         val actions = mutableListOf<PopupActionModel>()
         fun send(intent: PendingIntent?, authenticationRequired: Boolean = false): (() -> Unit)? =
             intent.toSendAction(context, activityStarter, authenticationRequired)
@@ -297,7 +301,9 @@ constructor(
                             .joinToString(" · ")
                 }
                 is IslandEvent.BiometricUnlock -> {
-                    iconRes = R.drawable.dynamic_island_unlock
+                    iconRes =
+                        if (isFingerprintUnlock) R.drawable.dynamic_island_fingerprint
+                        else R.drawable.dynamic_island_unlock
                     context.getString(R.string.dynamic_island_event_unlocked) to event.sourceName
                 }
                 is IslandEvent.Bluetooth -> {
@@ -818,6 +824,7 @@ constructor(
                     recordingPausedAtMs = (event as? IslandEvent.AudioRecording)?.pausedAtMs,
                     live = live,
                     ringerMode = (event as? IslandEvent.RingerMode)?.mode,
+                    isFingerprintUnlock = isFingerprintUnlock,
                     callPhoneNumber = callPhoneNumber,
                     callContactUri = callContactUri,
                     callHasRealPhoto = callHasRealPhoto,

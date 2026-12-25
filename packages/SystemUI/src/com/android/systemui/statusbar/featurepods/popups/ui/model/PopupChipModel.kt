@@ -136,6 +136,7 @@ sealed interface PopupContentModel {
         val recordingPausedAtMs: Long? = null,
         val live: LiveActivityInfo? = null,
         val ringerMode: Int? = null,
+        val isFingerprintUnlock: Boolean = false,
         val callPhoneNumber: String? = null,
         val callContactUri: String? = null,
         val callHasRealPhoto: Boolean = false,
