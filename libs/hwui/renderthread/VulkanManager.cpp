@@ -107,11 +107,15 @@ sp<VulkanManager> VulkanManager::peekInstance() {
 
 VulkanManager::~VulkanManager() {
     if (mDevice != VK_NULL_HANDLE) {
-        mDeviceWaitIdle(mDevice);
-        mDestroyDevice(mDevice, nullptr);
+        if (mDeviceWaitIdle) {
+            mDeviceWaitIdle(mDevice);
+        }
+        if (mDestroyDevice) {
+            mDestroyDevice(mDevice, nullptr);
+        }
     }
 
-    if (mInstance != VK_NULL_HANDLE) {
+    if (mInstance != VK_NULL_HANDLE && mDestroyInstance) {
         mDestroyInstance(mInstance, nullptr);
     }
 
