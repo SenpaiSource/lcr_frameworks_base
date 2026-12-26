@@ -547,7 +547,7 @@ final class PopUpViewWmBridgeImpl implements PopUpViewWmBridge {
             return;
         }
         ActivityRecord fullTaskActivity = null;
-        if (fullTaskObj instanceof Task) {
+        if (fullTaskObj instanceof Task && fullTaskObj != task) {
             final Task fullTask = (Task) fullTaskObj;
             fullTaskActivity = fullTask.getResumedActivity();
             if (fullTaskActivity == null) {
@@ -562,8 +562,10 @@ final class PopUpViewWmBridgeImpl implements PopUpViewWmBridge {
                 "PopUpWindowController.moveActivityTaskToBackInner");
         if (taskActivity != null && task.getDisplayContent() != null) {
             final Task activityTask = taskActivity.getTask();
-            if (activityTask != null
-                    && (activityTask == task || activityTask.getParent() == task)) {
+            if (task.mCreatedByOrganizer
+                    && activityTask != null
+                    && activityTask != task
+                    && activityTask.getParent() == task) {
                 task.moveTaskToBack(activityTask);
             } else {
                 task.moveTaskToBack(task);

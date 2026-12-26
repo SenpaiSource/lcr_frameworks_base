@@ -2383,10 +2383,18 @@ class Task extends TaskFragment {
         }
 
         if (prevIsAlwaysOnTop != isAlwaysOnTop()) {
-            // Since always on top is only on when the root task is freeform or pinned, the state
-            // can be toggled when the windowing mode changes. We must make sure the root task is
-            // placed properly when always on top state changes.
-            taskDisplayArea.positionChildAt(POSITION_TOP, this, false /* includingParents */);
+            // Exiting a Pop-Up mode after the task was already moved to back must not pull it back
+            // to the top in fullscreen.
+            final boolean exitingHiddenPopUp =
+                    WindowConfiguration.isPopUpWindowMode(prevWindowingMode)
+                            && !WindowConfiguration.isPopUpWindowMode(getWindowingMode())
+                            && !isVisibleRequested();
+            if (!exitingHiddenPopUp) {
+                // Since always on top is only on when the root task is freeform or pinned, the state
+                // can be toggled when the windowing mode changes. We must make sure the root task is
+                // placed properly when always on top state changes.
+                taskDisplayArea.positionChildAt(POSITION_TOP, this, false /* includingParents */);
+            }
         }
     }
 
