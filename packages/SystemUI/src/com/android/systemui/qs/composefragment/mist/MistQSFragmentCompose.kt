@@ -207,6 +207,7 @@ import com.android.systemui.qs.panels.ui.compose.AxQsMixedGrid
 import com.android.systemui.qs.panels.ui.compose.axSharedQsEntrance
 import com.android.systemui.qs.panels.ui.compose.LocalAxBrightnessSliderHaptic
 import com.android.systemui.qs.panels.ui.compose.LocalAxFullColorDualTargetTiles
+import com.android.systemui.qs.panels.ui.compose.LocalQsTileAlternateColor
 import com.android.systemui.qs.panels.ui.compose.LocalAxHeaderClockStyle
 import com.android.systemui.qs.panels.ui.compose.LocalAxQsTileStyle
 import com.android.systemui.qs.panels.ui.compose.LocalAxTileAnimationStyle
@@ -506,6 +507,8 @@ constructor(
                         LocalAxHeaderClockStyle provides axQsViewModel.headerClockStyle,
                         LocalAxFullColorDualTargetTiles provides
                             axQsViewModel.fullColorDualTargetTiles,
+                        LocalQsTileAlternateColor provides
+                            axQsViewModel.qsTileAlternateColor,
                         LocalLunarisQsBluetoothTileStyle provides axQsViewModel.bluetoothTileStyle,
                         LocalLunarisQsGradientSettings provides axQsViewModel.gradientSettings,
                         LocalLunarisQsGradient provides activeGradient,

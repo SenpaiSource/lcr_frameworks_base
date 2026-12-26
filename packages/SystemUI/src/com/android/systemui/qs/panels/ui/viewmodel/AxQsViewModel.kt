@@ -715,6 +715,12 @@ constructor(
             initialValue = repository.mediaTileStatusGlow.value,
             source = repository.mediaTileStatusGlow,
         )
+    val qsTileAlternateColor by
+        hydrator.hydratedStateOf(
+            traceName = "qsTileAlternateColor",
+            initialValue = repository.qsTileAlternateColor.value,
+            source = repository.qsTileAlternateColor,
+        )
     val fullColorDualTargetTiles by
         hydrator.hydratedStateOf(
             traceName = "fullColorDualTargetTiles",

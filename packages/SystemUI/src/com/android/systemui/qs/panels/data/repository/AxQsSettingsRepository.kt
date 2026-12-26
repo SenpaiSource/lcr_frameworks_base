@@ -352,6 +352,24 @@ constructor(
     val cosTileBackground: StateFlow<Boolean> = boolSetting(COS_TILE_BACKGROUND, false)
     val iconOnlyActiveColor: StateFlow<Boolean> = boolSetting(ICON_ONLY_ACTIVE_COLOR, false)
 
+    val qsTileAlternateColor: StateFlow<Boolean> =
+        selectedUserId
+            .flatMapLatest { userId ->
+                systemSettings
+                    .observerFlow(userId, Settings.System.QS_TILE_ALTERNATE_COLOR)
+                    .onStart { emit(Unit) }
+                    .map {
+                        systemSettings.getIntForUser(
+                            Settings.System.QS_TILE_ALTERNATE_COLOR,
+                            0,
+                            userId,
+                        ) == 1
+                    }
+            }
+            .flowOn(backgroundDispatcher)
+            .distinctUntilChanged()
+            .stateIn(applicationScope, SharingStarted.Eagerly, false)
+
     val fullColorDualTargetTiles: StateFlow<Boolean> =
         selectedUserId
             .flatMapLatest { userId ->

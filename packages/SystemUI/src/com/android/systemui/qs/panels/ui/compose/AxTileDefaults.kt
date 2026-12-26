@@ -99,6 +99,7 @@ val LocalAxBrightnessSliderHaptic = staticCompositionLocalOf { true }
 val LocalAxVolumeSliderHaptic = staticCompositionLocalOf { true }
 val LocalAxHeaderClockStyle = staticCompositionLocalOf { 0 }
 val LocalAxFullColorDualTargetTiles = staticCompositionLocalOf { false }
+val LocalQsTileAlternateColor = staticCompositionLocalOf { false }
 
 @Composable
 fun computeTileScale(): Float {
@@ -144,7 +145,8 @@ object AxTileDefaults {
     fun backgroundColor(): Color {
         return when {
             !LocalBlurEnabled.current -> MaterialTheme.colorScheme.surfaceBright
-            LocalLunarisQsCosTileBackground.current -> LocalAndroidColorScheme.current.surfaceEffect2
+            LocalLunarisQsCosTileBackground.current || LocalQsTileAlternateColor.current ->
+                LocalAndroidColorScheme.current.surfaceEffect2
             else -> LocalAndroidColorScheme.current.surfaceEffect1
         }
     }
@@ -164,7 +166,8 @@ object AxTileDefaults {
     fun folderPreviewTileBackgroundColor(): Color {
         return when {
             !LocalBlurEnabled.current -> insetTileNoBlurBackgroundColor()
-            LocalLunarisQsCosTileBackground.current -> LocalAndroidColorScheme.current.surfaceEffect1
+            LocalLunarisQsCosTileBackground.current || LocalQsTileAlternateColor.current ->
+                LocalAndroidColorScheme.current.surfaceEffect1
             else -> sliderTileInnerBackgroundColor()
         }
     }
