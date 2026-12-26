@@ -135,11 +135,7 @@ constructor(
             lightRevealAnimator.start()
         }
 
-    private val pendingLockFallback = Runnable {
-        if (!powerManager.isInteractive(Display.DEFAULT_DISPLAY)) {
-            keyguardViewMediatorLazy.get().maybeHandlePendingLock()
-        }
-    }
+    private val pendingLockFallback = Runnable {}
 
     private val animatorDurationScaleObserver =
         object : ContentObserver(null) {

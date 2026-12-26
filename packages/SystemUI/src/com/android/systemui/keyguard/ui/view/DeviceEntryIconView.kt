@@ -250,14 +250,6 @@ constructor(
                 fingerprintDrawable,
                 R.id.locked_fp
             )
-        } else if (UdfpsGlowRingDrawable.isThemeStoreIconActive(mContext)) {
-            glowRingDrawable.setVisible(false, false)
-            val themeStoreIcon = UdfpsGlowRingDrawable.getThemeStoreIconDrawable(mContext)
-            animatedIconDrawable.addState(
-                getIconState(IconType.FINGERPRINT, false),
-                themeStoreIcon ?: aodFpDrawable,
-                R.id.locked_fp,
-            )
         } else {
             animatedIconDrawable.addState(
                 getIconState(IconType.FINGERPRINT, false),

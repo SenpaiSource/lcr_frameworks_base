@@ -444,7 +444,7 @@ internal constructor(
         val mediaColor = activeModel?.colorScheme?.primary?.toArgb()
         val artworkSource =
             activeModel?.let { model ->
-                val metadata = activeControllers[model.instanceId]?.metadata
+                val metadata = activeControllerModels[model.instanceId]?.controller?.metadata
                 val uris =
                     ART_URI_KEYS.mapNotNull { key ->
                             metadata?.getString(key)?.takeIf { it.isNotBlank() }

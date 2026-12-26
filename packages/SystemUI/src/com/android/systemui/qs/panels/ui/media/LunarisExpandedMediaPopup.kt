@@ -653,7 +653,7 @@ private fun ExpandedTimestamp(text: String) {
 @Composable
 private fun ExpandedActions(session: MediaSessionModel, viewModel: AxMediaViewModel) {
     val showCoreActions =
-        session.actionButtonLayout != MediaCardActionButtonLayout.SecondaryActionsOnly
+        session.actionButtonLayout !is MediaCardActionButtonLayout.SecondaryActionsOnly
     val additionalActions = session.additionalActions
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Ltr,
