@@ -891,7 +891,7 @@ public class WindowConfiguration implements Parcelable, Comparable<WindowConfigu
     public boolean isAlwaysOnTop() {
         if (mWindowingMode == WINDOWING_MODE_PINNED) return true;
         if (mActivityType == ACTIVITY_TYPE_DREAM) return true;
-        if (isPopUpWindowMode()) return true;
+        if (isPopUpWindowMode()) return mAlwaysOnTop != ALWAYS_ON_TOP_OFF;
         if (mAlwaysOnTop != ALWAYS_ON_TOP_ON) return false;
         return mWindowingMode == WINDOWING_MODE_FREEFORM
                     || mWindowingMode == WINDOWING_MODE_MULTI_WINDOW;
