@@ -219,11 +219,14 @@ import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsIconOnlyActiveColor
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeWidth
+import com.android.systemui.qs.panels.ui.compose.LocalAxBlurRadius
+import com.android.systemui.qs.panels.ui.compose.LocalAxBlurRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBgGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeWidth
+import com.android.systemui.qs.panels.ui.compose.rememberAxBlurState
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalQsScrollGestureStart
@@ -485,15 +488,22 @@ constructor(
                             }
                 ) {
                     val activeGradient = rememberLunarisQsGradient(axQsViewModel.gradientSettings)
+                    val axBlurState = rememberAxBlurState()
+                    val axBlurActive = axBlurState.radiusEnabled && axBlurState.radiusDp > 0f
+                    val axBlurRim =
+                        if (axBlurActive) axBlurState.rim
+                        else com.android.internal.graphics.drawable.AxBlurCustomization.Rim.NONE
+                    val effectiveBlurEnabled = blurEnabled && axBlurActive
                     val tileBackgroundGradient =
                         rememberLunarisQsTileBackgroundGradient(
                             settings = axQsViewModel.tileBackgroundGradientSettings,
                             cosTileBackground = axQsViewModel.cosTileBackground,
-                            blurEnabled = blurEnabled,
+                            blurEnabled = effectiveBlurEnabled,
                         )
                     CompositionLocalProvider(
-                        LocalBlurEnabled provides blurEnabled,
-                        LocalAxBlurEnabled provides blurEnabled,
+                        LocalBlurEnabled provides effectiveBlurEnabled,
+                        LocalAxBlurEnabled provides effectiveBlurEnabled,
+                        LocalAxBlurRadius provides if (axBlurActive) axBlurState.radiusDp else 0f,
                         LocalAxQsTileStyle provides axQsViewModel.tileStyle,
                         LocalAxTileAnimationStyle provides axQsViewModel.tileAnimationStyle,
                         LocalAxTileHaptic provides axQsViewModel.tileHapticEnabled,
@@ -510,6 +520,7 @@ constructor(
                             axQsViewModel.tileBackgroundGradientSettings,
                         LocalLunarisQsTileBackgroundGradient provides tileBackgroundGradient,
                         LocalLunarisQsRim provides axQsViewModel.tileRimSettings,
+                        LocalAxBlurRim provides axBlurRim,
                         LocalLunarisQsTileStrokeStyle provides axQsViewModel.tileStrokeStyle,
                         LocalLunarisQsTileStrokeWidth provides axQsViewModel.tileStrokeWidth.dp,
                         LocalLunarisQsSliderStrokeStyle provides axQsViewModel.sliderStrokeStyle,

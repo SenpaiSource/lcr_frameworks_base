@@ -404,7 +404,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected boolean shouldUseAxBlurBackground() {
         boolean keyguardAllowed = mRowTransparencyLockscreenEnabled && isAxBlurKeyguardVisible();
         boolean headsUpAllowed = mRowTransparencyEnabled && isHeadsUpState() && !mShadeExpanded;
-        return (keyguardAllowed || headsUpAllowed)
+        boolean shadeAllowed = mRowTransparencyEnabled && mShadeExpanded && !mOnKeyguard;
+        return (keyguardAllowed || headsUpAllowed || shadeAllowed)
                 && mBackgroundNormal.getVisibility() == VISIBLE
                 && !mIsDozing
                 && !hasBackgroundTint();

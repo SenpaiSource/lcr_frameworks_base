@@ -54,28 +54,29 @@ public final class AxBlurCustomization {
     public static final int RIM_STYLE_LIQUID_GLASS = 2;
 
     public static final int DEFAULT_RIM_COLOR = 0xffffffff;
-    public static final int DEFAULT_RIM_STRENGTH = 100;
-    public static final int DEFAULT_RIM_TOP_ALPHA = 14;
-    public static final int DEFAULT_RIM_BOTTOM_ALPHA = 50;
-    public static final int DEFAULT_RIM_SIDE_ALPHA = 0;
-    public static final int DEFAULT_RIM_EDGE_WIDTH_TENTHS = 8;
-    public static final int DEFAULT_RIM_GLOW_DEPTH_TENTHS = 125;
-    public static final int DEFAULT_RIM_GLOW_ALPHA = 30;
+    public static final int DEFAULT_RIM_STRENGTH = 88;
+    public static final int DEFAULT_RIM_TOP_ALPHA = 24;
+    public static final int DEFAULT_RIM_BOTTOM_ALPHA = 26;
+    public static final int DEFAULT_RIM_SIDE_ALPHA = 14;
+    public static final int DEFAULT_RIM_EDGE_WIDTH_TENTHS = 7;
+    public static final int DEFAULT_RIM_GLOW_DEPTH_TENTHS = 110;
+    public static final int DEFAULT_RIM_GLOW_ALPHA = 14;
     public static final int DEFAULT_RIM_CORNER_WIDTH_SCALE = 100;
-    public static final int DEFAULT_RIM_CORNER_ALPHA_SCALE = 80;
-    public static final int DEFAULT_RIM_CORNER_TAPER_POWER_TENTHS = 68;
+    public static final int DEFAULT_RIM_CORNER_ALPHA_SCALE = 92;
+    public static final int DEFAULT_RIM_CORNER_TAPER_POWER_TENTHS = 45;
     public static final int DEFAULT_RIM_STYLE = RIM_STYLE_CLASSIC;
     public static final int DEFAULT_RIM_LIGHT_ANGLE = 131;
-    public static final int DEFAULT_RIM_LIGHT_INTENSITY = 180;
-    public static final int DEFAULT_RIM_OPPOSITE_INTENSITY = 120;
-    public static final int DEFAULT_RIM_LIGHT_ANGLE_RANGE = 70;
-    public static final int DEFAULT_RIM_GLASS_EDGE_WIDTH_TENTHS = 80;
-    public static final int DEFAULT_RIM_GLASS_EDGE_POW_TENTHS = 30;
-    public static final int DEFAULT_RIM_LIQUID_REFRACTION = 100;
-    public static final int DEFAULT_RIM_LIQUID_BEVEL_WIDTH_TENTHS = 180;
-    public static final int DEFAULT_RIM_LIQUID_CHROMA = 40;
+    public static final int DEFAULT_RIM_LIGHT_INTENSITY = 95;
+    public static final int DEFAULT_RIM_OPPOSITE_INTENSITY = 65;
+    public static final int DEFAULT_RIM_LIGHT_ANGLE_RANGE = 68;
+    public static final int DEFAULT_RIM_GLASS_EDGE_WIDTH_TENTHS = 60;
+    public static final int DEFAULT_RIM_GLASS_EDGE_POW_TENTHS = 24;
+    public static final int DEFAULT_RIM_LIQUID_REFRACTION = 60;
+    public static final int DEFAULT_RIM_LIQUID_BEVEL_WIDTH_TENTHS = 140;
+    public static final int DEFAULT_RIM_LIQUID_CHROMA = 12;
 
     private static final String[] KEYS = {
+            Settings.Global.DISABLE_WINDOW_BLURS,
             TINT_ENABLED, TINT_MODE, TINT_COLOR, TINT_ALPHA, RADIUS_ENABLED, RADIUS_DP,
             RIM_ENABLED, RIM_COLOR, RIM_STRENGTH, RIM_TOP_ALPHA, RIM_BOTTOM_ALPHA,
             RIM_SIDE_ALPHA, RIM_EDGE_WIDTH, RIM_GLOW_DEPTH, RIM_GLOW_ALPHA,
@@ -191,8 +192,11 @@ public final class AxBlurCustomization {
     }
 
     private State readState() {
+        final boolean windowBlursDisabled =
+                Settings.Global.getInt(mResolver, Settings.Global.DISABLE_WINDOW_BLURS, 0) != 0;
         final boolean tintEnabled = Settings.Global.getInt(mResolver, TINT_ENABLED, 0) != 0;
-        final boolean radiusEnabled = Settings.Global.getInt(mResolver, RADIUS_ENABLED, 0) != 0;
+        final boolean radiusEnabled = !windowBlursDisabled
+                && Settings.Global.getInt(mResolver, RADIUS_ENABLED, 0) != 0;
         final int mode = tintEnabled
                 ? Math.max(TINT_ACCENT, Math.min(TINT_CUSTOM,
                         Settings.Global.getInt(mResolver, TINT_MODE, TINT_ACCENT))) : TINT_ACCENT;
@@ -204,7 +208,7 @@ public final class AxBlurCustomization {
                 ? Settings.Global.getFloat(mResolver, RADIUS_DP, 34f) : 0f;
         return new State(tintEnabled, mode, color, alpha, radiusEnabled,
                 Float.isFinite(radius) ? Math.max(0f, Math.min(60f, radius)) : 34f,
-                readRim());
+                windowBlursDisabled ? Rim.NONE : readRim());
     }
 
     private Rim readRim() {

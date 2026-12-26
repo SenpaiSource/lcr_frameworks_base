@@ -6,7 +6,6 @@
 package com.android.internal.graphics.drawable;
 
 import android.annotation.Nullable;
-import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -33,8 +32,8 @@ public final class AxBlurRimPainter {
     private static final float[] DIRECTIONAL_FALLBACK_DEPTHS =
             {0f, 0.04f, 0.10f, 0.20f, 0.35f, 0.55f, 0.80f, 1f};
     private static final float DIRECTIONAL_LIGHT_Z = -0.05f;
-    private static final float LIQUID_HIGHLIGHT_ALPHA = 0.72f;
-    private static final float LIQUID_HIGHLIGHT_SOFTNESS = 0.6f;
+    private static final float LIQUID_HIGHLIGHT_ALPHA = 0.56f;
+    private static final float LIQUID_HIGHLIGHT_SOFTNESS = 0.42f;
 
     private static final String DIRECTIONAL_GLASS_AGSL = ""
             + "uniform float4 uRect;\n"
@@ -183,8 +182,10 @@ public final class AxBlurRimPainter {
             + "            : (q.x >= q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));\n"
             + "    n *= float2(c.x < 0.0 ? -1.0 : 1.0, c.y < 0.0 ? -1.0 : 1.0);\n"
             + "    float d = dot(n, uLightDir);\n"
-            + "    float lit = uLightIntensity * pow(max(d, 0.0), uFalloff)\n"
+            + "    float spec = uLightIntensity * pow(max(d, 0.0), uFalloff)\n"
             + "            + uOppositeIntensity * pow(max(-d, 0.0), uFalloff);\n"
+            + "    float ambient = 0.34 * (0.72 + 0.28 * abs(n.y));\n"
+            + "    float lit = max(spec, ambient) + spec * 0.25;\n"
             + "    half a = half(clamp(lit * band * uAlpha, 0.0, 1.0));\n"
             + "    half3 rgb = half3(uRimColor.rgb);\n"
             + "    if (uChromaStrength > 0.001) {\n"
@@ -192,7 +193,7 @@ public final class AxBlurRimPainter {
             + "        half3 prism = half3(half(1.0) + phase * half(0.28),\n"
             + "                half(1.0) + (half(1.0) - abs(phase)) * half(0.08),\n"
             + "                half(1.0) - phase * half(0.28));\n"
-            + "        rgb = clamp(mix(rgb, rgb * prism, half(uChromaStrength) * half(0.55)),\n"
+            + "        rgb = clamp(mix(rgb, rgb * prism, half(uChromaStrength) * half(0.35)),\n"
             + "                half3(0.0), half3(1.0));\n"
             + "    }\n"
             + "    return half4(rgb * a, a);\n"
@@ -433,7 +434,7 @@ public final class AxBlurRimPainter {
         }
 
         mShaderPaint.setShader(shader);
-        mShaderPaint.setBlendMode(isLiquid ? BlendMode.PLUS : null);
+        mShaderPaint.setBlendMode(null);
         mShaderPaint.setColorFilter(colorFilter);
         mShaderPaint.setAlpha(255);
         final float halfMin = Math.min(right - left, bottom - top) * 0.5f;
@@ -544,7 +545,7 @@ public final class AxBlurRimPainter {
     }
 
     private static float resolveLiquidHighlightWidthDp(AxBlurCustomization.Rim style) {
-        return Math.max(0.5f, Math.min(3f, style.glassEdgeWidthDp / 8f));
+        return Math.max(0.5f, Math.min(1.6f, style.glassEdgeWidthDp / 8f));
     }
 
     private static float resolveDirectionalEdgePx(AxBlurCustomization.Rim style, float density) {
@@ -684,22 +685,20 @@ public final class AxBlurRimPainter {
                             lightNx, lightNy, lightNz, -dirX, -dirY, dirZ,
                             angleDenom, style.oppositeLightIntensity);
                     final float combined = l1 + l2;
-                    if (combined <= 0f) {
-                        a = 0;
-                    } else {
-                        final float raw = (float) Math.pow(combined * 0.5f, 0.85);
-                        final float rimLight = raw / (raw + 0.85f);
-                        a = Math.max(0, Math.min(255, Math.round(baseAlpha * rimLight * outerAa)));
-                        if (chromaStrength > 0.001f && a > 0) {
-                            final float phase = (lightNx + lightNy) * 0.75f;
-                            final float r = clamp01(baseR * (1f + chromaMix * phase * 0.28f));
-                            final float gCh = clamp01(
-                                    baseG * (1f + chromaMix * (1f - Math.abs(phase)) * 0.08f));
-                            final float b = clamp01(baseB * (1f - chromaMix * phase * 0.28f));
-                            rgb = (Math.round(r * 255f) << 16)
-                                    | (Math.round(gCh * 255f) << 8)
-                                    | Math.round(b * 255f);
-                        }
+                    final float ambient = 0.24f * (0.72f + 0.28f * Math.abs(outY));
+                    final float raw = (float) Math.pow(Math.max(combined * 0.5f, ambient), 0.85);
+                    final float rimLight = raw / (raw + 0.85f);
+                    a = Math.max(0, Math.min(255,
+                            Math.round(baseAlpha * rimLight * outerAa * 0.65f)));
+                    if (chromaStrength > 0.001f && a > 0) {
+                        final float phase = (lightNx + lightNy) * 0.75f;
+                        final float r = clamp01(baseR * (1f + chromaMix * phase * 0.28f));
+                        final float gCh = clamp01(
+                                baseG * (1f + chromaMix * (1f - Math.abs(phase)) * 0.08f));
+                        final float b = clamp01(baseB * (1f - chromaMix * phase * 0.28f));
+                        rgb = (Math.round(r * 255f) << 16)
+                                | (Math.round(gCh * 255f) << 8)
+                                | Math.round(b * 255f);
                     }
                 }
                 colors[vertex] = rgb | (a << 24);

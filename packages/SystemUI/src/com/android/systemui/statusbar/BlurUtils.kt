@@ -36,6 +36,7 @@ import android.view.SurfaceControl
 import android.view.SyncRtSurfaceTransactionApplier
 import android.view.ViewRootImpl
 import androidx.annotation.VisibleForTesting
+import com.android.internal.graphics.drawable.AxBlurCustomization
 import com.android.systemui.Dumpable
 import com.android.systemui.Flags
 import com.android.systemui.dagger.SysUISingleton
@@ -44,6 +45,7 @@ import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.res.R
 import com.android.systemui.user.data.repository.UserRepository
+import com.android.systemui.util.settings.GlobalSettings
 import com.android.systemui.util.settings.SecureSettings
 import java.io.PrintWriter
 import javax.inject.Inject
@@ -64,6 +66,7 @@ constructor(
     private val crossWindowBlurListeners: CrossWindowBlurListeners,
     dumpManager: DumpManager,
     secureSettings: SecureSettings,
+    globalSettings: GlobalSettings,
     userRepository: UserRepository,
     @Background backgroundScope: CoroutineScope,
 ) : Dumpable {
@@ -83,17 +86,24 @@ constructor(
                         secureSettings.registerContentObserverForUser(
                             BLUR_RADIUS_SETTING, observer, userId
                         )
+                        globalSettings.registerContentObserverAsync(
+                            AxBlurCustomization.RADIUS_ENABLED, observer
+                        )
+                        globalSettings.registerContentObserverAsync(
+                            AxBlurCustomization.RADIUS_DP, observer
+                        )
                         trySend(Unit)
                         awaitClose()
                     } finally {
                         secureSettings.unregisterContentObserverAsync(observer)
+                        globalSettings.unregisterContentObserverAsync(observer)
                     }
-                }.map { secureSettings.getFloatForUser(BLUR_RADIUS_SETTING, 34f, userId) }
+                }.map { readMaxBlurRadius(resources, secureSettings, globalSettings, userId) }
             }
             .stateIn(
                 backgroundScope,
                 SharingStarted.Eagerly,
-                secureSettings.getFloatForUser(BLUR_RADIUS_SETTING, 34f, UserHandle.USER_CURRENT),
+                readMaxBlurRadius(resources, secureSettings, globalSettings, UserHandle.USER_CURRENT),
             )
 
     val maxBlurRadius: Float
@@ -122,9 +132,24 @@ constructor(
     @VisibleForTesting
     open fun createTransaction(): SurfaceControl.Transaction = SurfaceControl.Transaction()
 
+    private fun readMaxBlurRadius(
+        resources: Resources,
+        secureSettings: SecureSettings,
+        globalSettings: GlobalSettings,
+        userId: Int,
+    ): Float {
+        if (globalSettings.getInt(AxBlurCustomization.RADIUS_ENABLED, 0) != 0) {
+            val radiusDp = globalSettings.getFloat(AxBlurCustomization.RADIUS_DP, 34f)
+            if (radiusDp.isFinite()) {
+                return radiusDp.coerceIn(0f, 60f) * resources.displayMetrics.density
+            }
+        }
+        return secureSettings.getFloatForUser(BLUR_RADIUS_SETTING, 34f, userId)
+    }
+
     /** Translates a ratio from 0 to 1 to a blur radius in pixels. */
     fun blurRadiusOfRatio(ratio: Float): Float {
-        if (ratio == 0f) {
+        if (ratio == 0f || maxBlurRadius <= 0f) {
             return 0f
         }
         return MathUtils.lerp(minBlurRadius, maxBlurRadius, ratio)
@@ -135,7 +160,7 @@ constructor(
      * maxBlurRadius for AOD wallpaper blur.
      */
     fun blurRadiusOfRatioForAod(ratio: Float): Float {
-        if (ratio == 0f) {
+        if (ratio == 0f || maxBlurRadius <= 0f) {
             return 0f
         }
         return MathUtils.lerp(minBlurRadius, maxBlurRadius / 2, ratio)
