@@ -376,6 +376,7 @@ class PluginInstance<T : Plugin>(
         private val env: PluginEnvironment,
     ) {
         private val logger = Logger(DEFAULT_LOGBUFFER, TAG)
+        private var cachedClassLoader: ClassLoader? = null
 
         /** Creates the related plugin object from the factory */
         @Suppress("UNCHECKED_CAST")
@@ -407,7 +408,9 @@ class PluginInstance<T : Plugin>(
         }
 
         /** Returns class loader specific for the given plugin. */
+        @Synchronized
         private fun createClassLoader(): ClassLoader {
+            cachedClassLoader?.let { return it }
             val zipPaths = mutableListOf<String>()
             val libPaths = mutableListOf<String>()
             LoadedApk.makePaths(null, true, pluginAppInfo, zipPaths, libPaths)
@@ -423,7 +426,7 @@ class PluginInstance<T : Plugin>(
                 TextUtils.join(File.pathSeparator, zipPaths),
                 TextUtils.join(File.pathSeparator, libPaths),
                 filteredLoader,
-            )
+            ).also { cachedClassLoader = it }
         }
 
         /** Check Version for the instance */
