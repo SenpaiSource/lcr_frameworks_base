@@ -17,6 +17,7 @@
 package com.android.server.spoof;
 
 import android.app.ActivityManager;
+import android.app.ActivityManagerInternal;
 import android.app.ActivityTaskManager;
 import android.app.TaskStackListener;
 import android.content.ContentResolver;
@@ -37,6 +38,7 @@ import android.util.Base64;
 import android.util.Log;
 
 import com.android.internal.util.lunaris.PixelDeviceRepository;
+import com.android.server.LocalServices;
 import com.android.server.NtServiceInjector;
 
 import java.nio.charset.StandardCharsets;
@@ -94,16 +96,9 @@ public class AxSpoofManager implements IAxSpoofManager {
     private static final Pattern PLAIN_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
     private static final String VENDING_PACKAGE = "com.android.vending";
-    private static final String[] GMS_FAMILY = {
+    private static final String DROIDGUARD_PROCESS = "com.google.android.gms.unstable";
+    private static final String[] TARGET_PACKAGES = {
             VENDING_PACKAGE,
-            "com.google.android.gms.unstable",
-            "com.google.android.gms",
-            "com.google.android.gms.persistent",
-            "com.google.android.rkpdapp",
-            "com.google.android.gsf",
-            "com.google.android.contactkeys",
-            "com.google.android.safetycore",
-            "com.google.android.googlequicksearchbox",
     };
 
     // Staging props for bionic's custom_rom_hide_get_prop_override(), which serves
@@ -141,6 +136,7 @@ public class AxSpoofManager implements IAxSpoofManager {
     private TaskStackListener mTaskListener;
     private final Runnable mRefreshAfterClear = this::refreshNow;
     private final Runnable mRestartGms = this::killGmsFamily;
+    private final Runnable mRestartDroidGuard = this::restartDroidGuardOnly;
 
     private final Map<String, String> mCache = new ConcurrentHashMap<>();
     private final HandlerThread mHandlerThread;
@@ -609,7 +605,7 @@ public class AxSpoofManager implements IAxSpoofManager {
         updatePatchIfSimple(matched.securityPatch);
 
         stagePifPropOverrides(toSave.toString(2));
-        scheduleGmsRestart();
+        scheduleDroidGuardRestart();
 
         Log.i(TAG, "Auto-refreshed Pixel fingerprint: " + matched.model);
     }
@@ -632,6 +628,24 @@ public class AxSpoofManager implements IAxSpoofManager {
                 mResolver, Settings.Secure.SPOOF_TRICKYSTORE_PATCH, patch, UserHandle.USER_SYSTEM);
     }
 
+    private void scheduleDroidGuardRestart() {
+        if (!mActivated) return;
+        mHandler.removeCallbacks(mRestartDroidGuard);
+        mHandler.postDelayed(mRestartDroidGuard, GMS_RESTART_DEBOUNCE_MS);
+    }
+
+    private void restartDroidGuardOnly() {
+        if (!mActivated) return;
+        try {
+            ActivityManager am = mContext.getSystemService(ActivityManager.class);
+            if (am != null) {
+                killProcessByName(am, DROIDGUARD_PROCESS);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to restart DroidGuard after refresh", e);
+        }
+    }
+
     private void scheduleGmsRestart() {
         if (!mActivated) return;
         mHandler.removeCallbacks(mRestartGms);
@@ -647,11 +661,28 @@ public class AxSpoofManager implements IAxSpoofManager {
         }
         try {
             ActivityManager am = mContext.getSystemService(ActivityManager.class);
-            for (String pkg : GMS_FAMILY) {
+            if (am == null) return;
+            // Only DroidGuard and Play Store consume PIF props/fingerprint. Restart just
+            // the DroidGuard process so GMS clients (banking, messaging, docs) are not
+            // collateral-killed by force-stopping com.google.android.gms.
+            killProcessByName(am, DROIDGUARD_PROCESS);
+            for (String pkg : TARGET_PACKAGES) {
                 am.forceStopPackage(pkg);
             }
         } catch (Exception e) {
-            Log.w(TAG, "Failed to restart GMS family after refresh", e);
+            Log.w(TAG, "Failed to restart target processes after refresh", e);
+        }
+    }
+
+    private static void killProcessByName(ActivityManager am, String processName) {
+        ActivityManagerInternal amInternal = LocalServices.getService(ActivityManagerInternal.class);
+        if (amInternal == null) return;
+        java.util.List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+        if (procs == null) return;
+        for (ActivityManager.RunningAppProcessInfo info : procs) {
+            if (processName.equals(info.processName)) {
+                amInternal.killProcess(info.processName, info.uid, "pif refresh");
+            }
         }
     }
 
