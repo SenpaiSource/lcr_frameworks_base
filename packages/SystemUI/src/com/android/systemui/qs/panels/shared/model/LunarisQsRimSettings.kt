@@ -57,6 +57,7 @@ enum class LunarisQsRimOption(
 @Immutable
 data class LunarisQsRimSettings(
     private val values: Map<LunarisQsRimOption, Int> = emptyMap(),
+    val useSystemRim: Boolean = false,
 ) {
     operator fun get(option: LunarisQsRimOption): Int =
         (values[option] ?: option.default).coerceIn(option.range)

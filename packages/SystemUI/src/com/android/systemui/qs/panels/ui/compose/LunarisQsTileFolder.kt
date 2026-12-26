@@ -107,6 +107,7 @@ internal fun ContentScope.LunarisQsTileFolder(
     val resolvedGradient by rememberUpdatedState(LocalLunarisQsGradient.current)
     val tileBgGradientSettings by rememberUpdatedState(LocalLunarisQsTileBgGradientSettings.current)
     val tileRim by rememberUpdatedState(LocalLunarisQsRim.current)
+    val axBlurRim by rememberUpdatedState(LocalAxBlurRim.current)
     val resolvedTileBgGradient by rememberUpdatedState(LocalLunarisQsTileBackgroundGradient.current)
     val tileStrokeStyle by rememberUpdatedState(LocalLunarisQsTileStrokeStyle.current)
     val tileStrokeWidth by rememberUpdatedState(LocalLunarisQsTileStrokeWidth.current)
@@ -145,6 +146,7 @@ internal fun ContentScope.LunarisQsTileFolder(
                                 LocalLunarisQsTileBgGradientSettings provides
                                     tileBgGradientSettings,
                                 LocalLunarisQsRim provides tileRim,
+                                LocalAxBlurRim provides axBlurRim,
                                 LocalLunarisQsTileBackgroundGradient provides
                                     resolvedTileBgGradient,
                                 LocalLunarisQsTileStrokeStyle provides tileStrokeStyle,

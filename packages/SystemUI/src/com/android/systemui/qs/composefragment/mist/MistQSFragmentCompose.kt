@@ -219,11 +219,13 @@ import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsIconOnlyActiveColor
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsSliderStrokeWidth
+import com.android.systemui.qs.panels.ui.compose.LocalAxBlurRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsRim
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileBgGradientSettings
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeStyle
 import com.android.systemui.qs.panels.ui.compose.LocalLunarisQsTileStrokeWidth
+import com.android.systemui.qs.panels.ui.compose.rememberAxBlurRim
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsGradient
 import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackgroundGradient
 import com.android.systemui.qs.panels.ui.compose.LocalQsScrollGestureStart
@@ -485,6 +487,7 @@ constructor(
                             }
                 ) {
                     val activeGradient = rememberLunarisQsGradient(axQsViewModel.gradientSettings)
+                    val axBlurRim = rememberAxBlurRim()
                     val tileBackgroundGradient =
                         rememberLunarisQsTileBackgroundGradient(
                             settings = axQsViewModel.tileBackgroundGradientSettings,
@@ -510,6 +513,7 @@ constructor(
                             axQsViewModel.tileBackgroundGradientSettings,
                         LocalLunarisQsTileBackgroundGradient provides tileBackgroundGradient,
                         LocalLunarisQsRim provides axQsViewModel.tileRimSettings,
+                        LocalAxBlurRim provides axBlurRim,
                         LocalLunarisQsTileStrokeStyle provides axQsViewModel.tileStrokeStyle,
                         LocalLunarisQsTileStrokeWidth provides axQsViewModel.tileStrokeWidth.dp,
                         LocalLunarisQsSliderStrokeStyle provides axQsViewModel.sliderStrokeStyle,

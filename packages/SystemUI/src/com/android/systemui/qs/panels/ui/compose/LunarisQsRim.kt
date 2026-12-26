@@ -29,7 +29,11 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -41,10 +45,13 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.internal.graphics.ColorUtils
+import com.android.internal.graphics.drawable.AxBlurCustomization
+import com.android.internal.graphics.drawable.AxBlurRimPainter
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption as Option
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
 import kotlin.math.abs
@@ -53,13 +60,37 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val NoRim = LunarisQsRimSettings()
+private val SystemRimFallback = LunarisQsRimSettings(useSystemRim = true)
 private val CustomRimShapes = Array(65) { RoundedCornerShape(it.dp) }
 
 internal val LocalLunarisQsRim = staticCompositionLocalOf { NoRim }
+internal val LocalAxBlurRim = staticCompositionLocalOf<AxBlurCustomization.Rim> {
+    AxBlurCustomization.Rim.NONE
+}
 
 @Composable
-internal fun lunarisQsRim(enabled: Boolean = true): LunarisQsRimSettings =
-    if (enabled && !LocalLunarisQsCosTileBackground.current) LocalLunarisQsRim.current else NoRim
+internal fun rememberAxBlurRim(): AxBlurCustomization.Rim {
+    val context = LocalContext.current
+    val customization = remember(context) { AxBlurCustomization.getInstance(context) }
+    var rim by remember(customization) { mutableStateOf(customization.state.rim) }
+    DisposableEffect(customization) {
+        val listener = Runnable { rim = customization.state.rim }
+        customization.addListener(listener)
+        onDispose { customization.removeListener(listener) }
+    }
+    return rim
+}
+
+@Composable
+internal fun lunarisQsRim(enabled: Boolean = true): LunarisQsRimSettings {
+    if (!enabled || LocalLunarisQsCosTileBackground.current) return NoRim
+    val tileRim = LocalLunarisQsRim.current
+    return when {
+        tileRim.enabled -> tileRim
+        LocalAxBlurRim.current.enabled -> SystemRimFallback
+        else -> NoRim
+    }
+}
 
 internal val LunarisQsRimSettings.hasCustomRadius: Boolean
     get() = enabled && cornerRadiusDp >= 0
@@ -84,6 +115,19 @@ internal fun Modifier.lunarisQsRim(
     trackInsideCornerSize: Dp = 0.dp,
     fluidFillPath: ComposePath? = null,
 ): Modifier {
+    if (settings.useSystemRim) {
+        val systemRim = LocalAxBlurRim.current
+        if (!systemRim.enabled) return this
+        return drawSystemQsRim(
+            rim = systemRim,
+            shape = shape,
+            alpha = alpha,
+            horizontalGap = horizontalGap,
+            squishiness = squishiness,
+            trackInsideCornerSize = trackInsideCornerSize,
+            fluidFillPath = fluidFillPath,
+        )
+    }
     if (!settings.enabled || settings[Option.INTENSITY] == 0) return this
     val hasGap = horizontalGap != null
     val painter = remember(settings, rotationOffset) { LunarisQsRimPainter(settings, rotationOffset) }
@@ -102,21 +146,7 @@ internal fun Modifier.lunarisQsRim(
         val height =
             squishiness?.let { (size.height * it()).roundToInt().toFloat() } ?: size.height
         val top = if (squishiness != null) ((size.height - height).toInt() / 2).toFloat() else 0f
-        val outline = shape.createOutline(Size(size.width, height), layoutDirection, this)
-        if (outline is Outline.Rounded) {
-            with(outline.roundRect) {
-                radii[0] = topLeftCornerRadius.x
-                radii[1] = topLeftCornerRadius.y
-                radii[2] = topRightCornerRadius.x
-                radii[3] = topRightCornerRadius.y
-                radii[4] = bottomRightCornerRadius.x
-                radii[5] = bottomRightCornerRadius.y
-                radii[6] = bottomLeftCornerRadius.x
-                radii[7] = bottomLeftCornerRadius.y
-            }
-        } else {
-            radii.fill(0f)
-        }
+        fillOutlineRadii(shape, height, layoutDirection, this, radii)
         val gap = horizontalGap?.invoke(this)
         if (gap == null || startPainter == null || endPainter == null || segmentRadii == null) {
             painter.drawInScope(this, top, height, radii, alpha)
@@ -138,19 +168,7 @@ internal fun Modifier.lunarisQsRim(
                     }
                     return
                 }
-                val scale = (width / (endRadius + insideRadius)).coerceAtMost(1f)
-                val end = endRadius * scale
-                val inside = insideRadius * scale
-                val startCorner = if (outerAtLeft) end else inside
-                val endCorner = if (outerAtLeft) inside else end
-                segmentRadii[0] = startCorner
-                segmentRadii[1] = startCorner
-                segmentRadii[2] = endCorner
-                segmentRadii[3] = endCorner
-                segmentRadii[4] = endCorner
-                segmentRadii[5] = endCorner
-                segmentRadii[6] = startCorner
-                segmentRadii[7] = startCorner
+                fillSegmentRadii(segmentRadii, width, endRadius, insideRadius, outerAtLeft)
                 drawIntoCanvas {
                     segmentPainter.draw(
                         it.nativeCanvas, left, top, width, height, segmentRadii, density, alpha,
@@ -161,6 +179,147 @@ internal fun Modifier.lunarisQsRim(
             drawSegment(endPainter, gap.endInclusive.coerceIn(0f, size.width), size.width, false)
         }
     }
+}
+
+@Composable
+private fun Modifier.drawSystemQsRim(
+    rim: AxBlurCustomization.Rim,
+    shape: RoundedCornerShape,
+    alpha: Float,
+    horizontalGap: (DrawScope.() -> ClosedFloatingPointRange<Float>)?,
+    squishiness: (() -> Float)?,
+    trackInsideCornerSize: Dp,
+    fluidFillPath: ComposePath?,
+): Modifier {
+    val hasGap = horizontalGap != null
+    val painter = remember { AxBlurRimPainter() }
+    val startPainter = remember(hasGap) { if (hasGap) AxBlurRimPainter() else null }
+    val endPainter = remember(hasGap) { if (hasGap) AxBlurRimPainter() else null }
+    val radii = remember { FloatArray(8) }
+    val segmentRadii = remember(hasGap) { if (hasGap) FloatArray(8) else null }
+    return drawWithContent {
+        drawContent()
+        val alphaInt = (255f * alpha).roundToInt().coerceIn(0, 255)
+        if (alphaInt <= 0) return@drawWithContent
+        val height =
+            squishiness?.let { (size.height * it()).roundToInt().toFloat() } ?: size.height
+        val top = if (squishiness != null) ((size.height - height).toInt() / 2).toFloat() else 0f
+        fillOutlineRadii(shape, height, layoutDirection, this, radii)
+        val gap = horizontalGap?.invoke(this)
+        if (gap == null || startPainter == null || endPainter == null || segmentRadii == null) {
+            drawIntoCanvas {
+                painter.draw(
+                    it.nativeCanvas,
+                    rim,
+                    density,
+                    0f,
+                    top,
+                    size.width,
+                    top + height,
+                    0f,
+                    radii,
+                    alphaInt,
+                )
+            }
+        } else {
+            val endRadius = radii[0]
+            val insideRadius = trackInsideCornerSize.toPx()
+            fun drawSegment(
+                segmentPainter: AxBlurRimPainter,
+                left: Float,
+                right: Float,
+                outerAtLeft: Boolean,
+            ) {
+                val width = right - left
+                if (width <= 0f) return
+                val activeSide = outerAtLeft == (layoutDirection == LayoutDirection.Ltr)
+                if (fluidFillPath != null && activeSide) {
+                    clipRect(left = left, right = right) {
+                        clipPath(fluidFillPath) {
+                            drawIntoCanvas {
+                                painter.draw(
+                                    it.nativeCanvas,
+                                    rim,
+                                    density,
+                                    0f,
+                                    top,
+                                    size.width,
+                                    top + height,
+                                    0f,
+                                    radii,
+                                    alphaInt,
+                                )
+                            }
+                        }
+                    }
+                    return
+                }
+                fillSegmentRadii(segmentRadii, width, endRadius, insideRadius, outerAtLeft)
+                drawIntoCanvas {
+                    segmentPainter.draw(
+                        it.nativeCanvas,
+                        rim,
+                        density,
+                        left,
+                        top,
+                        right,
+                        top + height,
+                        0f,
+                        segmentRadii,
+                        alphaInt,
+                    )
+                }
+            }
+            drawSegment(startPainter, 0f, gap.start.coerceIn(0f, size.width), true)
+            drawSegment(endPainter, gap.endInclusive.coerceIn(0f, size.width), size.width, false)
+        }
+    }
+}
+
+private fun fillOutlineRadii(
+    shape: RoundedCornerShape,
+    height: Float,
+    layoutDirection: LayoutDirection,
+    scope: DrawScope,
+    radii: FloatArray,
+) {
+    val outline = shape.createOutline(Size(scope.size.width, height), layoutDirection, scope)
+    if (outline is Outline.Rounded) {
+        with(outline.roundRect) {
+            radii[0] = topLeftCornerRadius.x
+            radii[1] = topLeftCornerRadius.y
+            radii[2] = topRightCornerRadius.x
+            radii[3] = topRightCornerRadius.y
+            radii[4] = bottomRightCornerRadius.x
+            radii[5] = bottomRightCornerRadius.y
+            radii[6] = bottomLeftCornerRadius.x
+            radii[7] = bottomLeftCornerRadius.y
+        }
+    } else {
+        radii.fill(0f)
+    }
+}
+
+private fun fillSegmentRadii(
+    segmentRadii: FloatArray,
+    width: Float,
+    endRadius: Float,
+    insideRadius: Float,
+    outerAtLeft: Boolean,
+) {
+    val scale = (width / (endRadius + insideRadius)).coerceAtMost(1f)
+    val end = endRadius * scale
+    val inside = insideRadius * scale
+    val startCorner = if (outerAtLeft) end else inside
+    val endCorner = if (outerAtLeft) inside else end
+    segmentRadii[0] = startCorner
+    segmentRadii[1] = startCorner
+    segmentRadii[2] = endCorner
+    segmentRadii[3] = endCorner
+    segmentRadii[4] = endCorner
+    segmentRadii[5] = endCorner
+    segmentRadii[6] = startCorner
+    segmentRadii[7] = startCorner
 }
 
 private fun LunarisQsRimPainter.drawInScope(
