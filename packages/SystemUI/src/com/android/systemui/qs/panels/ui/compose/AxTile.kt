@@ -695,7 +695,9 @@ object AxTileColorsDefaults {
             iconBackground =
                 when {
                     tileBgGradient.enabled -> tileBgGradient.insetTileColor()
-                    LocalBlurEnabled.current && LocalLunarisQsCosTileBackground.current ->
+                    LocalBlurEnabled.current &&
+                        (LocalLunarisQsCosTileBackground.current ||
+                            LocalQsTileAlternateColor.current) ->
                         LocalAndroidColorScheme.current.surfaceEffect1
                     else -> LocalAndroidColorScheme.current.surfaceEffect2
                 },
@@ -753,8 +755,14 @@ object AxTileColorsDefaults {
                     STATE_INACTIVE ->
                         inactiveTileColors().copy(
                             iconBackground =
-                                if (tileBgGradient.enabled) tileBgGradient.insetTileColor()
-                                else LocalAndroidColorScheme.current.surfaceEffect2
+                                when {
+                                    tileBgGradient.enabled -> tileBgGradient.insetTileColor()
+                                    LocalBlurEnabled.current &&
+                                        (LocalLunarisQsCosTileBackground.current ||
+                                            LocalQsTileAlternateColor.current) ->
+                                        LocalAndroidColorScheme.current.surfaceEffect1
+                                    else -> LocalAndroidColorScheme.current.surfaceEffect2
+                                }
                         )
                     else -> unavailableTileColors()
                 }

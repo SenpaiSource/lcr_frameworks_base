@@ -117,6 +117,7 @@ internal fun ContentScope.LunarisQsTileFolder(
     val tileHaptic by rememberUpdatedState(LocalAxTileHaptic.current)
     val tileAnimationStyle by rememberUpdatedState(LocalAxTileAnimationStyle.current)
     val fullColorDualTargetTiles by rememberUpdatedState(LocalAxFullColorDualTargetTiles.current)
+    val qsTileAlternateColor by rememberUpdatedState(LocalQsTileAlternateColor.current)
     val bySpec = remember(tiles) { tiles.associateBy { it.spec.spec } }
     val directCount = LunarisQsTileFolderController.directTileCount(span, folder.tileSpecs.size)
     var dialog by remember(id, layout) { mutableStateOf<SystemUIDialog?>(null) }
@@ -157,6 +158,7 @@ internal fun ContentScope.LunarisQsTileFolder(
                                 LocalAxTileHaptic provides tileHaptic,
                                 LocalAxTileAnimationStyle provides tileAnimationStyle,
                                 LocalAxFullColorDualTargetTiles provides fullColorDualTargetTiles,
+                                LocalQsTileAlternateColor provides qsTileAlternateColor,
                             ) {
                                 this@LunarisQsTileFolder.LunarisFolderScreen(
                                     folder = currentFolder,
