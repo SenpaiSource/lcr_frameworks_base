@@ -413,4 +413,14 @@
 
     <!-- Text to show during package update. -->
     <string name="package_update_text">Updating...</string>
+
+    <!-- Split screen three-dot menu & Workbench mode strings -->
+    <string name="split_menu_full_screen">Full screen</string>
+    <string name="split_menu_small_window">Small window</string>
+    <string name="split_menu_workbench">Workbench</string>
+    <string name="split_menu_replace_app">Replace app</string>
+    <string name="split_menu_close_app">Close app</string>
+    <string name="workbench_menu_switch_fullscreen">Switch to full screen</string>
+    <string name="workbench_menu_switch_layout">Switch layout</string>
+    <string name="workbench_shelf_add_app">Add app to Workbench</string>
 </resources>

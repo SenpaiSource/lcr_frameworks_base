@@ -1234,6 +1234,17 @@ public class ShellTaskOrganizer extends TaskOrganizer {
         }
     }
 
+    /** Gets the live surface leash for any observed taskId regardless of windowing mode. */
+    @Nullable
+    public SurfaceControl getRunningTaskLeash(int taskId) {
+        synchronized (mLock) {
+            final TaskAppearedInfo info = mTasks.get(taskId);
+            if (info == null) return null;
+            final SurfaceControl leash = info.getLeash();
+            return (leash != null && leash.isValid()) ? leash : null;
+        }
+    }
+
     /**
      * Finds the topmost visible root fullscreen standard task and its surface leash on the given
      * display. Used for live split-screen drag previews from the system sidebar.
