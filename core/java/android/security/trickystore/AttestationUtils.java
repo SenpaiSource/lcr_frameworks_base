@@ -229,7 +229,13 @@ public final class AttestationUtils {
                 sBootHashVersion = version;
                 sBootHash = getBootHashFromProp();
                 if (sBootHash == null) {
-                    sBootHash = extractBootHashFromTee();
+                    // On RKP-only devices keystore2 needs rkpd for the attestation key, but rkpd
+                    // is not available yet at this point: the probe blocks boot for 10s, then fails.
+                    if (SystemProperties.getBoolean("remote_provisioning.tee.rkp_only", false)) {
+                        Log.i(TAG, "getBootHash: No prop; RKP-only device, skipping TEE extraction");
+                    } else {
+                        sBootHash = extractBootHashFromTee();
+                    }
                 }
                 sBootHashFallback = sBootHash == null;
                 if (sBootHash == null) {
