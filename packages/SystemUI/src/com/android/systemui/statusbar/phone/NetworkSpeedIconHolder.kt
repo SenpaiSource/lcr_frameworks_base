@@ -21,12 +21,10 @@ import com.android.systemui.statusbar.policy.networkspeed.NetworkSpeedIconState
 class NetworkSpeedIconHolder : StatusBarIconHolder() {
 
     companion object {
-        const val TYPE_NETWORK_SPEED = 6
-
         fun fromNetworkIconState(state: NetworkSpeedIconState): NetworkSpeedIconHolder {
             val holder = NetworkSpeedIconHolder()
             holder.mNetworkSpeedIconState = state
-            holder.type = TYPE_NETWORK_SPEED
+            holder.type = StatusBarIconHolder.TYPE_NETWORK_SPEED
             return holder
         }
     }

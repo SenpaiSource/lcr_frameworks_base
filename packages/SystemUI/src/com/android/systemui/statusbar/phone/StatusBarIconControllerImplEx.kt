@@ -54,7 +54,9 @@ class StatusBarIconControllerImplEx private constructor(
         holder: StatusBarIconHolder,
         blocked: Boolean
     ): StatusIconDisplayable? {
-        return if (holder.type == 6 && holder is NetworkSpeedIconHolder) {
+        return if (holder.type == StatusBarIconHolder.TYPE_NETWORK_SPEED &&
+            holder is NetworkSpeedIconHolder
+        ) {
             addNetworkSpeedIcon(index, slot, holder.getNetworkSpeedIconState(), rootGroup, blocked)
         } else {
             null
@@ -89,7 +91,9 @@ class StatusBarIconControllerImplEx private constructor(
     }
 
     fun onSetIconHolder(viewIndex: Int, holder: StatusBarIconHolder, rootGroup: ViewGroup) {
-        if (holder.type == 6 && holder is NetworkSpeedIconHolder) {
+        if (holder.type == StatusBarIconHolder.TYPE_NETWORK_SPEED &&
+            holder is NetworkSpeedIconHolder
+        ) {
             updateNetworkSpeedIcon(viewIndex, holder.getNetworkSpeedIconState(), rootGroup)
         }
     }
