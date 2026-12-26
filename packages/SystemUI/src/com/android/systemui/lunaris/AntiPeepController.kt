@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Insets
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -22,6 +23,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import com.android.systemui.CoreStartable
@@ -190,6 +192,13 @@ constructor(
     private fun screenHeight(): Int = wm?.maximumWindowMetrics?.bounds?.height()
         ?: context.resources.displayMetrics.heightPixels
 
+    private fun readInsets(): Insets {
+        val metrics = wm?.maximumWindowMetrics ?: return Insets.NONE
+        return metrics.windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        )
+    }
+
     private fun shadeColor(): Int {
         val alpha = ((opacity / 100f) * 255f).roundToInt().coerceIn(25, 242)
         return Color.argb(alpha, 0, 0, 0)
@@ -208,7 +217,10 @@ constructor(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            setFitInsetsTypes(0)
+            setFitInsetsSides(0)
+            setFitInsetsIgnoringVisibility(true)
             privateFlags = privateFlags or WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
             title = "AntiPeepOverlay"
         }
@@ -217,7 +229,12 @@ constructor(
         val manager = wm ?: return
         if (attached) return
 
-        val root = FrameLayout(context)
+        val root = FrameLayout(context).apply {
+            setOnApplyWindowInsetsListener { _, _ ->
+                if (attached) applyGeometry(screenWidth(), screenHeight())
+                WindowInsets.CONSUMED
+            }
+        }
         val topView = View(context).apply {
             setBackgroundColor(shadeColor())
             pivotY = 0f
@@ -320,10 +337,12 @@ constructor(
     }
 
     private fun applyGeometry(sw: Int, sh: Int) {
+        val insets = readInsets()
         val topY = (topRatio * sh)
         val bottomY = (bottomRatio * sh)
         val color = shadeColor()
 
+        // Shades stay edge-to-edge so status bar, cutout, and nav bar remain covered.
         topShade?.let {
             it.setBackgroundColor(color)
             it.translationY = topY - sh
@@ -332,20 +351,34 @@ constructor(
             it.setBackgroundColor(color)
             it.translationY = bottomY
         }
-        val handleX = (sw - handleWidthPx - handleRightMarginPx).toFloat()
+        // Keep interactive controls inside system bar and display cutout safe bounds.
+        val handleX = (sw - insets.right - handleWidthPx - handleRightMarginPx)
+            .coerceAtLeast(insets.left)
+            .toFloat()
+        val minHandleY = insets.top.toFloat()
+        val maxHandleY = (sh - insets.bottom - handleHeightPx)
+            .toFloat()
+            .coerceAtLeast(minHandleY)
         topHandle?.let {
             it.translationX = handleX
-            it.translationY = (topY - handleHeightPx).coerceAtLeast(0f)
+            it.translationY = (topY - handleHeightPx).coerceIn(minHandleY, maxHandleY)
         }
         bottomHandle?.let {
             it.translationX = handleX
-            it.translationY = bottomY.coerceAtMost((sh - handleHeightPx).toFloat())
+            it.translationY = bottomY.coerceIn(minHandleY, maxHandleY)
         }
         exitButton?.let {
-            val ex = (exitXRatio * sw - exitBtnSizePx / 2f)
-                .coerceIn(dp(8).toFloat(), (sw - exitBtnSizePx - dp(8)).toFloat())
-            val ey = (exitYRatio * sh - exitBtnSizePx / 2f)
-                .coerceIn(dp(24).toFloat(), (sh - exitBtnSizePx - dp(24)).toFloat())
+            val edgePad = dp(8)
+            val minExitX = (insets.left + edgePad).toFloat()
+            val maxExitX = (sw - insets.right - exitBtnSizePx - edgePad)
+                .toFloat()
+                .coerceAtLeast(minExitX)
+            val minExitY = (insets.top + edgePad).toFloat()
+            val maxExitY = (sh - insets.bottom - exitBtnSizePx - edgePad)
+                .toFloat()
+                .coerceAtLeast(minExitY)
+            val ex = (exitXRatio * sw - exitBtnSizePx / 2f).coerceIn(minExitX, maxExitX)
+            val ey = (exitYRatio * sh - exitBtnSizePx / 2f).coerceIn(minExitY, maxExitY)
             it.translationX = ex
             it.translationY = ey
         }
