@@ -226,6 +226,8 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
     private final Optional<PackageUpdateController> mPackageUpdateController;
 
     private static IBinder sSidebarSplitBinder;
+    private SplitWorkbenchController mWorkbenchController;
+    private SplitPaneHandleController mSplitPaneHandleController;
 
     @Nullable
     public static IBinder getSidebarSplitBinder() {
@@ -351,6 +353,12 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
         sSidebarSplitBinder = new SidebarSplitDragController(
                 mContext, this, mTaskOrganizer, mDisplayController, mRootTDAOrganizer,
                 mMainExecutor);
+        mWorkbenchController = new SplitWorkbenchController(
+                mContext, this, mTaskOrganizer, mDisplayController, mRootTDAOrganizer,
+                mActivityTaskManager, mMainExecutor, mMainHandler);
+        mSplitPaneHandleController = new SplitPaneHandleController(
+                mContext, this, mWorkbenchController, mDisplayController,
+                mActivityTaskManager, mMainExecutor, mMainHandler);
     }
 
     protected StageCoordinator createStageCoordinator() {
@@ -584,10 +592,16 @@ public class SplitScreenController implements SplitDragPolicy.Starter,
     public void onKeyguardVisibilityChanged(boolean visible, boolean occluded,
             boolean animatingDismiss) {
         mStageCoordinator.onKeyguardStateChanged(visible, occluded);
+        if (visible && mSplitPaneHandleController != null) {
+            mSplitPaneHandleController.onKeyguardOrSleep();
+        }
     }
 
     public void onStartedGoingToSleep() {
         mStageCoordinator.onStartedGoingToSleep();
+        if (mSplitPaneHandleController != null) {
+            mSplitPaneHandleController.onKeyguardOrSleep();
+        }
     }
 
     public void onStartedWakingUp() {
