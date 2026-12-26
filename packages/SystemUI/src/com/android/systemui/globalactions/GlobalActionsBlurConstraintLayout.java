@@ -30,7 +30,7 @@ public class GlobalActionsBlurConstraintLayout extends LaunchableConstraintLayou
 
     public GlobalActionsBlurConstraintLayout(Context context, AttributeSet attrs) {
         super(context, attrs);
-        mBackdropBlur = new AxBlurBackgroundRenderer(this, AxBackdropBlurSettingsSpec.powerMenu());
+        mBackdropBlur = new AxBlurBackgroundRenderer(this, AxBackdropBlurSettingsSpec.system());
     }
 
     @Override

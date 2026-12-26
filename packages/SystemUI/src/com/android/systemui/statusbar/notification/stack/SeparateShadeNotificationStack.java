@@ -97,7 +97,7 @@ class SeparateShadeNotificationStack implements NotificationStackOccluders {
             ExpandableViewState shelfState = shelf.getViewState();
             if (shelfState != null) {
                 shelfState.hidden = true;
-                shelfState.setAlpha(0f);
+                shelfState.setAlpha(0f, "SeparateShadeNotificationStack");
             }
         }
 
@@ -134,8 +134,7 @@ class SeparateShadeNotificationStack implements NotificationStackOccluders {
                         || row.showingPulsing()
                         || row.isExpandAnimationRunning()
                         || row.hasExpandingChild()
-                        || row.areGutsExposed()
-                        || row.isUserLocked()) {
+                        || row.areGutsExposed()) {
                     continue;
                 }
 
@@ -162,7 +161,7 @@ class SeparateShadeNotificationStack implements NotificationStackOccluders {
                 state.lockscreenStackScaleApplied = true;
 
                 if (depth >= HIDE_DEPTH) {
-                    state.setAlpha(0f);
+                    state.setAlpha(0f, "SeparateShadeNotificationStack");
                     state.hidden = true;
                     state.setScaleX(1f - MAX_PEEK_CARDS * SCALE_STEP - EXTRA_FADE_SCALE);
                     state.setZTranslation(baseZ);
@@ -194,7 +193,7 @@ class SeparateShadeNotificationStack implements NotificationStackOccluders {
                     targetY = stackedY;
                     targetHeight = stackedHeight;
                 }
-                state.setYTranslation(targetY);
+                state.setYTranslation(targetY, "SeparateShadeNotificationStack");
                 state.height = targetHeight;
                 if (prevVisibleRow != null) {
                     mOccluders.put(row, prevVisibleRow);
@@ -246,13 +245,15 @@ class SeparateShadeNotificationStack implements NotificationStackOccluders {
                         final float topClearance = decorTop - maxRowBottom;
                         if (topClearance < mDecorFadeDistance) {
                             state.setAlpha(state.getAlpha()
-                                    * MathUtils.saturate(topClearance / mDecorFadeDistance));
+                                    * MathUtils.saturate(topClearance / mDecorFadeDistance),
+                                    "SeparateShadeNotificationStack");
                         }
                     }
                     final float bottomClearance = deckFloor - decorBottom;
                     if (bottomClearance < mDecorFadeDistance) {
                         state.setAlpha(state.getAlpha()
-                                * MathUtils.saturate(bottomClearance / mDecorFadeDistance));
+                                * MathUtils.saturate(bottomClearance / mDecorFadeDistance),
+                                "SeparateShadeNotificationStack");
                     }
                 }
             }
@@ -279,11 +280,12 @@ class SeparateShadeNotificationStack implements NotificationStackOccluders {
                                 minRowTop - (state.getYTranslation() + state.height);
                         if (bottomClearance < mDecorFadeDistance) {
                             state.setAlpha(state.getAlpha()
-                                    * MathUtils.saturate(bottomClearance / mDecorFadeDistance));
+                                    * MathUtils.saturate(bottomClearance / mDecorFadeDistance),
+                                    "SeparateShadeNotificationStack");
                         }
                     }
                     if (state.getAlpha() <= 0.01f) {
-                        state.setAlpha(0f);
+                        state.setAlpha(0f, "SeparateShadeNotificationStack");
                         state.hidden = true;
                     }
                 }

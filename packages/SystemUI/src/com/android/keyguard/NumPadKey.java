@@ -184,6 +184,12 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
+        if (!enabled) {
+            mJellyController.reset();
+            if (mAnimator != null) {
+                mAnimator.reset();
+            }
+        }
         if (mAnimator == null || !lockscreenTimeoutDeactivatePinPad()) {
             return;
         }
@@ -263,17 +269,6 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
             mJellyController.onHoverEvent(event);
         }
         return super.onHoverEvent(event);
-    }
-
-    @Override
-    public void setEnabled(boolean enabled) {
-        super.setEnabled(enabled);
-        if (!enabled) {
-            mJellyController.reset();
-            if (mAnimator != null) {
-                mAnimator.reset();
-            }
-        }
     }
 
     @Override

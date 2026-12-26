@@ -80,11 +80,9 @@ public class GlobalActionsPowerDialog {
         window.setDimAmount(0f);
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
         window.getDecorView().setTagInternal(com.android.internal.R.id.ax_dialog_blur_owned, true);
-        AxWindowBlurController.applyBlurBehind(
-                window, context, AxBackdropBlurSettingsSpec.powerMenu());
+        AxWindowBlurController.applyBlurBehind(window, context);
         dialog.setOnShowListener(
-                dialogInterface -> AxWindowBlurController.applyBlurBehind(
-                        window, context, AxBackdropBlurSettingsSpec.powerMenu()));
+                dialogInterface -> AxWindowBlurController.applyBlurBehind(window, context));
 
         return dialog;
     }

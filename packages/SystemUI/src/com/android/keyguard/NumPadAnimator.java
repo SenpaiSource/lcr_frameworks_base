@@ -271,14 +271,14 @@ class NumPadAnimator {
         mContractAnimatorSet.playTogether(contractBackgroundColorAnimator, contractTextColorAnimator);
 
         mEnableAnimator = ValueAnimator.ofFloat(0f, 1f);
-        mEnableAnimator.setInterpolator(Animation.enableInterpolator);
+        mEnableAnimator.setInterpolator(Interpolators.STANDARD_DECELERATE);
         if (lockscreenTimeoutDeactivatePinPad()) {
             mEnableAnimator.addUpdateListener(this::setEnabledAlpha);
             mEnableAnimator.addListener(mHardwareLayerResetListener);
         }
 
         mDisableAnimator = ValueAnimator.ofFloat(1f, 0f);
-        mDisableAnimator.setInterpolator(Animation.disableInterpolator);
+        mDisableAnimator.setInterpolator(Interpolators.STANDARD_ACCELERATE);
         if (lockscreenTimeoutDeactivatePinPad()) {
             mDisableAnimator.addUpdateListener(this::setEnabledAlpha);
             mDisableAnimator.addListener(mHardwareLayerResetListener);

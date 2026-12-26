@@ -573,7 +573,7 @@ public class StackScrollAlgorithm {
                         footerState.setYTranslation(stack.getFloatingFooterY(), "side footer");
                         footerState.setAlpha(interpolateFooterAlpha(ambientState), "side footer");
                         footerState.setZTranslation(ambientState.getBaseZHeight()
-                                + stack.getFloatingClearAllZTranslation(), "side footer");
+                                + stack.getFloatingClearAllZTranslation());
                         footerState.hidden = footerView.shouldBeHidden()
                                 || !ambientState.isShadeExpanded();
                         footerState.hideContent = ambientState.isClearAllInProgress();
