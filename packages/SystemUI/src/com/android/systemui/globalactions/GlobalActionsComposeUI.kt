@@ -107,7 +107,6 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.BlurUtils
 import com.android.systemui.statusbar.policy.KeyguardStateController
 import kotlin.math.roundToInt
-import lineageos.providers.LineageSettings
 
 private enum class GlobalActionsView {
     MAIN,
@@ -277,12 +276,12 @@ class GlobalActionsComposeUI(
                 }
             }
             resolver.registerContentObserver(
-                LineageSettings.Secure.getUriFor(LineageSettings.Secure.ADVANCED_REBOOT),
+                Settings.Secure.getUriFor(Settings.Secure.ADVANCED_REBOOT),
                 false,
                 observer
             )
             resolver.registerContentObserver(
-                LineageSettings.Secure.getUriFor(LineageSettings.Secure.ADVANCED_REBOOT_SECURED),
+                Settings.Secure.getUriFor(Settings.Secure.ADVANCED_REBOOT_SECURED),
                 false,
                 observer
             )

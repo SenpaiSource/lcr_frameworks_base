@@ -314,7 +314,7 @@ import com.android.server.uri.UriGrantsManagerInternal;
 import com.android.server.wm.utils.WindowStyleCache;
 import com.android.wm.shell.Flags;
 
-import org.lineageos.internal.applications.LineageActivityManager;
+import com.android.internal.lineage.applications.LineageActivityManager;
 
 import java.io.BufferedReader;
 import java.io.File;

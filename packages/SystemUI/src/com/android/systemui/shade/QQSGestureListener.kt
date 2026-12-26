@@ -31,7 +31,6 @@ import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.phone.CentralSurfaces
 import com.android.systemui.statusbar.phone.ScreenOffSuctionAnimator
-import lineageos.providers.LineageSettings
 import javax.inject.Inject
 
 @SysUISingleton
@@ -53,20 +52,18 @@ class QQSGestureListener @Inject constructor(
     init {
         val contentObserver = object : ContentObserver(null) {
             override fun onChange(selfChange: Boolean) {
-                doubleTapToSleepEnabled = LineageSettings.System.getIntForUser(
-                        context.contentResolver, LineageSettings.System.DOUBLE_TAP_SLEEP_GESTURE,
-                        if (context.resources.getBoolean(org.lineageos.platform.internal.
-                                R.bool.config_dt2sGestureEnabledByDefault)) 1 else 0,
+                doubleTapToSleepEnabled = Settings.System.getIntForUser(
+                        context.contentResolver, Settings.System.DOUBLE_TAP_SLEEP_GESTURE,
+                        if (context.resources.getBoolean(com.android.internal.R.bool.config_dt2sGestureEnabledByDefault)) 1 else 0,
                     selectedUserInteractor.getSelectedUserId()) != 0
                 lockscreenDT2SEnabled = Settings.System.getIntForUser(
                         context.contentResolver, Settings.System.DOUBLE_TAP_SLEEP_LOCKSCREEN,
-                        if (context.resources.getBoolean(org.lineageos.platform.internal.
-                                R.bool.config_dt2sGestureEnabledByDefault)) 1 else 0,
+                        if (context.resources.getBoolean(com.android.internal.R.bool.config_dt2sGestureEnabledByDefault)) 1 else 0,
                     selectedUserInteractor.getSelectedUserId()) != 0
             }
         }
         context.contentResolver.registerContentObserver(
-                LineageSettings.System.getUriFor(LineageSettings.System.DOUBLE_TAP_SLEEP_GESTURE),
+                Settings.System.getUriFor(Settings.System.DOUBLE_TAP_SLEEP_GESTURE),
                 false, contentObserver, UserHandle.USER_ALL)
         context.contentResolver.registerContentObserver(
                 Settings.System.getUriFor(Settings.System.DOUBLE_TAP_SLEEP_LOCKSCREEN),

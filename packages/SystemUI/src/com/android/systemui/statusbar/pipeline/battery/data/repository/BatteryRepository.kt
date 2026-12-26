@@ -53,7 +53,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.suspendCancellableCoroutine
-import lineageos.providers.LineageSettings
 
 /** Repository-style state for battery information. */
 interface BatteryRepository {
@@ -81,13 +80,13 @@ interface BatteryRepository {
     val isStateUnknown: Flow<Boolean>
 
     /**
-     * [LineageSettings.System.STATUS_BAR_BATTERY_STYLE]. A user setting to indicate the battery
+     * [Settings.System.STATUS_BAR_BATTERY_STYLE]. A user setting to indicate the battery
      * style in the home screen status bar
      */
     val batteryIconStyle: StateFlow<Int>
 
     /**
-     * [LineageSettings.System.STATUS_BAR_SHOW_BATTERY_PERCENT]. A user setting to indicate whether
+     * [Settings.System.STATUS_BAR_SHOW_BATTERY_PERCENT]. A user setting to indicate whether
      * we should show the battery percentage in the home screen status bar
      */
     val showBatteryPercentMode: StateFlow<Int>
@@ -144,9 +143,9 @@ constructor(
             R.integer.config_batteryOverrideStyle
         ) >= 0
         if (overlayActive) return BatteryRepository.ICON_STYLE_THEMED
-        return LineageSettings.System.getIntForUser(
+        return Settings.System.getIntForUser(
             context.contentResolver,
-            LineageSettings.System.STATUS_BAR_BATTERY_STYLE,
+            Settings.System.STATUS_BAR_BATTERY_STYLE,
             BatteryRepository.ICON_STYLE_DEFAULT,
             UserHandle.USER_CURRENT,
         )
@@ -300,8 +299,8 @@ constructor(
         callbackFlow {
             val resolver = context.contentResolver
             val uri =
-                LineageSettings.System.getUriFor(
-                    LineageSettings.System.STATUS_BAR_BATTERY_STYLE
+                Settings.System.getUriFor(
+                    Settings.System.STATUS_BAR_BATTERY_STYLE
                 )
 
             val observer =
@@ -339,28 +338,28 @@ constructor(
                 val resolver = context.contentResolver
                 val uris =
                     listOf(
-                        LineageSettings.System.getUriFor(
-                            LineageSettings.System.STATUS_BAR_BATTERY_STYLE
+                        Settings.System.getUriFor(
+                            Settings.System.STATUS_BAR_BATTERY_STYLE
                         ),
-                        LineageSettings.System.getUriFor(
-                            LineageSettings.System.STATUS_BAR_SHOW_BATTERY_PERCENT
+                        Settings.System.getUriFor(
+                            Settings.System.STATUS_BAR_SHOW_BATTERY_PERCENT
                         ),
                     )
 
                 fun readMode(): Int {
                     val iconStyle =
-                        LineageSettings.System.getIntForUser(
+                        Settings.System.getIntForUser(
                             resolver,
-                            LineageSettings.System.STATUS_BAR_BATTERY_STYLE,
+                            Settings.System.STATUS_BAR_BATTERY_STYLE,
                             BatteryRepository.ICON_STYLE_DEFAULT,
                             UserHandle.USER_CURRENT,
                         )
                     return if (iconStyle == BatteryRepository.ICON_STYLE_TEXT) {
                         BatteryRepository.SHOW_PERCENT_NEXT_TO
                     } else {
-                        LineageSettings.System.getIntForUser(
+                        Settings.System.getIntForUser(
                             resolver,
-                            LineageSettings.System.STATUS_BAR_SHOW_BATTERY_PERCENT,
+                            Settings.System.STATUS_BAR_SHOW_BATTERY_PERCENT,
                             BatteryRepository.SHOW_PERCENT_HIDDEN,
                             UserHandle.USER_CURRENT,
                         )

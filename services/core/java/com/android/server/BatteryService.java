@@ -96,9 +96,9 @@ import com.android.server.health.HealthServiceWrapper;
 import com.android.server.lights.LightsManager;
 import com.android.server.lights.LogicalLight;
 
-import org.lineageos.internal.notification.LedValues;
-import org.lineageos.internal.notification.LightsCapabilities;
-import org.lineageos.internal.notification.LineageBatteryLights;
+import com.android.internal.lineage.notification.LedValues;
+import com.android.internal.lineage.notification.LightsCapabilities;
+import com.android.internal.lineage.notification.LineageBatteryLights;
 
 import java.io.BufferedReader;
 import java.io.File;

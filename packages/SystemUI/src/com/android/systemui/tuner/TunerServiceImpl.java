@@ -52,7 +52,6 @@ import com.android.systemui.util.leak.LeakDetector;
 
 import dagger.Lazy;
 
-import lineageos.providers.LineageSettings;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -206,12 +205,12 @@ public class TunerServiceImpl extends TunerService {
     @Override
     public String getValue(String setting) {
         if (isLineageGlobal(setting)) {
-            return LineageSettings.Global.getString(mContentResolver, chomp(setting));
+            return Settings.Global.getString(mContentResolver, chomp(setting));
         } else if (isLineageSecure(setting)) {
-            return LineageSettings.Secure.getStringForUser(
+            return Settings.Secure.getStringForUser(
                     mContentResolver, chomp(setting), mCurrentUser);
         } else if (isLineageSystem(setting)) {
-            return LineageSettings.System.getStringForUser(
+            return Settings.System.getStringForUser(
                     mContentResolver, chomp(setting), mCurrentUser);
         } else if (isSystem(setting)) {
             return Settings.System.getStringForUser(
@@ -227,12 +226,12 @@ public class TunerServiceImpl extends TunerService {
     @Override
     public void setValue(String setting, String value) {
         if (isLineageGlobal(setting)) {
-            LineageSettings.Global.putString(mContentResolver, chomp(setting), value);
+            Settings.Global.putString(mContentResolver, chomp(setting), value);
         } else if (isLineageSecure(setting)) {
-            LineageSettings.Secure.putStringForUser(
+            Settings.Secure.putStringForUser(
                     mContentResolver, chomp(setting), value, mCurrentUser);
         } else if (isLineageSystem(setting)) {
-            LineageSettings.System.putStringForUser(
+            Settings.System.putStringForUser(
                     mContentResolver, chomp(setting), value, mCurrentUser);
         } else if (isSystem(setting)) {
             Settings.System.putStringForUser(
@@ -248,12 +247,12 @@ public class TunerServiceImpl extends TunerService {
     @Override
     public int getValue(String setting, int def) {
         if (isLineageGlobal(setting)) {
-            return LineageSettings.Global.getInt(mContentResolver, chomp(setting), def);
+            return Settings.Global.getInt(mContentResolver, chomp(setting), def);
         } else if (isLineageSecure(setting)) {
-            return LineageSettings.Secure.getIntForUser(
+            return Settings.Secure.getIntForUser(
                     mContentResolver, chomp(setting), def, mCurrentUser);
         } else if (isLineageSystem(setting)) {
-            return LineageSettings.System.getIntForUser(
+            return Settings.System.getIntForUser(
                     mContentResolver, chomp(setting), def, mCurrentUser);
         } else if (isSystem(setting)) {
             return Settings.System.getIntForUser(
@@ -270,12 +269,12 @@ public class TunerServiceImpl extends TunerService {
     public String getValue(String setting, String def) {
         String ret;
         if (isLineageGlobal(setting)) {
-            ret = LineageSettings.Global.getString(mContentResolver, chomp(setting));
+            ret = Settings.Global.getString(mContentResolver, chomp(setting));
         } else if (isLineageSecure(setting)) {
-            ret = LineageSettings.Secure.getStringForUser(
+            ret = Settings.Secure.getStringForUser(
                     mContentResolver, chomp(setting), mCurrentUser);
         } else if (isLineageSystem(setting)) {
-            ret = LineageSettings.System.getStringForUser(
+            ret = Settings.System.getStringForUser(
                     mContentResolver, chomp(setting), mCurrentUser);
         } else if (isSystem(setting)) {
             ret = Settings.System.getStringForUser(
@@ -293,12 +292,12 @@ public class TunerServiceImpl extends TunerService {
     @Override
     public void setValue(String setting, int value) {
         if (isLineageGlobal(setting)) {
-            LineageSettings.Global.putInt(mContentResolver, chomp(setting), value);
+            Settings.Global.putInt(mContentResolver, chomp(setting), value);
         } else if (isLineageSecure(setting)) {
-            LineageSettings.Secure.putIntForUser(
+            Settings.Secure.putIntForUser(
                     mContentResolver, chomp(setting), value, mCurrentUser);
         } else if (isLineageSystem(setting)) {
-            LineageSettings.System.putIntForUser(
+            Settings.System.putIntForUser(
                     mContentResolver, chomp(setting), value, mCurrentUser);
         } else if (isSystem(setting)) {
             Settings.System.putIntForUser(mContentResolver, chomp(setting), value, mCurrentUser);
@@ -327,11 +326,11 @@ public class TunerServiceImpl extends TunerService {
         }
         final Uri uri;
         if (isLineageGlobal(key)) {
-            uri = LineageSettings.Global.getUriFor(chomp(key));
+            uri = Settings.Global.getUriFor(chomp(key));
         } else if (isLineageSecure(key)) {
-            uri = LineageSettings.Secure.getUriFor(chomp(key));
+            uri = Settings.Secure.getUriFor(chomp(key));
         } else if (isLineageSystem(key)) {
-            uri = LineageSettings.System.getUriFor(chomp(key));
+            uri = Settings.System.getUriFor(chomp(key));
         } else if (isSystem(key)) {
             uri = Settings.System.getUriFor(chomp(key));
         } else if (isGlobal(key)) {

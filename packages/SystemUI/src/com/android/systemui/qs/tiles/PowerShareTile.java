@@ -44,7 +44,7 @@ import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.policy.BatteryController;
 
-import org.lineageos.internal.logging.LineageMetricsLogger;
+import com.android.internal.lineage.logging.LineageMetricsLogger;
 
 import vendor.lineage.powershare.IPowerShare;
 

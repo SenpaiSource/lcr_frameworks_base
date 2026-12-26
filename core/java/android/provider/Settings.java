@@ -6972,6 +6972,147 @@ public final class Settings {
          */
         public static final String FAST_CHARGE_MODE = "fast_charge_mode";
 
+        /** @hide */
+        public static final String APP_SWITCH_WAKE_SCREEN = "app_switch_wake_screen";
+        /** @hide */
+        public static final String ASSIST_WAKE_SCREEN = "assist_wake_screen";
+        /** @hide */
+        public static final String AUTO_BRIGHTNESS_ONE_SHOT = "auto_brightness_one_shot";
+        /** @hide */
+        public static final String BACK_WAKE_SCREEN = "back_wake_screen";
+        /** @hide */
+        public static final String BATTERY_LIGHT_BRIGHTNESS_LEVEL = "battery_light_brightness_level";
+        /** @hide */
+        public static final String BATTERY_LIGHT_BRIGHTNESS_LEVEL_ZEN = "battery_light_brightness_level_zen";
+        /** @hide */
+        public static final String BATTERY_LIGHT_ENABLED = "battery_light_enabled";
+        /** @hide */
+        public static final String BATTERY_LIGHT_FULL_COLOR = "battery_light_full_color";
+        /** @hide */
+        public static final String BATTERY_LIGHT_LOW_COLOR = "battery_light_low_color";
+        /** @hide */
+        public static final String BATTERY_LIGHT_MEDIUM_COLOR = "battery_light_medium_color";
+        /** @hide */
+        public static final String BUTTON_BACKLIGHT_ONLY_WHEN_PRESSED = "button_backlight_only_when_pressed";
+        /** @hide */
+        public static final String CAMERA_LAUNCH = "camera_launch";
+        /** @hide */
+        public static final String CAMERA_SLEEP_ON_RELEASE = "camera_sleep_on_release";
+        /** @hide */
+        public static final String CAMERA_WAKE_SCREEN = "camera_wake_screen";
+        /** @hide */
+        public static final String CLICK_PARTIAL_SCREENSHOT = "click_partial_screenshot";
+        /** @hide */
+        public static final String DOUBLE_TAP_SLEEP_GESTURE = "double_tap_sleep_gesture";
+        /** @hide */
+        public static final String ENABLE_TASKBAR = "enable_taskbar";
+        /** @hide */
+        public static final String FORCE_SHOW_NAVBAR = "force_show_navbar";
+        /** @hide */
+        public static final String HIGH_TOUCH_POLLING_RATE_ENABLE = "high_touch_polling_rate_enable";
+        /** @hide */
+        public static final String HIGH_TOUCH_SENSITIVITY_ENABLE = "high_touch_sensitivity_enable";
+        /** @hide */
+        public static final String HOME_WAKE_SCREEN = "home_wake_screen";
+        /** @hide */
+        public static final String INCREASING_RING_RAMP_UP_TIME = "increasing_ring_ramp_up_time";
+        /** @hide */
+        public static final String INCREASING_RING_START_VOLUME = "increasing_ring_start_vol";
+        /** @hide */
+        public static final String KEY_APP_SWITCH_ACTION = "key_app_switch_action";
+        /** @hide */
+        public static final String KEY_APP_SWITCH_DOUBLE_TAP_ACTION = "key_app_switch_double_tap_action";
+        /** @hide */
+        public static final String KEY_APP_SWITCH_LONG_PRESS_ACTION = "key_app_switch_long_press_action";
+        /** @hide */
+        public static final String KEY_ASSIST_ACTION = "key_assist_action";
+        /** @hide */
+        public static final String KEY_ASSIST_LONG_PRESS_ACTION = "key_assist_long_press_action";
+        /** @hide */
+        public static final String KEY_BACK_LONG_PRESS_ACTION = "key_back_long_press_action";
+        /** @hide */
+        public static final String KEY_CORNER_LONG_SWIPE_ACTION = "key_corner_long_swipe_action";
+        /** @hide */
+        public static final String KEY_EDGE_LONG_SWIPE_ACTION = "key_edge_long_swipe_action";
+        /** @hide */
+        public static final String KEY_HOME_DOUBLE_TAP_ACTION = "key_home_double_tap_action";
+        /** @hide */
+        public static final String KEY_HOME_LONG_PRESS_ACTION = "key_home_long_press_action";
+        /** @hide */
+        public static final String KEY_MENU_ACTION = "key_menu_action";
+        /** @hide */
+        public static final String KEY_MENU_LONG_PRESS_ACTION = "key_menu_long_press_action";
+        /** @hide */
+        public static final String KEY_SHAKE_GESTURE_ACTION = "shake_gestures_action";
+        /** @hide */
+        public static final String KEY_THREE_FINGERS_SWIPE_ACTION = "nothing_three_finger_screenshot";
+        /** @hide */
+        public static final String LOCKSCREEN_PIN_SCRAMBLE_LAYOUT = "lockscreen_scramble_pin_layout";
+        /** @hide */
+        public static final String LOCKSCREEN_ROTATION = "lockscreen_rotation";
+        /** @hide */
+        public static final String MENU_WAKE_SCREEN = "menu_wake_screen";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_BRIGHTNESS_LEVEL = "notification_light_brightness_level";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_BRIGHTNESS_LEVEL_ZEN = "notification_light_brightness_level_zen";
+        /** @hide */
+        public static final String ZEN_ALLOW_LIGHTS = "allow_lights";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_COLOR_AUTO = "notification_light_color_auto";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_CALL_COLOR = "notification_light_pulse_call_color";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_CALL_LED_OFF = "notification_light_pulse_call_led_off";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_CALL_LED_ON = "notification_light_pulse_call_led_on";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_CUSTOM_ENABLE = "notification_light_pulse_custom_enable";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_CUSTOM_VALUES = "notification_light_pulse_custom_values";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_DEFAULT_COLOR = "notification_light_pulse_default_color";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_DEFAULT_LED_OFF = "notification_light_pulse_default_led_off";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_DEFAULT_LED_ON = "notification_light_pulse_default_led_on";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_VMAIL_COLOR = "notification_light_pulse_vmail_color";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_VMAIL_LED_OFF = "notification_light_pulse_vmail_led_off";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_PULSE_VMAIL_LED_ON = "notification_light_pulse_vmail_led_on";
+        /** @hide */
+        public static final String NOTIFICATION_LIGHT_SCREEN_ON = "notification_light_screen_on_enable";
+        /** @hide */
+        public static final String PROXIMITY_ON_WAKE = "proximity_on_wake";
+        /** @hide */
+        public static final String STATUS_BAR_AM_PM = "status_bar_am_pm";
+        /** @hide */
+        public static final String STATUS_BAR_BATTERY_STYLE = "status_bar_battery_style";
+        /** @hide */
+        public static final String STATUS_BAR_CLOCK = "status_bar_clock";
+        /** @hide */
+        public static final String STATUS_BAR_CLOCK_AUTO_HIDE = "status_bar_clock_auto_hide";
+        /** @hide */
+        public static final String STATUS_BAR_QUICK_QS_PULLDOWN = "qs_quick_pulldown";
+        /** @hide */
+        public static final String STATUS_BAR_SHOW_BATTERY_PERCENT = SHOW_BATTERY_PERCENT;
+        /** @hide */
+        public static final String SWAP_VOLUME_KEYS_ON_ROTATION = "swap_volume_keys_on_rotation";
+        /** @hide */
+        public static final String SYSTEM_PROFILES_ENABLED = "system_profiles_enabled";
+        /** @hide */
+        public static final String TORCH_LONG_PRESS_POWER_GESTURE = "torch_long_press_power_gesture";
+        /** @hide */
+        public static final String TORCH_LONG_PRESS_POWER_TIMEOUT = "torch_long_press_power_timeout";
+        /** @hide */
+        public static final String VOLUME_ANSWER_CALL = "volume_answer_call";
+        /** @hide */
+        public static final String VOLUME_UP_AND_DOWN_MUTE = "volume_up_and_down_mute";
+        /** @hide */
+        public static final String VOLUME_WAKE_SCREEN = "volume_wake_screen";
+
         /**
          * Setting to enable camera flash notification feature.
          * <ul>
@@ -9400,6 +9541,37 @@ public final class Settings {
      * or by calling the "put" methods that this class contains.
      */
     public static final class Secure extends NameValueTable {
+
+        /** @hide */
+        public static final String ADVANCED_REBOOT = "advanced_reboot";
+        /** @hide */
+        public static final String ADVANCED_REBOOT_SECURED = "advanced_reboot_secured";
+        /** @hide */
+        public static final String BERRY_BLACK_THEME = "berry_black_theme";
+        /** @hide */
+        public static final String BUTTON_BACKLIGHT_TIMEOUT = "button_backlight_timeout";
+        /** @hide */
+        public static final String BUTTON_BRIGHTNESS = "button_brightness";
+        /** @hide */
+        public static final String FEATURE_TOUCH_HOVERING = "feature_touch_hovering";
+        /** @hide */
+        public static final String KEYBOARD_BRIGHTNESS = "keyboard_brightness";
+        /** @hide */
+        public static final String QS_BRIGHTNESS_SLIDER_POSITION = "qs_brightness_slider_position";
+        /** @hide */
+        public static final String QS_SHOW_AUTO_BRIGHTNESS = "qs_show_auto_brightness";
+        /** @hide */
+        public static final String QS_SHOW_BRIGHTNESS_SLIDER = "qs_show_brightness_slider";
+        /** @hide */
+        public static final String RING_HOME_BUTTON_BEHAVIOR = "ring_home_button_behavior";
+        /** @hide */
+        public static final int RING_HOME_BUTTON_BEHAVIOR_DO_NOTHING = 0x1;
+        /** @hide */
+        public static final int RING_HOME_BUTTON_BEHAVIOR_ANSWER = 0x2;
+        /** @hide */
+        public static final int RING_HOME_BUTTON_BEHAVIOR_DEFAULT = RING_HOME_BUTTON_BEHAVIOR_DO_NOTHING;
+        /** @hide */
+        public static final String VOLUME_PANEL_ON_LEFT = "volume_panel_on_left";
         // NOTE: If you add new settings here, be sure to add them to
         // com.android.providers.settings.SettingsProtoDumpUtil#dumpProtoSecureSettingsLocked.
 
@@ -17319,6 +17491,11 @@ public final class Settings {
      * explicitly modify through the system UI or specialized APIs for those values.
      */
     public static final class Global extends NameValueTable {
+
+        /** @hide */
+        public static final String TRUST_RESTRICT_USB = "trust_restrict_usb";
+        /** @hide */
+        public static final String WAKE_WHEN_PLUGGED_OR_UNPLUGGED = "wake_when_plugged_or_unplugged";
         // NOTE: If you add new settings here, be sure to add them to
         // com.android.providers.settings.SettingsProtoDumpUtil#dumpProtoGlobalSettingsLocked.
 

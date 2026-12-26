@@ -79,9 +79,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import lineageos.app.ProfileManager
-import lineageos.hardware.LineageHardwareManager
-import lineageos.providers.LineageSettings
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -331,12 +328,10 @@ class AxPlatformObservers @Inject constructor(
     }
 
     private fun registerReadingMode() {
-        val hw = featureController.lineageHardware ?: return
-        if (!hw.isSupported(LineageHardwareManager.FEATURE_READING_ENHANCEMENT)) return
-        stateManager.broadcastBool(
-            AxPlatformClient.FEATURE_READING_MODE,
-            hw.get(LineageHardwareManager.FEATURE_READING_ENHANCEMENT)
-        )
+        val svc = featureController.readingEnhancement ?: return
+        try {
+            stateManager.broadcastBool(AxPlatformClient.FEATURE_READING_MODE, svc.enabled)
+        } catch (_: Exception) {}
     }
 
     private fun registerPowerShare() {
@@ -800,64 +795,12 @@ class AxPlatformObservers @Inject constructor(
         )
     }
 
-    private fun registerProfiles() {
-        val profileManager = try {
-            ProfileManager.getInstance(context)
-        } catch (e: Exception) { return }
-
-        val activeProfile = profileManager.activeProfile
-        stateManager.broadcastState(
-            AxPlatformClient.FEATURE_PROFILES,
-            Bundle().apply {
-                val enabled = profilesEnabled()
-                putBoolean("enabled", enabled)
-                putBoolean("active", enabled)
-                putString("profileName", activeProfile?.name ?: "")
-            }
-        )
-
-        val filter = IntentFilter().apply {
-            addAction(ProfileManager.INTENT_ACTION_PROFILE_SELECTED)
-            addAction(ProfileManager.INTENT_ACTION_PROFILE_UPDATED)
-        }
-        broadcastDispatcher.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                val profile = profileManager.activeProfile
-                stateManager.broadcastState(
-                    AxPlatformClient.FEATURE_PROFILES,
-                    Bundle().apply {
-                        val enabled = profilesEnabled()
-                        putBoolean("enabled", enabled)
-                        putBoolean("active", enabled)
-                        putString("profileName", profile?.name ?: "")
-                    }
-                )
-            }
-        }, filter)
-
-        val uri = LineageSettings.System.getUriFor(
-            LineageSettings.System.SYSTEM_PROFILES_ENABLED
-        )
-        resolver.registerContentObserver(uri, false, object : ExecutorContentObserver(mainExecutor) {
-            override fun onChange(selfChange: Boolean) {
-                val profile = profileManager.activeProfile
-                stateManager.broadcastState(
-                    AxPlatformClient.FEATURE_PROFILES,
-                    Bundle().apply {
-                        val enabled = profilesEnabled()
-                        putBoolean("enabled", enabled)
-                        putBoolean("active", enabled)
-                        putString("profileName", profile?.name ?: "")
-                    }
-                )
-            }
-        }, UserHandle.USER_CURRENT)
-    }
+    private fun registerProfiles() {}
 
     private fun profilesEnabled(): Boolean =
-        LineageSettings.System.getIntForUser(
+        Settings.System.getIntForUser(
             resolver,
-            LineageSettings.System.SYSTEM_PROFILES_ENABLED,
+            Settings.System.SYSTEM_PROFILES_ENABLED,
             1, UserHandle.USER_CURRENT
         ) == 1
 

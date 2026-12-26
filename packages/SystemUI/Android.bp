@@ -586,6 +586,7 @@ android_library {
         "SurfaceEffectsComposeLib",
         "uilatencystats_flags_core_java_lib",
         "personalcontext_ace_visualizer",
+        "vendor.lineage.livedisplay-V1-java",
         "vendor.lineage.powershare-V1-java",
         "FadingEdgeLayoutLib",
         "smartspace-proto-java",
@@ -800,6 +801,7 @@ android_library {
         "displaylib",
         "dynamiccolors",
         "SurfaceEffectsComposeLib",
+        "vendor.lineage.livedisplay-V1-java",
         "vendor.lineage.powershare-V1-java",
     ],
 }

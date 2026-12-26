@@ -27,7 +27,7 @@ import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Slog;
 
-import lineageos.health.HealthInterface;
+import com.android.internal.lineage.health.HealthInterface;
 
 class GameStateDispatcher {
     private static final String TAG = "GameStateDispatcher";
