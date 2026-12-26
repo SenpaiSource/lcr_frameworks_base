@@ -81,6 +81,12 @@ public class NumPadButton extends AlphaOptimizedImageButton
     @Override
     public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
+        if (!enabled) {
+            mJellyController.reset();
+            if (mAnimator != null) {
+                mAnimator.reset();
+            }
+        }
         if (mAnimator == null || !lockscreenTimeoutDeactivatePinPad()) {
             return;
         }
@@ -155,17 +161,6 @@ public class NumPadButton extends AlphaOptimizedImageButton
             mJellyController.onHoverEvent(event);
         }
         return super.onHoverEvent(event);
-    }
-
-    @Override
-    public void setEnabled(boolean enabled) {
-        super.setEnabled(enabled);
-        if (!enabled) {
-            mJellyController.reset();
-            if (mAnimator != null) {
-                mAnimator.reset();
-            }
-        }
     }
 
     @Override

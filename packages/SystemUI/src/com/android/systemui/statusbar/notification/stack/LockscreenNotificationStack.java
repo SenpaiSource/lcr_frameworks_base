@@ -323,7 +323,7 @@ class LockscreenNotificationStack implements NotificationStackOccluders {
                 return;
             }
             if (!mExpanded && (row.isExpandAnimationRunning() || row.hasExpandingChild()
-                    || row.areGutsExposed() || row.isUserLocked())) {
+                    || row.areGutsExposed())) {
                 return;
             }
             hasExpandedGroup |= row.areChildrenExpanded();

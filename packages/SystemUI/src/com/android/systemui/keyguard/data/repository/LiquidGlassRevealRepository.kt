@@ -28,7 +28,6 @@ import com.android.systemui.keyguard.shared.model.LiquidGlassWallpaperZoom
 import com.android.systemui.power.data.repository.PowerRepository
 import com.android.systemui.power.shared.model.WakefulnessState
 import com.android.systemui.shade.ShadeDisplayAware
-import com.android.systemui.shared.Flags.ambientAod
 import com.android.systemui.user.data.repository.UserRepository
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
@@ -92,12 +91,11 @@ constructor(
                     .observerFlow(user, Settings.Secure.DOZE_WALLPAPER_LIQUID_GLASS_ENABLED)
                     .onStart { emit(Unit) }
                     .map {
-                        ambientAod() &&
-                            secureSettings.getIntForUser(
-                                Settings.Secure.DOZE_WALLPAPER_LIQUID_GLASS_ENABLED,
-                                0,
-                                user,
-                            ) != 0
+                        secureSettings.getIntForUser(
+                            Settings.Secure.DOZE_WALLPAPER_LIQUID_GLASS_ENABLED,
+                            0,
+                            user,
+                        ) != 0
                     }
             }
             .flowOn(bgDispatcher)

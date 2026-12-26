@@ -1024,14 +1024,10 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     }
 
     private void updateBackGestureStyle() {
-        if (!mIsEnabled) return;
-        if (DesktopExperienceFlags.ENABLE_MULTIDISPLAY_TRACKPAD_BACK_GESTURE.isTrue()) {
-            for (DisplayBackGestureHandler displayBackGestureHandler :
-                    mDisplayBackGestureHandlers.values()) {
-                displayBackGestureHandler.setBackGestureStyle(mBackGestureStyle);
+        if (mIsEnabled) {
+            for (DisplayBackGestureHandler handler : mDisplayBackGestureHandlers.values()) {
+                handler.setBackGestureStyle(mBackGestureStyle);
             }
-        } else if (mEdgeBackPlugin != null) {
-            mEdgeBackPlugin.setBackGestureStyle(mBackGestureStyle);
         }
     }
 

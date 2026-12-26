@@ -323,12 +323,7 @@ object DeviceEntryIconViewBinder {
                                 } else {
                                     null
                                 }
-                            val isThemeStoreIcon =
-                                viewModel.type == DeviceEntryIconView.IconType.FINGERPRINT &&
-                                    !viewModel.useAodVariant &&
-                                    fgIconView.drawable.current !is UdfpsIconDrawable &&
-                                    fgIconView.drawable.current !is UdfpsGlowRingDrawable &&
-                                    UdfpsGlowRingDrawable.isThemeStoreIconActive(fgIconView.context)
+                            val isThemeStoreIcon = false
                             fgIconView.imageTintList =
                                 if (isThemeStoreIcon) {
                                     null

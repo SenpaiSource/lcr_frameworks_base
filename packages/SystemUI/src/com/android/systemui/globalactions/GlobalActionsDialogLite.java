@@ -703,23 +703,17 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         attrs.layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         dialog.getWindow().setAttributes(attrs);
         // Don't acquire soft keyboard focus, to avoid destroying state when capturing bugreports
-        mDialog.getWindow().addFlags(FLAG_ALT_FOCUSABLE_IM);
-        mDialog.getWindow().getDecorView().setTagInternal(R.id.ax_dialog_blur_owned, true);
-        AxWindowBlurController.applyBlurBehind(
-                mDialog.getWindow(), mContext, AxBackdropBlurSettingsSpec.powerMenu());
+        dialog.getWindow().addFlags(FLAG_ALT_FOCUSABLE_IM);
+        dialog.getWindow().getDecorView().setTagInternal(R.id.ax_dialog_blur_owned, true);
+        AxWindowBlurController.applyBlurBehind(dialog.getWindow(), mContext);
 
         mUserTracker.addCallback(mOnUserSwitched, mBackgroundExecutor);
-        if (controller != null
-                && !(AxWindowBlurController.supportsBlur() && isPowerMenuBlurEnabled(mContext))) {
-            mDialogTransitionAnimator.show(mDialog, controller);
-        } else {
-            mDialog.show();
-        }
-        mWindowManagerFuncs.onGlobalActionsShown();
 
-        if (composeStyle) {
+        if (isCompose) {
+            dialog.show();
             mUiEventLogger.log(GlobalActionsEvent.GA_POWER_MENU_OPEN);
             mInteractor.onShown();
+            mWindowManagerFuncs.onGlobalActionsShown();
         } else {
             mDelegate.show(expandable);
             mWindowManagerFuncs.onGlobalActionsShown();
@@ -2120,8 +2114,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
      */
     @Override
     public void onShow(DialogInterface dialog) {
-        AxWindowBlurController.applyBlurBehind(
-                ((Dialog) dialog).getWindow(), mContext, AxBackdropBlurSettingsSpec.powerMenu());
+        AxWindowBlurController.applyBlurBehind(((Dialog) dialog).getWindow(), mContext);
         mMetricsLogger.visible(MetricsEvent.POWER_MENU);
         mUiEventLogger.log(GlobalActionsEvent.GA_POWER_MENU_OPEN);
         mInteractor.onShown();
@@ -3559,11 +3552,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             if (mBackgroundDrawable == null) {
                 mBackgroundDrawable = new ScrimDrawable();
             }
-            if (QsInCompose.isEnabled()) {
-                View v = findViewById(R.id.list);
-                v.setBackgroundTintList(isPowerMenuBlurEnabled(getContext())
-                        ? AxBlurColors.surfaceContainerTintList(getContext())
-                        : ColorStateList.valueOf(AxBlurColors.surfaceContainer(getContext())));
+            View v = dialog.findViewById(R.id.list);
+            if (v != null) {
+                Context dlgCtx = dialog.getContext();
+                v.setBackgroundTintList(isPowerMenuBlurEnabled(dlgCtx)
+                        ? AxBlurColors.surfaceContainerTintList(dlgCtx)
+                        : ColorStateList.valueOf(AxBlurColors.surfaceContainer(dlgCtx)));
             }
             // If user entered from the lock screen and smart lock was enabled, disable it
             int user = mSelectedUserInteractor.getSelectedUserId();
@@ -3614,10 +3608,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         @Override
-        protected void start() {
-            getWindow().getDecorView().setTagInternal(R.id.ax_dialog_blur_owned, true);
-            AxWindowBlurController.applyBlurBehind(
-                    getWindow(), mContext, AxBackdropBlurSettingsSpec.powerMenu());
+        public void onStart(@NonNull SystemUIDialog dialog) {
+            dialog.getWindow().getDecorView().setTagInternal(R.id.ax_dialog_blur_owned, true);
+            AxWindowBlurController.applyBlurBehind(dialog.getWindow(), mContext);
             mGlobalActionsLayout.updateList();
             mLightBarController.setGlobalActionsVisible(true);
 
@@ -3786,7 +3779,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 animator.setDuration(resources.getInteger(R.integer.config_activityShortDur));
             }
 
-            Window window = getWindow();
+            Window window = dialog.getWindow();
             int rotation = window.getWindowManager().getDefaultDisplay().getRotation();
             boolean blurSupported =
                     AxWindowBlurController.supportsBlur() && isPowerMenuBlurEnabled(mContext);
