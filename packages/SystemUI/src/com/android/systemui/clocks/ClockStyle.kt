@@ -93,6 +93,7 @@ import org.lunaris.clockmaker.ClockGlassController
 import org.lunaris.clockmaker.ClockGlassStyle
 import org.lunaris.clockmaker.ClockPreviewGeometry
 import org.lunaris.clockmaker.ClockParallaxSettings
+import org.lunaris.clockmaker.ClockTextFit
 import org.lunaris.clockmaker.ClockViewTransform
 import org.lunaris.clockmaker.ClockLayoutProfile
 import org.lunaris.clockmaker.DynamicClockSettings
@@ -516,9 +517,16 @@ class ClockStyle @JvmOverloads constructor(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
+        if (changed) fitClockText()
         if (isDynamicFace && layoutAodSource != null && currentLayoutGeometry() != layoutClockGeometry) {
             applyClockScale()
         }
+    }
+
+    private fun fitClockText() {
+        val view = currentClockView ?: return
+        if (clockStyle == 0 || view is ClockDesignView || view.width <= 0) return
+        ClockTextFit.fit(view, view.width)
     }
 
     internal val baseClockStyle: Int get() = clockStyle
@@ -1640,6 +1648,7 @@ class ClockStyle @JvmOverloads constructor(
         for (i in hyperClocks.indices) {
             hyperClocks[i].refreshTime()
         }
+        fitClockText()
         lastUpdateTimeMillis = System.currentTimeMillis()
     }
 
@@ -1768,6 +1777,7 @@ class ClockStyle @JvmOverloads constructor(
                     view.typeface = face
                     view.setTag(R.id.original_typeface, face)
                 }
+                fitClockText()
                 requestLayout()
             }
         }
@@ -1778,6 +1788,7 @@ class ClockStyle @JvmOverloads constructor(
         when (root) {
             is TextClock -> {
                 (root as? AlignedTextClock)?.digitAlignment = digitAlignment
+                ClockTextFit.clearEllipsize(root)
                 root.setTag(R.id.original_typeface, root.typeface)
                 root.setTag(R.id.original_text_color, root.currentTextColor)
                 root.setTag(R.id.original_alpha, root.alpha)
@@ -2127,6 +2138,7 @@ class ClockStyle @JvmOverloads constructor(
 
     private fun applyClockScale() {
         val view = currentClockView ?: return
+        fitClockText()
         updateGlassAmount()
         val layoutScale = layoutMorphTarget?.let {
             ClockElementAnimation.lerp(getScaleFactor(), it.getScaleFactor(), layoutMorphFraction)
