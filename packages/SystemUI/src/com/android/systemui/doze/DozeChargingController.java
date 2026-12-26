@@ -42,17 +42,24 @@ public class DozeChargingController implements DozeMachine.Part {
     private final AlarmTimeout mUnplugTimeout;
 
     private DozeMachine mMachine;
-    private boolean mPluggedIn;
+    private boolean mCharging;
 
     private final BatteryStateChangeCallback mBatteryCallback = new BatteryStateChangeCallback() {
         @Override
         public void onBatteryLevelChanged(int level, boolean pluggedIn, boolean charging) {
-            if (mPluggedIn == pluggedIn) {
+            final boolean isCharging = pluggedIn && charging;
+            if (mCharging == isCharging) {
                 return;
             }
-            mPluggedIn = pluggedIn;
-            if (pluggedIn) {
+            mCharging = isCharging;
+            mConfig.invalidateChargingStatus();
+            if (isCharging) {
                 mUnplugTimeout.cancel();
+                if (mMachine != null
+                        && mConfig.alwaysOnEnabled(mUserTracker.getUserId())
+                        && mMachine.getState() == DozeMachine.State.DOZE) {
+                    mMachine.requestState(DozeMachine.State.DOZE_AOD);
+                }
             } else {
                 mUnplugTimeout.schedule(UNPLUG_DELAY_MS,
                         AlarmTimeout.MODE_RESCHEDULE_IF_SCHEDULED);

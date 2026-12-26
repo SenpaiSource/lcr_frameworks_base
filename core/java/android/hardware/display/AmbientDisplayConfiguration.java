@@ -426,7 +426,9 @@ public class AmbientDisplayConfiguration {
     }
 
     private boolean alwaysOnChargingEnabled(int user) {
-        if (alwaysOnChargingEnabledSetting(user)) {
+        if (alwaysOnChargingEnabledSetting(user)
+                && alwaysOnAvailable()
+                && !accessibilityInversionEnabled(user)) {
             long currentTime = System.currentTimeMillis();
 
             // Use cached value if it's still valid

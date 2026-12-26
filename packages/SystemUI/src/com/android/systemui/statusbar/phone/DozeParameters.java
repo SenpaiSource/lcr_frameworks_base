@@ -177,6 +177,7 @@ public class DozeParameters implements
         tunerService.addTunable(
                 this,
                 Settings.Secure.DOZE_ALWAYS_ON,
+                Settings.Secure.DOZE_ON_CHARGE,
                 Settings.Secure.DOZE_PEEK,
                 Settings.Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED);
         configurationController.addCallback(this);
@@ -522,7 +523,10 @@ public class DozeParameters implements
 
     @Override
     public void onTuningChanged(String key, String newValue) {
-        if (key.equals(Settings.Secure.DOZE_ALWAYS_ON)
+        if (key.equals(Settings.Secure.DOZE_ON_CHARGE)) {
+            mAmbientDisplayConfiguration.invalidateChargingStatus();
+            updateControlScreenOff();
+        } else if (key.equals(Settings.Secure.DOZE_ALWAYS_ON)
                 || key.equals(Settings.Secure.DOZE_PEEK)) {
             updateControlScreenOff();
         }
@@ -612,6 +616,8 @@ public class DozeParameters implements
                 Settings.Secure.getUriFor(Settings.Secure.DOZE_PICK_UP_GESTURE);
         private final Uri mAlwaysOnEnabled =
                 Settings.Secure.getUriFor(Settings.Secure.DOZE_ALWAYS_ON);
+        private final Uri mDozeOnChargeEnabled =
+                Settings.Secure.getUriFor(Settings.Secure.DOZE_ON_CHARGE);
         private final Uri mDozePeekEnabled =
                 Settings.Secure.getUriFor(Settings.Secure.DOZE_PEEK);
         private final Context mContext;
@@ -633,6 +639,8 @@ public class DozeParameters implements
                     this, UserHandle.USER_ALL);
             mSecureSettings.registerContentObserverForUserAsync(mAlwaysOnEnabled,
                     this, UserHandle.USER_ALL);
+            mSecureSettings.registerContentObserverForUserAsync(mDozeOnChargeEnabled,
+                    this, UserHandle.USER_ALL);
             mSecureSettings.registerContentObserverForUserAsync(mDozePeekEnabled,
                     this, UserHandle.USER_ALL,
                     // The register calls are called in order, so this ensures that update()
@@ -650,6 +658,7 @@ public class DozeParameters implements
                     || mQuickPickupGesture.equals(uri)
                     || mPickupGesture.equals(uri)
                     || mAlwaysOnEnabled.equals(uri)
+                    || mDozeOnChargeEnabled.equals(uri)
                     || mDozePeekEnabled.equals(uri)) {
                 // the quick pickup gesture is dependent on alwaysOn being disabled and
                 // the pickup gesture being enabled
