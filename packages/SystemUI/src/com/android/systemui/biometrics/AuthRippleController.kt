@@ -41,6 +41,8 @@ import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor
 import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.power.domain.interactor.PowerInteractor
+import com.android.systemui.power.shared.model.ScreenPowerState
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.statusbar.CircleReveal
@@ -55,6 +57,8 @@ import com.android.systemui.util.ViewController
 import java.io.PrintWriter
 import javax.inject.Inject
 import javax.inject.Provider
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Controls two ripple effects:
@@ -82,6 +86,7 @@ constructor(
     private val biometricUnlockController: BiometricUnlockController,
     private val authRippleInteractor: AuthRippleInteractor,
     private val facePropertyRepository: FacePropertyRepository,
+    private val powerInteractor: PowerInteractor,
     rippleView: AuthRippleView?,
 ) : ViewController<AuthRippleView>(rippleView), CoreStartable {
 
@@ -129,10 +134,19 @@ constructor(
             rippleView?.repeatWhenAttached {
                 repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.CREATED) {
                     authRippleInteractor.showUnlockRipple.collect { biometricUnlockSource ->
-                        if (biometricUnlockSource == BiometricUnlockSource.FINGERPRINT_SENSOR) {
-                            showUnlockRippleInternal(BiometricSourceType.FINGERPRINT)
-                        } else {
-                            showUnlockRippleInternal(BiometricSourceType.FACE)
+                        val sourceType =
+                            if (biometricUnlockSource == BiometricUnlockSource.FINGERPRINT_SENSOR) {
+                                BiometricSourceType.FINGERPRINT
+                            } else {
+                                BiometricSourceType.FACE
+                            }
+                        // Check first, the keyguard is gone once the display is on.
+                        if (
+                            canShowUnlockRipple(sourceType) &&
+                                hasSensorLocation(sourceType) &&
+                                awaitScreenOn()
+                        ) {
+                            startUnlockRipple(sourceType)
                         }
                     }
                 }
@@ -164,14 +178,30 @@ constructor(
     }
 
     private fun showUnlockRippleInternal(biometricSourceType: BiometricSourceType) {
+        if (canShowUnlockRipple(biometricSourceType)) startUnlockRipple(biometricSourceType)
+    }
+
+    private fun canShowUnlockRipple(biometricSourceType: BiometricSourceType): Boolean {
         val keyguardNotShowing = !keyguardStateController.isShowing
         val unlockNotAllowed =
             !keyguardUpdateMonitor.isUnlockingWithBiometricAllowed(biometricSourceType)
         if (keyguardNotShowing || unlockNotAllowed || !isRippleEnabled) {
             logger.notShowingUnlockRipple(keyguardNotShowing, unlockNotAllowed)
-            return
+            return false
         }
+        return true
+    }
 
+    private fun hasSensorLocation(biometricSourceType: BiometricSourceType): Boolean {
+        updateSensorLocation()
+        return if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+            fingerprintSensorLocation != null
+        } else {
+            faceSensorLocation != null
+        }
+    }
+
+    private fun startUnlockRipple(biometricSourceType: BiometricSourceType) {
         updateSensorLocation()
         if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
             fingerprintSensorLocation?.let {
@@ -206,6 +236,25 @@ constructor(
                 showUnlockedRipple()
             }
         }
+    }
+
+    /**
+     * When the fingerprint also wakes the device, the ripple would be over before the display is
+     * on. Wait for that, and keep the window of the ripple open meanwhile.
+     *
+     * @return whether the display is on
+     */
+    private suspend fun awaitScreenOn(): Boolean {
+        val screenPowerState = powerInteractor.screenPowerState
+        if (screenPowerState.value == ScreenPowerState.SCREEN_ON) return true
+
+        notificationShadeWindowController.setForcePluginOpen(true, this)
+        val isScreenOn =
+            withTimeoutOrNull(SCREEN_ON_TIMEOUT_MS) {
+                screenPowerState.first { it == ScreenPowerState.SCREEN_ON }
+            } != null
+        if (!isScreenOn) notificationShadeWindowController.setForcePluginOpen(false, this)
+        return isScreenOn
     }
 
     private fun showUnlockedRipple(animation: Int = 0, preview: Boolean = false) {
@@ -516,6 +565,7 @@ constructor(
 
     companion object {
         const val RIPPLE_ANIMATION_DURATION: Long = 800
+        private const val SCREEN_ON_TIMEOUT_MS = 1500L
         const val TAG = "AuthRippleController"
     }
 }
