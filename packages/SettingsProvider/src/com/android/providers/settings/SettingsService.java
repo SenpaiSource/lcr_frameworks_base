@@ -36,7 +36,6 @@ import android.os.UserManager;
 import android.provider.Settings;
 import android.util.Slog;
 
-import lineageos.providers.LineageSettings;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
@@ -96,34 +95,6 @@ final public class SettingsService extends Binder {
                 mProvider.dumpProto(fd);
             } else {
                 mProvider.dumpInternal(fd, pw, args);
-
-                // Dump LineageSettings per user, as they would appear if listed via shell.
-                final UserManager userManager = UserManager.get(mProvider.getContext());
-                for (UserInfo user : userManager.getAliveUsers()) {
-                    final String[] tables = new String[] { "GLOBAL", "SECURE", "SYSTEM" };
-                    for (String table : Arrays.asList(tables)) {
-                        pw.println("LINEAGE " + table + " SETTINGS (user " + user.id + ")");
-
-                        // shellCmd will create its own buffered writer for the same fd,
-                        // so we must flush.
-                        pw.flush();
-
-                        // Prepare and execute the shell command.
-                        final MyShellCommand shellCmd = new MyShellCommand(mProvider,
-                                true /* dumping */);
-                        final String[] cmdArgs = new String[] {
-                                "list",
-                                "--lineage",
-                                "--user",
-                                String.valueOf(user.id),
-                                table.toLowerCase()
-                        };
-                        shellCmd.exec(this, null /* in */, fd /* out */, fd /* err */,
-                                cmdArgs, null /* callback */, null /* resultReceiver */);
-
-                        pw.println();
-                    }
-                }
             }
         } finally {
             Binder.restoreCallingIdentity(ident);
@@ -156,7 +127,6 @@ final public class SettingsService extends Binder {
         int mResetMode = -1;
         boolean mMakeDefault;
         boolean mOverrideableByRestore;
-        boolean mUseLineageSettingsProvider;
 
         MyShellCommand(SettingsProvider provider, boolean dumping) {
             mProvider = provider;
@@ -164,14 +134,14 @@ final public class SettingsService extends Binder {
         }
 
         private String getSettingsAuthority() {
-            return mUseLineageSettingsProvider ? LineageSettings.AUTHORITY : Settings.AUTHORITY;
+            return Settings.AUTHORITY;
         }
 
         private String getCallMethod(String callMethod) {
             final PrintWriter perr = getErrPrintWriter();
 
             try {
-                Class clazz = mUseLineageSettingsProvider ? LineageSettings.class : Settings.class;
+                Class clazz = Settings.class;
                 Field field = clazz.getField(callMethod);
                 if (field.getType() == String.class) {
                     return (String) field.get(null);
@@ -217,8 +187,6 @@ final public class SettingsService extends Binder {
                     } catch (NumberFormatException e) {
                         throw new IllegalArgumentException("Bad deviceId number: " + arg);
                     }
-                } else if ("--lineage".equals(arg)) {
-                    mUseLineageSettingsProvider = true;
                 } else if (mVerb == CommandVerb.UNSPECIFIED) {
                     if ("get".equalsIgnoreCase(arg)) {
                         mVerb = CommandVerb.GET;
@@ -599,22 +567,22 @@ final public class SettingsService extends Binder {
                 pw.println("  help");
                 pw.println("      Print this help text.");
                 pw.println("  get [--user <USER_ID> | current] [--deviceId <DEVICE_ID> | 0]"
-                        + " [--lineage] NAMESPACE KEY");
+                        + " NAMESPACE KEY");
                 pw.println("      Retrieve the current value of KEY.");
                 pw.println("  put [--user <USER_ID> | current] [--deviceId <DEVICE_ID> | 0]"
-                        + " [--lineage] NAMESPACE KEY VALUE [TAG] [default] [overrideableByRestore]");
+                        + " NAMESPACE KEY VALUE [TAG] [default] [overrideableByRestore]");
                 pw.println("      Change the contents of KEY to VALUE.");
                 pw.println("      TAG to associate with the setting (cannot be default or overrideableByRestore).");
                 pw.println("      {default} to set as the default, case-insensitive only for global/secure namespace");
                 pw.println("      {overrideableByRestore} to let the value be overridden by BackupManager on restore operations");
                 pw.println("  delete [--user <USER_ID> | current] [--deviceId <DEVICE_ID> | 0]"
-                        + " [--lineage] NAMESPACE KEY");
+                        + " NAMESPACE KEY");
                 pw.println("      Delete the entry for KEY.");
                 pw.println("  reset [--user <USER_ID> | current] [--deviceId <DEVICE_ID> | 0]"
-                        + " [--lineage] NAMESPACE {PACKAGE_NAME | RESET_MODE}");
+                        + " NAMESPACE {PACKAGE_NAME | RESET_MODE}");
                 pw.println("      Reset the global/secure table for a package with mode.");
                 pw.println("      RESET_MODE is one of {untrusted_defaults, untrusted_clear, trusted_defaults}, case-insensitive");
-                pw.println("  list [--user <USER_ID> | current] [--lineage] NAMESPACE");
+                pw.println("  list [--user <USER_ID> | current] NAMESPACE");
                 pw.println("      Print all defined keys.");
                 pw.println("      NAMESPACE is one of {system, secure, global}, case-insensitive");
             }

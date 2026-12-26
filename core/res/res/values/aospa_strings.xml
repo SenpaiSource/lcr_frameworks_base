@@ -42,4 +42,10 @@
     <string name="aerr_copy">Copy crash log URL</string>
     <string name="url_copy_success">URL copied successfully</string>
     <string name="url_copy_failed">An error occured while uploading the log to Memochō</string>
+
+    <!-- Migrated from lineage-sdk -->
+    <string name="build_date">Build date</string>
+    <string name="lineage_version">Lunaris CLO version</string>
+    <string name="lineage_vendor_security_patch">Vendor security patch level</string>
+    <string name="app_killed_message">Application killed</string>
 </resources>

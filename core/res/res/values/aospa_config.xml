@@ -159,4 +159,34 @@
          Devices with SI haptic motors (e.g. OnePlus) should set this to true. -->
     <bool name="config_usesLivetapVibration">false</bool>
 
+
+    <!-- Migrated from lineage-sdk -->
+    <bool name="config_proximityCheckOnWake">false</bool>
+    <integer name="config_proximityCheckTimeout">250</integer>
+    <bool name="config_proximityCheckOnWakeEnabledByDefault">false</bool>
+    <bool name="config_dt2sGestureAvailable">true</bool>
+    <bool name="config_dt2sGestureEnabledByDefault">true</bool>
+    <bool name="config_enableLiveDisplay">true</bool>
+    <integer name="config_deviceLightCapabilities">8</integer>
+    <integer name="config_deviceHardwareKeys">64</integer>
+    <integer name="config_deviceHardwareWakeKeys">64</integer>
+    <integer name="config_longPressOnMenuBehavior">2</integer>
+    <integer name="config_longPressOnAppSwitchBehavior">0</integer>
+    <bool name="config_singleStageCameraKey">false</bool>
+    <string-array name="config_restartActionsList">
+        <item>restart</item>
+        <item>restart_systemui</item>
+        <item>restart_recovery</item>
+        <item>restart_bootloader</item>
+    </string-array>
+    <bool name="config_haveHigherAspectRatioScreen">true</bool>
+    <integer name="config_deviceSupportsButtonBrightnessControl">0</integer>
+    <dimen name="config_buttonBrightnessSettingDefaultFloat">1.0</dimen>
+    <integer name="config_deviceSupportsKeyboardBrightnessControl">0</integer>
+    <dimen name="config_keyboardBrightnessSettingDefaultFloat">1.0</dimen>
+    <bool name="config_cleanupUnusedFingerprints">true</bool>
+    <bool name="config_fingerprintWakeAndUnlock">true</bool>
+    <bool name="config_enableAdvancedRotationSettings">true</bool>
+    <bool name="config_lockScreenRotationEnabledByDefault">false</bool>
+    <string-array name="notification_light_package_mapping" translatable="false" />
 </resources>

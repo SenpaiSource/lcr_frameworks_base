@@ -188,8 +188,6 @@ import com.android.server.statusbar.StatusBarManagerInternal;
 import com.android.server.wallpaper.WallpaperManagerInternal;
 import com.android.wm.shell.Flags;
 
-import lineageos.providers.LineageSettings;
-
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -571,11 +569,11 @@ public class DisplayPolicy {
             super(handler);
 
             ContentResolver resolver = mContext.getContentResolver();
-            resolver.registerContentObserver(LineageSettings.System.getUriFor(
-                    LineageSettings.System.FORCE_SHOW_NAVBAR), false, this,
+            resolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.FORCE_SHOW_NAVBAR), false, this,
                     UserHandle.USER_ALL);
-            resolver.registerContentObserver(LineageSettings.System.getUriFor(
-                    LineageSettings.System.ENABLE_TASKBAR), false, this,
+            resolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.ENABLE_TASKBAR), false, this,
                     UserHandle.USER_ALL);
 
             updateSettings();
@@ -1113,11 +1111,11 @@ public class DisplayPolicy {
         ContentResolver resolver = mContext.getContentResolver();
 
         mHasNavigationBar = Utils.hasNavbarByDefault(mContext)
-                || LineageSettings.System.getIntForUser(resolver,
-                        LineageSettings.System.FORCE_SHOW_NAVBAR, 0,
+                || Settings.System.getIntForUser(resolver,
+                        Settings.System.FORCE_SHOW_NAVBAR, 0,
                         UserHandle.USER_CURRENT) != 0;
-        mTaskBarEnabled = LineageSettings.System.getIntForUser(resolver,
-                LineageSettings.System.ENABLE_TASKBAR, isTablet() ? 1 : 0,
+        mTaskBarEnabled = Settings.System.getIntForUser(resolver,
+                Settings.System.ENABLE_TASKBAR, isTablet() ? 1 : 0,
                 UserHandle.USER_CURRENT) != 0;
     }
     

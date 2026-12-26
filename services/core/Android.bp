@@ -183,7 +183,6 @@ java_library_static {
         "service-sdksandbox.stubs.system_server",
         "service-telecom.stubs.system_server",
         "services.net",
-        "org.lineageos.platform.internal",
     ],
     plugins: ["ImmutabilityAnnotationProcessor"],
 
@@ -226,6 +225,9 @@ java_library_static {
         "android.hardware.ir-V1-java",
         "android.hardware.rebootescrow-V1-java",
         "android.hardware.power.stats-V2-java",
+        "vendor.lineage.health-V2-java",
+        "vendor.lineage.livedisplay-V1-java",
+        "vendor.lineage.touch-V1-java",
         "android.hidl.manager-V1.2-java",
         "android.media.audiopolicy-aconfig-java",
         "cbor-java",

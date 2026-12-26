@@ -129,8 +129,6 @@ import com.android.systemui.statusbar.notification.collection.NotificationEntry;
 import android.service.notification.StatusBarNotification;
 import android.view.View;
 
-import lineageos.providers.LineageSettings;
-
 import dalvik.annotation.optimization.NeverCompile;
 
 import dagger.Lazy;
@@ -150,7 +148,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     public static final int SHADE_BACK_ANIM_SCALE_MULTIPLIER = 100;
 
     private static final String STATUS_BAR_QUICK_QS_PULLDOWN =
-            "lineagesystem:" + LineageSettings.System.STATUS_BAR_QUICK_QS_PULLDOWN;
+            "system:" + Settings.System.STATUS_BAR_QUICK_QS_PULLDOWN;
     private static final String QS_SPLIT_SHADE_SETTING =
             "system:" + Settings.System.QS_SPLIT_SHADE;
     private static final String QS_BOUNCE_EFFECT_SETTING = "system:qs_bounce_effect";

@@ -85,9 +85,9 @@ import com.android.server.EventLogTags;
 import com.android.server.lights.LightsManager;
 import com.android.server.lights.LogicalLight;
 
-import org.lineageos.internal.notification.LedValues;
-import org.lineageos.internal.notification.LightsCapabilities;
-import org.lineageos.internal.notification.LineageNotificationLights;
+import com.android.internal.lineage.notification.LedValues;
+import com.android.internal.lineage.notification.LightsCapabilities;
+import com.android.internal.lineage.notification.LineageNotificationLights;
 
 import java.io.PrintWriter;
 import java.lang.annotation.Retention;
@@ -1184,7 +1184,7 @@ public final class NotificationAttentionHelper {
             return false;
         }
         // Forced on
-        // Used by LineageParts light picker
+        // Used by light picker
         // eg to allow selecting battery light color when notification led is turned off.
         if (isLedForcedOn(record)) {
             return true;

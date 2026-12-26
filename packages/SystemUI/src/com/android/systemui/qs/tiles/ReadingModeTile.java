@@ -1,17 +1,6 @@
 /*
- * Copyright (C) 2018-2020 The LineageOS Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-FileCopyrightText: 2018-2026 The LineageOS Project
+ * SPDX-License-Identifier: Apache-2.0
  */
 
 package com.android.systemui.qs.tiles;
@@ -21,7 +10,9 @@ import static com.android.internal.logging.MetricsLogger.VIEW_UNKNOWN;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ServiceManager;
 import android.service.quicksettings.Tile;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 
@@ -39,25 +30,18 @@ import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 
-import org.lineageos.internal.util.PackageManagerUtils;
-import org.lineageos.internal.util.ReadingModeApps;
-import org.lineageos.internal.util.ReadingModeApps.Mode;
-
-import lineageos.hardware.LineageHardwareManager;
-import lineageos.providers.LineageSettings;
+import vendor.lineage.livedisplay.IReadingEnhancement;
 
 import javax.inject.Inject;
 
 public class ReadingModeTile extends QSTileImpl<BooleanState> {
 
     public static final String TILE_SPEC = "reading_mode";
-
-    @Nullable
-    private Icon mIcon = null;
-
+    private static final String TAG = "ReadingModeTile";
     private static final Intent DISPLAY_SETTINGS = new Intent("android.settings.DISPLAY_SETTINGS");
 
-    private LineageHardwareManager mHardware;
+    @Nullable
+    private final IReadingEnhancement mReadingEnhancement;
 
     @Inject
     public ReadingModeTile(
@@ -73,8 +57,33 @@ public class ReadingModeTile extends QSTileImpl<BooleanState> {
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
                 statusBarStateController, activityStarter, qsLogger);
-        mHardware = LineageHardwareManager.getInstance(mContext);
-        ReadingModeApps.onTileInit(mContext);
+        mReadingEnhancement = getReadingEnhancement();
+    }
+
+    @Nullable
+    private static IReadingEnhancement getReadingEnhancement() {
+        final String fqName = IReadingEnhancement.DESCRIPTOR + "/default";
+        try {
+            if (!ServiceManager.isDeclared(fqName)) {
+                return null;
+            }
+            return IReadingEnhancement.Stub.asInterface(ServiceManager.checkService(fqName));
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to get ReadingEnhancement service", e);
+            return null;
+        }
+    }
+
+    private boolean isReadingModeEnabled() {
+        if (mReadingEnhancement == null) {
+            return false;
+        }
+        try {
+            return mReadingEnhancement.getEnabled();
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to read ReadingEnhancement state", e);
+            return false;
+        }
     }
 
     @Override
@@ -84,8 +93,16 @@ public class ReadingModeTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleClick(@Nullable Expandable expandable) {
-        ReadingModeApps.cycleMode(mContext);
-        refreshState();
+        if (mReadingEnhancement == null) {
+            return;
+        }
+        final boolean newState = !isReadingModeEnabled();
+        try {
+            mReadingEnhancement.setEnabled(newState);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to set ReadingEnhancement state", e);
+        }
+        refreshState(newState);
     }
 
     @Override
@@ -95,46 +112,18 @@ public class ReadingModeTile extends QSTileImpl<BooleanState> {
 
     @Override
     public boolean isAvailable() {
-        return mHardware.isSupported(LineageHardwareManager.FEATURE_READING_ENHANCEMENT);
+        return mReadingEnhancement != null;
     }
 
     @Override
     protected void handleUpdateState(BooleanState state, Object arg) {
-        final Mode mode = ReadingModeApps.getMode(mContext);
-        state.value = mode != Mode.OFF;
-        if (mIcon == null) {
-            mIcon = maybeLoadResourceIcon(R.drawable.ic_qs_reader);
-        }
-        state.icon = mIcon;
-        switch (mode) {
-            case PER_APP:
-                state.secondaryLabel = mContext.getString(
-                        R.string.quick_settings_reading_mode_per_app);
-                state.contentDescription = mContext.getString(
-                        R.string.accessibility_quick_settings_reading_mode_per_app);
-                state.state = Tile.STATE_ACTIVE;
-                break;
-            case OVERRIDE:
-                state.secondaryLabel = mContext.getString(
-                        R.string.quick_settings_reading_mode_all_apps);
-                state.contentDescription = mContext.getString(
-                        R.string.accessibility_quick_settings_reading_mode_all_apps);
-                state.state = Tile.STATE_ACTIVE;
-                break;
-            case OFF:
-            default:
-                state.secondaryLabel = null;
-                state.contentDescription = mContext.getString(
-                        R.string.accessibility_quick_settings_reading_mode_off);
-                state.state = Tile.STATE_INACTIVE;
-                break;
-        }
-        state.label = getTileLabel();
-    }
-
-    @Override
-    public CharSequence getTileLabel() {
-        return mContext.getString(R.string.quick_settings_reading_mode);
+        final boolean enabled = arg instanceof Boolean ? (Boolean) arg : isReadingModeEnabled();
+        state.value = enabled;
+        state.state = mReadingEnhancement == null
+                ? Tile.STATE_UNAVAILABLE
+                : (enabled ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        state.label = mContext.getString(R.string.quick_settings_reading_mode);
+        state.icon = maybeLoadResourceIcon(R.drawable.ic_qs_reader);
     }
 
     @Override
@@ -143,7 +132,7 @@ public class ReadingModeTile extends QSTileImpl<BooleanState> {
     }
 
     @Override
-    public void handleSetListening(boolean listening) {
-        // Do nothing
+    public CharSequence getTileLabel() {
+        return mContext.getString(R.string.quick_settings_reading_mode);
     }
 }

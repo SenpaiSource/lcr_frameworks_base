@@ -371,9 +371,7 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
                         || isRomPackage(packageName));
     }
 
-    private static final Set<String> ROM_PACKAGES_EXACT = Set.of(
-            "lineageos.platform"
-    );
+    private static final Set<String> ROM_PACKAGES_EXACT = Set.of();
 
     private static final String[] ROM_PACKAGE_PREFIXES = {
             "org.calyxos.",

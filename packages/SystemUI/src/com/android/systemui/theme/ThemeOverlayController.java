@@ -96,8 +96,6 @@ import com.google.ux.material.libmonet.dynamiccolor.DynamicColor;
 import kotlinx.coroutines.flow.Flow;
 import kotlinx.coroutines.flow.StateFlow;
 
-import lineageos.providers.LineageSettings;
-
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -570,7 +568,7 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         mContrast = uiModeManager.getContrast();
 
         mSecureSettings.registerContentObserverForUserSync(
-                LineageSettings.Secure.getUriFor(LineageSettings.Secure.BERRY_BLACK_THEME),
+                Settings.Secure.getUriFor(Settings.Secure.BERRY_BLACK_THEME),
                 false,
                 new ContentObserver(mBgHandler) {
                     @Override
@@ -837,8 +835,8 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
             }
         }
 
-        final boolean useBlackTheme = LineageSettings.Secure.getIntForUser(
-                mContext.getContentResolver(), LineageSettings.Secure.BERRY_BLACK_THEME,
+        final boolean useBlackTheme = Settings.Secure.getIntForUser(
+                mContext.getContentResolver(), Settings.Secure.BERRY_BLACK_THEME,
                 0, currentUser) == 1;
 
         // Compatibility with legacy themes, where full packages were defined, instead of just

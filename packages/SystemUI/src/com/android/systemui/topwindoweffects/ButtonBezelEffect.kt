@@ -12,6 +12,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.PowerManager
 import android.os.UserHandle
+import android.provider.Settings
 import android.provider.Settings.Secure
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -24,7 +25,6 @@ import com.android.systemui.settings.UserTracker
 import com.android.systemui.statusbar.CommandQueue
 import com.android.systemui.statusbar.policy.ConfigurationController
 import javax.inject.Inject
-import lineageos.providers.LineageSettings
 
 @SysUISingleton
 class ButtonBezelEffect @Inject constructor(
@@ -64,7 +64,7 @@ class ButtonBezelEffect @Inject constructor(
                 )
             }
             resolver.registerContentObserver(
-                LineageSettings.Secure.getUriFor(LineageSettings.Secure.VOLUME_PANEL_ON_LEFT),
+                Settings.Secure.getUriFor(Settings.Secure.VOLUME_PANEL_ON_LEFT),
                 false, observer, UserHandle.USER_ALL,
             )
             readSettings()
@@ -89,8 +89,8 @@ class ButtonBezelEffect @Inject constructor(
             get(Secure.POWER_BEZEL_VERTICAL_POSITION, 40).coerceIn(0, 100) / 100f,
         )
         val volumePlacement = Placement(
-            LineageSettings.Secure.getIntForUser(
-                resolver, LineageSettings.Secure.VOLUME_PANEL_ON_LEFT, 0, user
+            Settings.Secure.getIntForUser(
+                resolver, Settings.Secure.VOLUME_PANEL_ON_LEFT, 0, user
             ) != 0,
             get(Secure.VOLUME_BEZEL_VERTICAL_POSITION, 50).coerceIn(0, 100) / 100f,
             get(Secure.VOLUME_BEZEL_GAP, 0).coerceIn(0, 100),
