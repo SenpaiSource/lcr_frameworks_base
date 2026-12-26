@@ -10,6 +10,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
+import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.util.MathUtils.lerp
@@ -428,6 +429,14 @@ constructor(
             }
         }
 
+    var liquidGlassWallpaperScale = 1f
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidateLiquidGlass()
+            }
+        }
+
     private val liquidGlassRenderer by
         lazy(LazyThreadSafetyMode.NONE) { LiquidGlassRevealRenderer() }
 
@@ -444,8 +453,11 @@ constructor(
                 ScrimUtils.get().isPanelFullyCollapsed()
         }
 
-    val liquidGlassHandoff: Float
-        get() = LiquidGlassReveal.handoff(revealAmount)
+    fun createLiquidGlassSubjectEffect(): RenderEffect? {
+        if (visibility != VISIBLE || alpha == 0f || !isLiquidGlassWallpaperShowing) return null
+        updateLiquidGlass(revealEffect as LiquidGlassReveal)
+        return liquidGlassRenderer.createSubjectEffect()
+    }
 
     private fun invalidateLiquidGlass() {
         if (revealEffect is LiquidGlassReveal && revealAmount > 0f && revealAmount < 1f) {
@@ -547,12 +559,11 @@ constructor(
         revealGradientCenter.y = top + (revealGradientHeight / 2f)
     }
 
-    private fun drawLiquidGlass(canvas: Canvas, effect: LiquidGlassReveal) {
+    private fun updateLiquidGlass(effect: LiquidGlassReveal) {
         val viewWidth = width.toFloat()
         val viewHeight = height.toFloat()
         val behind = scrimBehind?.takeIf { it.visibility == VISIBLE }
-        liquidGlassRenderer.draw(
-            canvas = canvas,
+        liquidGlassRenderer.update(
             amount = revealAmount,
             width = viewWidth,
             height = viewHeight,
@@ -560,6 +571,7 @@ constructor(
             origin = effect.origin(viewWidth, viewHeight, RotationUtils.getRotation(context)),
             showWallpaper = isLiquidGlassWallpaperShowing,
             zoom = liquidGlassWallpaperZoom,
+            scale = liquidGlassWallpaperScale,
             dimColor = behind?.tint ?: Color.BLACK,
             dimAlpha = behind?.let { it.viewAlpha * it.alpha } ?: 0f,
         )
@@ -573,7 +585,8 @@ constructor(
                 revealAmount > 0f &&
                 revealAmount < 1f
         ) {
-            drawLiquidGlass(canvas, effect)
+            updateLiquidGlass(effect)
+            liquidGlassRenderer.draw(canvas, width.toFloat(), height.toFloat())
             return
         }
 
