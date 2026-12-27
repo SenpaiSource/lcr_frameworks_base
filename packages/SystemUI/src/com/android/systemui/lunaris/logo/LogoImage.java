@@ -54,7 +54,7 @@ public abstract class LogoImage extends ImageView implements DarkReceiver {
 
     private static final String TAG = "LogoImage";
 
-    public static final int LOGO_STYLE_CUSTOM = 33;
+    public static final int LOGO_STYLE_CUSTOM = 34;
 
     private Context mContext;
 
@@ -322,6 +322,9 @@ public abstract class LogoImage extends ImageView implements DarkReceiver {
                 break;
             case 32:
                 drawable = mContext.getResources().getDrawable(R.drawable.ic_amogus);
+                break;
+            case 33:
+                drawable = mContext.getResources().getDrawable(R.drawable.ic_alai_logo);
                 break;
         }
 
