@@ -456,6 +456,9 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                     mAcquiredReceived = true;
                     final View view = mOverlay.getTouchOverlay();
                     unconfigureDisplay(view);
+                    if (!acquiredGood) {
+                        hideUdfpsAnimation();
+                    }
                     tryAodSendFingerUp();
                 });
             }
@@ -1027,6 +1030,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         if (overlay.show(mOverlayParams, listener)) {
             Log.d(TAG, "showUdfpsOverlay | adding window reason=" + requestReason);
             mOnFingerDown = false;
+            mAcquiredReceived = false;
             mAttemptedToDismissKeyguard = false;
             mOrientationListener.enable();
             if (mFingerprintManager != null) {
@@ -1366,7 +1370,13 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                 cb.onFingerDown();
             }
         }
-        showUdfpsAnimation();
+        if (mUdfpsAnimation != null && !mAcquiredReceived) {
+            mFgExecutor.execute(() -> {
+                if (mOnFingerDown && !mAcquiredReceived && mOverlay != null) {
+                    showUdfpsAnimation();
+                }
+            });
+        }
     }
 
     private void onFingerUp(long requestId, @NonNull View view) {
