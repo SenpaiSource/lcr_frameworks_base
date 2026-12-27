@@ -974,7 +974,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
                     final String docId = DocumentsContract.getDocumentId(documentUri);
                     try {
                         final Bundle out = new Bundle();
-                        final Uri uri = Uri.fromFile(getFileForDocId(docId, true));
+                        final File file = getFileForDocId(docId, true);
+                        MediaStore.scanFile(getContext().getContentResolver(), file);
+                        final Uri uri = Uri.fromFile(file);
                         out.putParcelable(DocumentsContract.EXTRA_URI, uri);
                         return out;
                     } catch (FileNotFoundException e) {
