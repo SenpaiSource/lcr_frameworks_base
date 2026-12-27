@@ -2093,6 +2093,7 @@ public class LockPatternView extends View {
                     ((float) (elapsedRealtime - lineFadeStart - mLineFadeOutAnimationDelayMs))
                             / mLineFadeOutAnimationDurationMs, 0f);
             drawFadingAwayLineSegment(canvas, startX, startY, endX, endY, fadeAwayProgress);
+            postInvalidateOnAnimation();
         } else {
             mPathPaint.setAlpha(255);
             canvas.drawLine(startX, startY, endX, endY, mPathPaint);
