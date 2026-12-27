@@ -183,5 +183,14 @@
     <bool name="config_fingerprintWakeAndUnlock">true</bool>
     <bool name="config_enableAdvancedRotationSettings">true</bool>
     <bool name="config_lockScreenRotationEnabledByDefault">false</bool>
+    <string name="config_hbmNode" translatable="false"></string>
+    <string name="config_hbmEnableValue" translatable="false">1</string>
+    <string name="config_hbmDisableValue" translatable="false">0</string>
+    <string name="config_dcDimmingNode" translatable="false"></string>
+    <string name="config_dcDimmingEnableValue" translatable="false">1</string>
+    <string name="config_dcDimmingDisableValue" translatable="false">0</string>
+    <string name="config_highTouchPollingRateNode" translatable="false"></string>
+    <string name="config_highTouchPollingRateEnableValue" translatable="false">1</string>
+    <string name="config_highTouchPollingRateDisableValue" translatable="false">0</string>
     <string-array name="notification_light_package_mapping" translatable="false" />
 </resources>

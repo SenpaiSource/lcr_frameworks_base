@@ -125,6 +125,15 @@
     <java-symbol type="bool" name="config_fingerprintWakeAndUnlock" />
     <java-symbol type="bool" name="config_enableAdvancedRotationSettings" />
     <java-symbol type="bool" name="config_lockScreenRotationEnabledByDefault" />
+    <java-symbol type="string" name="config_hbmNode" />
+    <java-symbol type="string" name="config_hbmEnableValue" />
+    <java-symbol type="string" name="config_hbmDisableValue" />
+    <java-symbol type="string" name="config_dcDimmingNode" />
+    <java-symbol type="string" name="config_dcDimmingEnableValue" />
+    <java-symbol type="string" name="config_dcDimmingDisableValue" />
+    <java-symbol type="string" name="config_highTouchPollingRateNode" />
+    <java-symbol type="string" name="config_highTouchPollingRateEnableValue" />
+    <java-symbol type="string" name="config_highTouchPollingRateDisableValue" />
     <java-symbol type="string" name="build_date" />
     <java-symbol type="string" name="lineage_version" />
     <java-symbol type="string" name="lineage_vendor_security_patch" />

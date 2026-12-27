@@ -192,7 +192,6 @@ import com.android.server.inputmethod.InputMethodSubtypeSwitchingController.ImeS
 import com.android.server.pm.UserManagerInternal;
 import com.android.server.statusbar.StatusBarManagerInternal;
 import com.android.server.utils.PriorityDump;
-import com.android.server.lineage.hardware.LineageHardwareHelper;
 import com.android.server.wm.AxSandboxService;
 import com.android.server.wm.WindowManagerInternal;
 
@@ -601,21 +600,6 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
 
         void registerContentObserverForAllUsers() {
             ContentResolver resolver = mContext.getContentResolver();
-            if (LineageHardwareHelper.isHighTouchPollingRateSupported()) {
-                resolver.registerContentObserverAsUser(Settings.System.getUriFor(
-                        Settings.System.HIGH_TOUCH_POLLING_RATE_ENABLE),
-                        false, this, UserHandle.ALL);
-            }
-            if (LineageHardwareHelper.isGloveModeSupported()) {
-                resolver.registerContentObserverAsUser(Settings.System.getUriFor(
-                        Settings.System.HIGH_TOUCH_SENSITIVITY_ENABLE),
-                        false, this, UserHandle.ALL);
-            }
-            if (LineageHardwareHelper.isStylusModeSupported()) {
-                resolver.registerContentObserverAsUser(Settings.Secure.getUriFor(
-                        Settings.Secure.FEATURE_TOUCH_HOVERING),
-                        false, this, UserHandle.ALL);
-            }
             resolver.registerContentObserverAsUser(Settings.Secure.getUriFor(
                     Settings.Secure.NAVBAR_IME_SPACE),
                     false, this, UserHandle.ALL);
@@ -3255,33 +3239,12 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
     }
 
     private void updateTouchPollingRate() {
-        if (!LineageHardwareHelper.isHighTouchPollingRateSupported()) {
-            return;
-        }
-        final int profileParentUserId = mUserManagerInternal.getProfileParentId(mCurrentImeUserId);
-        final boolean enabled = Settings.System.getIntForUser(mContext.getContentResolver(),
-                Settings.System.HIGH_TOUCH_POLLING_RATE_ENABLE, 0, profileParentUserId) == 1;
-        LineageHardwareHelper.setHighTouchPollingRate(enabled);
     }
 
     private void updateTouchSensitivity() {
-        if (!LineageHardwareHelper.isGloveModeSupported()) {
-            return;
-        }
-        final int profileParentUserId = mUserManagerInternal.getProfileParentId(mCurrentImeUserId);
-        final boolean enabled = Settings.System.getIntForUser(mContext.getContentResolver(),
-                Settings.System.HIGH_TOUCH_SENSITIVITY_ENABLE, 0, profileParentUserId) == 1;
-        LineageHardwareHelper.setGloveMode(enabled);
     }
 
     private void updateTouchHovering() {
-        if (!LineageHardwareHelper.isStylusModeSupported()) {
-            return;
-        }
-        final int profileParentUserId = mUserManagerInternal.getProfileParentId(mCurrentImeUserId);
-        final boolean enabled = Settings.Secure.getIntForUser(mContext.getContentResolver(),
-                Settings.Secure.FEATURE_TOUCH_HOVERING, 0, profileParentUserId) == 1;
-        LineageHardwareHelper.setStylusMode(enabled);
     }
 
     @GuardedBy("ImfLock.class")

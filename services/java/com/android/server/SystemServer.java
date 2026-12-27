@@ -3404,6 +3404,12 @@ public final class SystemServer implements Dumpable {
                 com.android.server.lineage.health.HealthInterfaceService.class);
         t.traceEnd();
 
+        // Generic overlay-driven display/touch sysfs features (HBM, DC dimming, HTPR)
+        t.traceBegin("StartDisplayFeatureService");
+        mSystemServiceManager.startService(
+                com.android.server.display.DisplayFeatureService.class);
+        t.traceEnd();
+
         // It is now time to start up the app processes...
 
         t.traceBegin("MakeLockSettingsServiceReady");

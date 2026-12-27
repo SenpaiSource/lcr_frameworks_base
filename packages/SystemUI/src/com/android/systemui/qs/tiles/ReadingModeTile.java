@@ -8,11 +8,12 @@ package com.android.systemui.qs.tiles;
 import static com.android.internal.logging.MetricsLogger.VIEW_UNKNOWN;
 
 import android.content.Intent;
+import android.hardware.display.ColorDisplayManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ServiceManager;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.service.quicksettings.Tile;
-import android.util.Log;
 
 import androidx.annotation.Nullable;
 
@@ -30,18 +31,16 @@ import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 
-import vendor.lineage.livedisplay.IReadingEnhancement;
-
 import javax.inject.Inject;
 
 public class ReadingModeTile extends QSTileImpl<BooleanState> {
 
     public static final String TILE_SPEC = "reading_mode";
-    private static final String TAG = "ReadingModeTile";
+    private static final String SETTING_KEY = "aospa_reading_mode";
     private static final Intent DISPLAY_SETTINGS = new Intent("android.settings.DISPLAY_SETTINGS");
 
     @Nullable
-    private final IReadingEnhancement mReadingEnhancement;
+    private final ColorDisplayManager mColorDisplayManager;
 
     @Inject
     public ReadingModeTile(
@@ -57,33 +56,12 @@ public class ReadingModeTile extends QSTileImpl<BooleanState> {
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
                 statusBarStateController, activityStarter, qsLogger);
-        mReadingEnhancement = getReadingEnhancement();
-    }
-
-    @Nullable
-    private static IReadingEnhancement getReadingEnhancement() {
-        final String fqName = IReadingEnhancement.DESCRIPTOR + "/default";
-        try {
-            if (!ServiceManager.isDeclared(fqName)) {
-                return null;
-            }
-            return IReadingEnhancement.Stub.asInterface(ServiceManager.checkService(fqName));
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to get ReadingEnhancement service", e);
-            return null;
-        }
+        mColorDisplayManager = mContext.getSystemService(ColorDisplayManager.class);
     }
 
     private boolean isReadingModeEnabled() {
-        if (mReadingEnhancement == null) {
-            return false;
-        }
-        try {
-            return mReadingEnhancement.getEnabled();
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to read ReadingEnhancement state", e);
-            return false;
-        }
+        return Settings.Secure.getIntForUser(
+                mContext.getContentResolver(), SETTING_KEY, 0, UserHandle.USER_CURRENT) == 1;
     }
 
     @Override
@@ -93,15 +71,14 @@ public class ReadingModeTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleClick(@Nullable Expandable expandable) {
-        if (mReadingEnhancement == null) {
+        if (mColorDisplayManager == null) {
             return;
         }
         final boolean newState = !isReadingModeEnabled();
-        try {
-            mReadingEnhancement.setEnabled(newState);
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to set ReadingEnhancement state", e);
-        }
+        Settings.Secure.putIntForUser(
+                mContext.getContentResolver(), SETTING_KEY, newState ? 1 : 0,
+                UserHandle.USER_CURRENT);
+        mColorDisplayManager.setSaturationLevel(newState ? 0 : 100);
         refreshState(newState);
     }
 
@@ -112,16 +89,14 @@ public class ReadingModeTile extends QSTileImpl<BooleanState> {
 
     @Override
     public boolean isAvailable() {
-        return mReadingEnhancement != null;
+        return mColorDisplayManager != null;
     }
 
     @Override
     protected void handleUpdateState(BooleanState state, Object arg) {
         final boolean enabled = arg instanceof Boolean ? (Boolean) arg : isReadingModeEnabled();
         state.value = enabled;
-        state.state = mReadingEnhancement == null
-                ? Tile.STATE_UNAVAILABLE
-                : (enabled ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        state.state = enabled ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE;
         state.label = mContext.getString(R.string.quick_settings_reading_mode);
         state.icon = maybeLoadResourceIcon(R.drawable.ic_qs_reader);
     }

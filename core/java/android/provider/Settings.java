@@ -7009,6 +7009,10 @@ public final class Settings {
         /** @hide */
         public static final String FORCE_SHOW_NAVBAR = "force_show_navbar";
         /** @hide */
+        public static final String DC_DIMMING_ENABLED = "dc_dimming_enabled";
+        /** @hide */
+        public static final String HBM_ENABLED = "hbm_enabled";
+        /** @hide */
         public static final String HIGH_TOUCH_POLLING_RATE_ENABLE = "high_touch_polling_rate_enable";
         /** @hide */
         public static final String HIGH_TOUCH_SENSITIVITY_ENABLE = "high_touch_sensitivity_enable";

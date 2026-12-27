@@ -281,7 +281,6 @@ import dalvik.system.PathClassLoader;
 
 import com.android.internal.lineage.buttons.LineageButtons;
 import com.android.internal.lineage.util.ActionUtils;
-import com.android.server.lineage.hardware.LineageHardwareHelper;
 
 import org.rising.server.ShakeGestureService;
 
@@ -3711,17 +3710,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                 } else {
                     mWindowManagerFuncs.unregisterPointerEventListener(mANBIHandler, DEFAULT_DISPLAY);
                 }
-            }
-
-            if (LineageHardwareHelper.isKeyDisablerSupported()) {
-                mHardwareKeysDisable = Settings.System.getIntForUser(resolver,
-                        Settings.System.HARDWARE_KEYS_DISABLE, 0, UserHandle.USER_CURRENT) == 1;
-                LineageHardwareHelper.setKeyDisabler(mHardwareKeysDisable);
-            }
-            if (LineageHardwareHelper.isKeySwapperSupported()) {
-                mSwapCapacitiveKeys = Settings.System.getIntForUser(resolver,
-                        Settings.System.SWAP_CAPACITIVE_KEYS, 0, UserHandle.USER_CURRENT) == 1;
-                LineageHardwareHelper.setKeySwapper(mSwapCapacitiveKeys);
             }
 
             updateKeyAssignments();

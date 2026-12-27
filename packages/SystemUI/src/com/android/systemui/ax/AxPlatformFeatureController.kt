@@ -57,7 +57,6 @@ import com.android.systemui.screenrecord.ScreenRecordUxController
 import com.android.systemui.statusbar.policy.SecurityController
 import com.android.systemui.statusbar.policy.ZenModeController
 import com.android.wifitrackerlib.WifiEntry
-import vendor.lineage.livedisplay.IReadingEnhancement
 import javax.inject.Inject
 
 @SysUISingleton
@@ -95,12 +94,6 @@ class AxPlatformFeatureController @Inject constructor(
     internal val dreamManager: IDreamManager? = try {
         IDreamManager.Stub.asInterface(ServiceManager.getService("dreams"))
     } catch (e: Exception) { null }
-    internal val readingEnhancement: IReadingEnhancement? = try {
-        val fqName = "${IReadingEnhancement.DESCRIPTOR}/default"
-        if (ServiceManager.isDeclared(fqName)) {
-            IReadingEnhancement.Stub.asInterface(ServiceManager.checkService(fqName))
-        } else null
-    } catch (e: Exception) { null }
 
     private val screenshotHelper = ScreenshotHelper(context)
     private val screenshotHandler = Handler(Looper.getMainLooper())
@@ -121,8 +114,7 @@ class AxPlatformFeatureController @Inject constructor(
                 add(AxPlatformClient.FEATURE_USB_TETHER)
             if (dreamManager != null)
                 add(AxPlatformClient.FEATURE_DREAM)
-            if (readingEnhancement != null)
-                add(AxPlatformClient.FEATURE_READING_MODE)
+            add(AxPlatformClient.FEATURE_READING_MODE)
             if (batteryController.isReverseSupported)
                 add(AxPlatformClient.FEATURE_POWER_SHARE)
             add(AxPlatformClient.FEATURE_CAFFEINE)
@@ -230,14 +222,16 @@ class AxPlatformFeatureController @Inject constructor(
             } catch (e: RemoteException) {
                 Log.w(TAG, "Dream toggle failed", e)
             }
-            AxPlatformClient.FEATURE_READING_MODE -> readingEnhancement?.let {
-                try {
-                    val next = !it.enabled
-                    it.enabled = next
-                    stateManager.broadcastBool(feature, next)
-                } catch (e: RemoteException) {
-                    Log.w(TAG, "Reading mode toggle failed", e)
-                }
+            AxPlatformClient.FEATURE_READING_MODE -> {
+                val next = Settings.Secure.getIntForUser(
+                    context.contentResolver, "aospa_reading_mode", 0, UserHandle.USER_CURRENT
+                ) != 1
+                Settings.Secure.putIntForUser(
+                    context.contentResolver, "aospa_reading_mode", if (next) 1 else 0,
+                    UserHandle.USER_CURRENT
+                )
+                colorDisplayManager.setSaturationLevel(if (next) 0 else 100)
+                stateManager.broadcastBool(feature, next)
             }
             AxPlatformClient.FEATURE_POWER_SHARE ->
                 batteryController.setReverseState(!batteryController.isReverseOn)
@@ -358,13 +352,13 @@ class AxPlatformFeatureController @Inject constructor(
             } catch (e: RemoteException) {
                 Log.w(TAG, "Dream setEnabled failed", e)
             }
-            AxPlatformClient.FEATURE_READING_MODE -> readingEnhancement?.let {
-                try {
-                    it.enabled = enabled
-                    stateManager.broadcastBool(feature, enabled)
-                } catch (e: RemoteException) {
-                    Log.w(TAG, "Reading mode setEnabled failed", e)
-                }
+            AxPlatformClient.FEATURE_READING_MODE -> {
+                Settings.Secure.putIntForUser(
+                    context.contentResolver, "aospa_reading_mode", if (enabled) 1 else 0,
+                    UserHandle.USER_CURRENT
+                )
+                colorDisplayManager.setSaturationLevel(if (enabled) 0 else 100)
+                stateManager.broadcastBool(feature, enabled)
             }
             AxPlatformClient.FEATURE_POWER_SHARE ->
                 batteryController.setReverseState(enabled)

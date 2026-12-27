@@ -328,10 +328,21 @@ class AxPlatformObservers @Inject constructor(
     }
 
     private fun registerReadingMode() {
-        val svc = featureController.readingEnhancement ?: return
-        try {
-            stateManager.broadcastBool(AxPlatformClient.FEATURE_READING_MODE, svc.enabled)
-        } catch (_: Exception) {}
+        val broadcast = {
+            val enabled = Settings.Secure.getIntForUser(
+                context.contentResolver, "aospa_reading_mode", 0, UserHandle.USER_CURRENT
+            ) == 1
+            stateManager.broadcastBool(AxPlatformClient.FEATURE_READING_MODE, enabled)
+        }
+        secureSettings.registerContentObserverSync(
+            "aospa_reading_mode",
+            object : ExecutorContentObserver(mainExecutor) {
+                override fun onChange(selfChange: Boolean) {
+                    broadcast()
+                }
+            }
+        )
+        broadcast()
     }
 
     private fun registerPowerShare() {
