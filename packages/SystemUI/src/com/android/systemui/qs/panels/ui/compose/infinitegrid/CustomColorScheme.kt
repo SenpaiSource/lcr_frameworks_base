@@ -23,6 +23,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.android.systemui.qs.composefragment.LocalBlurEnabled
+import com.android.systemui.qs.panels.ui.compose.LocalAxBlurRadius
 
 class CustomColorScheme(private val context: Context) {
     val qsTileColor: Color
@@ -53,10 +54,15 @@ class CustomColorScheme(private val context: Context) {
     @Composable
     @ReadOnlyComposable
     private fun surfaceColor(blurColor: Int): Color {
-        val colorRes =
-            if (LocalBlurEnabled.current) blurColor
-            else com.android.internal.R.color.materialColorSurfaceBright
-        return Color(context.resources.getColor(colorRes, context.theme))
+        if (!LocalBlurEnabled.current) {
+            return Color(
+                context.resources.getColor(
+                    com.android.internal.R.color.materialColorSurfaceBright,
+                    context.theme,
+                )
+            )
+        }
+        return Color(context.resources.getColor(blurColor, context.theme))
     }
 
     companion object {

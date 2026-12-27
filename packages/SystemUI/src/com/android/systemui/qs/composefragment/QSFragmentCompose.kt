@@ -154,9 +154,11 @@ import com.android.systemui.qs.composefragment.viewmodel.QSFragmentComposeViewMo
 import com.android.systemui.qs.footer.ui.compose.FooterActions
 import com.android.systemui.qs.panels.shared.model.QSFragmentComposeClippingTableLog
 import com.android.systemui.qs.panels.ui.compose.EditMode
+import com.android.systemui.qs.panels.ui.compose.LocalAxBlurRadius
 import com.android.systemui.qs.panels.ui.compose.MaterialControlPanel
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.rememberAxBlurState
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
@@ -325,9 +327,20 @@ constructor(
                             // by the composables.
                             .thenIf(viewModel.showingMirror) { Modifier.gesturesDisabled() }
                 ) {
+                    val axBlurState = rememberAxBlurState()
+                    val windowBlursDisabled = remember(axBlurState) {
+                        android.provider.Settings.Global.getInt(
+                            context.contentResolver,
+                            android.provider.Settings.Global.DISABLE_WINDOW_BLURS,
+                            0,
+                        ) != 0
+                    }
+                    val axBlurActive = axBlurState.radiusEnabled && axBlurState.radiusDp > 0f
+                    val effectiveBlurEnabled = blurEnabled && !windowBlursDisabled
                     CompositionLocalProvider(
-                        LocalBlurEnabled provides blurEnabled,
-                        LocalAxBlurEnabled provides blurEnabled,
+                        LocalBlurEnabled provides effectiveBlurEnabled,
+                        LocalAxBlurEnabled provides effectiveBlurEnabled,
+                        LocalAxBlurRadius provides if (axBlurActive) axBlurState.radiusDp else 0f,
                         LocalQsScrolling provides scrollState.isScrollInProgress,
                     ) {
                         CollapsableQuickSettingsSTL()

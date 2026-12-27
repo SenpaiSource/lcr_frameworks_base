@@ -490,21 +490,20 @@ constructor(
                 ) {
                     val activeGradient = rememberLunarisQsGradient(axQsViewModel.gradientSettings)
                     val axBlurState = rememberAxBlurState()
-                    val axBlurActive = axBlurState.radiusEnabled && axBlurState.radiusDp > 0f
                     val axBlurRim =
-                        if (axBlurActive) axBlurState.rim
+                        if (blurEnabled) axBlurState.rim
                         else com.android.internal.graphics.drawable.AxBlurCustomization.Rim.NONE
-                    val effectiveBlurEnabled = blurEnabled && axBlurActive
                     val tileBackgroundGradient =
                         rememberLunarisQsTileBackgroundGradient(
                             settings = axQsViewModel.tileBackgroundGradientSettings,
                             cosTileBackground = axQsViewModel.cosTileBackground,
-                            blurEnabled = effectiveBlurEnabled,
+                            blurEnabled = blurEnabled,
                         )
                     CompositionLocalProvider(
-                        LocalBlurEnabled provides effectiveBlurEnabled,
-                        LocalAxBlurEnabled provides effectiveBlurEnabled,
-                        LocalAxBlurRadius provides if (axBlurActive) axBlurState.radiusDp else 0f,
+                        LocalBlurEnabled provides blurEnabled,
+                        LocalAxBlurEnabled provides blurEnabled,
+                        LocalAxBlurRadius provides
+                            if (blurEnabled && axBlurState.radiusEnabled) axBlurState.radiusDp else 0f,
                         LocalAxQsTileStyle provides axQsViewModel.tileStyle,
                         LocalAxTileAnimationStyle provides axQsViewModel.tileAnimationStyle,
                         LocalAxTileHaptic provides axQsViewModel.tileHapticEnabled,

@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -726,7 +727,10 @@ object AxTileColorsDefaults {
                 outline = onSurfaceVariantColor,
             )
         } else {
-            val bgColor = MaterialTheme.colorScheme.surfaceBright.copy(alpha = .38f)
+            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            val bgColor =
+                if (isDark) Color(0xFF212121).copy(alpha = .6f)
+                else MaterialTheme.colorScheme.surfaceBright.copy(alpha = .38f)
             val textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .38f)
             return TileColors(
                 background = bgColor,

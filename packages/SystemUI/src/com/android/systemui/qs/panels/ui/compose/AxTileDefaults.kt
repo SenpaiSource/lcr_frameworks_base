@@ -144,21 +144,14 @@ object AxTileDefaults {
     @ReadOnlyComposable
     fun backgroundColor(): Color {
         if (!LocalBlurEnabled.current) {
-            return MaterialTheme.colorScheme.surfaceBright
+            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            return if (isDark) Color(0xFF212121) else MaterialTheme.colorScheme.surfaceBright
         }
-        val base =
-            if (LocalLunarisQsCosTileBackground.current || LocalQsTileAlternateColor.current) {
-                LocalAndroidColorScheme.current.surfaceEffect2
-            } else {
-                LocalAndroidColorScheme.current.surfaceEffect1
-            }
-        val radiusDp = LocalAxBlurRadius.current
-        if (radiusDp <= 0f) return base
-        // Scale tile translucency with the active system blur radius so switching
-        // Realistic / Natural / Soft visibly updates the tiles alongside the shade.
-        val t = ((radiusDp - 12f) / 36f).coerceIn(0f, 1f)
-        val targetAlpha = (0.42f + 0.44f * t).coerceIn(0.42f, 0.86f)
-        return base.copy(alpha = targetAlpha)
+        return if (LocalLunarisQsCosTileBackground.current || LocalQsTileAlternateColor.current) {
+            LocalAndroidColorScheme.current.surfaceEffect2
+        } else {
+            LocalAndroidColorScheme.current.surfaceEffect1
+        }
     }
 
     @Composable
