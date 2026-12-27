@@ -382,7 +382,7 @@ fun SmallTileContent(
             when (icon) {
                 is Icon.Loaded -> icon.drawable
                 is Icon.Resource -> ThemeIconController.getThemedQsIcon(context, icon.resId)
-                    ?: context.getDrawable(icon.resId)
+                    ?: runCatching { context.getDrawable(icon.resId) }.getOrNull()
             }
         }
 
@@ -431,7 +431,16 @@ fun SmallTileContent(
             contentScale = ContentScale.Crop,
         )
     } else {
-        Icon(icon = icon, tint = animatedColor, modifier = iconModifier)
+        val resolvedIcon =
+            when {
+                icon is Icon.Resource && loadedDrawable != null ->
+                    Icon.Loaded(loadedDrawable, icon.contentDescription, icon.resId)
+                icon is Icon.Resource -> null
+                else -> icon
+            }
+        if (resolvedIcon != null) {
+            Icon(icon = resolvedIcon, tint = animatedColor, modifier = iconModifier)
+        }
     }
 }
 
