@@ -91,6 +91,7 @@ import org.lunaris.clockmaker.ClockFonts
 import org.lunaris.clockmaker.ClockGlass
 import org.lunaris.clockmaker.ClockGlassController
 import org.lunaris.clockmaker.ClockGlassStyle
+import org.lunaris.clockmaker.ClockJellySettings
 import org.lunaris.clockmaker.ClockPreviewGeometry
 import org.lunaris.clockmaker.ClockParallaxSettings
 import org.lunaris.clockmaker.ClockTextFit
@@ -342,6 +343,8 @@ class ClockStyle @JvmOverloads constructor(
     private var wobbleAnimator: ObjectAnimator? = null
     private var wobbleGlowAnimator: android.animation.ValueAnimator? = null
     private val jellyAnimator = ClockJellyAnimator()
+    internal var isJellyEnabled = true
+        private set
     private var lastClockDozeAmount = 0f
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -1111,7 +1114,7 @@ class ClockStyle @JvmOverloads constructor(
             val keys = CLOCK_TUNING_KEYS + arrayOf(DynamicClockSettings.ENABLED, DynamicClockSettings.LAYOUTS) +
                 if (isHomeScreenClock) arrayOf(DynamicClockSettings.HOME_SMALL,
                     Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_FACE, Settings.Secure.LOCKSCREEN_USE_DOUBLE_LINE_CLOCK)
-                else emptyArray()
+                else arrayOf(ClockJellySettings.ENABLED)
             tunerService.addTunable(this, *keys)
             handler.removeCallbacks(updateDynamicLayout)
             updateDynamicLayout.run()
@@ -1288,6 +1291,10 @@ class ClockStyle @JvmOverloads constructor(
             CLOCK_AOD_ANIM_KEY -> {
                 aodAnimEnabled = TunerService.parseInteger(newValue, 1) != 0
                 if (currentClockView is ClockDesignView) updateClockAppearance()
+            }
+            ClockJellySettings.ENABLED -> {
+                isJellyEnabled = TunerService.parseInteger(newValue, 1) != 0
+                if (!isJellyEnabled) resetAllClockMakerJelly()
             }
             CLOCK_ALBUM_ART_COLOR_KEY -> {
                 val wasEnabled = albumArtColorEnabled
@@ -1479,7 +1486,7 @@ class ClockStyle @JvmOverloads constructor(
                 .scaleX(targetScale)
                 .scaleY(targetScale)
                 .setDuration(AOD_ANIM_IN_MS)
-                .setInterpolator(OvershootInterpolator(1.2f))
+                .setInterpolator(if (isJellyEnabled) OvershootInterpolator(1.2f) else DecelerateInterpolator())
                 .withLayer()
                 .start()
         }
@@ -2253,7 +2260,7 @@ class ClockStyle @JvmOverloads constructor(
     }
 
     internal fun playClockMakerJellyBounce(impulse: ClockJellyAnimator.Impulse) {
-        if (isHomeScreenClock || currentClockView !is ClockDesignView) return
+        if (!isJellyEnabled || isHomeScreenClock || currentClockView !is ClockDesignView) return
         if (!ValueAnimator.areAnimatorsEnabled()) return
         val maxAodProgress = if (impulse == ClockJellyAnimator.Impulse.AOD_WAKE) {
             ClockJellyAnimator.AOD_WAKE_THRESHOLD
