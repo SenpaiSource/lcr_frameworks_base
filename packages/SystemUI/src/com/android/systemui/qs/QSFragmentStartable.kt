@@ -17,9 +17,16 @@
 package com.android.systemui.qs
 
 import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.Settings
 import com.android.systemui.qs.flags.MistQsMode
 import com.android.systemui.settings.UserTracker
 import com.android.systemui.flags.SystemExitRestarter
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
 import java.util.concurrent.Executor
 import com.android.systemui.CoreStartable
@@ -42,9 +49,19 @@ constructor(
     private val userTracker: UserTracker,
     private val restarter: SystemExitRestarter,
     @Main private val mainExecutor: Executor,
+    @Application private val context: Context,
     private val qsFragmentComposeProvider: Provider<QSFragmentCompose>,
     private val mistQsFragmentComposeProvider: Provider<MistQSFragmentCompose>,
 ) : CoreStartable {
+    private val mistQsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            val enabled = MistQsMode.readEnabled(context, userTracker.userId)
+            if (enabled != MistQsMode.isEnabled) {
+                restarter.restartSystemUI("Quick Settings design changed")
+            }
+        }
+    }
+
     private val userChangedCallback = object : UserTracker.Callback {
         override fun onUserChanged(newUser: Int, userContext: Context) {
             // The fragment and media graph must agree with the newly selected user's design.
@@ -56,6 +73,12 @@ constructor(
     }
 
     override fun start() {
+        context.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(MistQsMode.SETTING),
+            false,
+            mistQsObserver,
+            UserHandle.USER_ALL,
+        )
         userTracker.addCallback(userChangedCallback, mainExecutor)
         fragmentService.addFragmentInstantiationProvider(
             MistQSFragmentCompose::class.java,
