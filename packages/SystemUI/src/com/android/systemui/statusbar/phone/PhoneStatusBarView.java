@@ -84,6 +84,7 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
     private int mStatusBarHeight;
     @Nullable
     private Gefingerpoken mTouchEventHandler;
+    private Runnable mTouchEndListener;
     @Nullable
     private BooleanSupplier mIsStatusBarInteractiveSupplier;
     @Nullable
@@ -175,6 +176,11 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
 
     void setTouchEventHandler(Gefingerpoken handler) {
         mTouchEventHandler = handler;
+    }
+
+    /** Runs on every up or cancel, including gestures a child keeps from being intercepted. */
+    void setTouchEndListener(Runnable listener) {
+        mTouchEndListener = listener;
     }
 
     void setIsStatusBarInteractiveSupplier(BooleanSupplier isStatusBarInteractiveSupplier) {
@@ -367,6 +373,11 @@ public class PhoneStatusBarView extends FrameLayout implements Callbacks {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (mTouchEndListener != null
+                && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            mTouchEndListener.run();
+        }
         if (mIsStatusBarInteractiveSupplier != null
                 && !mIsStatusBarInteractiveSupplier.getAsBoolean()) {
             // Consume the event to prevent any calls to #onTouchEvent on status bar view or its
