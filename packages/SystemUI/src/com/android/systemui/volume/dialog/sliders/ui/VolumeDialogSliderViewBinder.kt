@@ -53,7 +53,9 @@ import com.android.systemui.volume.dialog.sliders.ui.compose.rememberGradientCus
 import com.android.systemui.volume.dialog.sliders.ui.compose.rememberVolumeGradientEnabled
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogOverscrollViewModel
 import com.android.systemui.volume.dialog.sliders.ui.viewmodel.VolumeDialogSliderViewModel
+import com.android.systemui.volume.forVolumeBlur
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigsProvider
+import com.android.systemui.volume.rememberVolumeBlurEnabled
 import com.android.systemui.volume.ui.compose.slider.AccessibilityParams
 import com.android.systemui.volume.ui.compose.slider.Haptics
 import com.android.systemui.volume.ui.compose.slider.Slider
@@ -75,6 +77,7 @@ constructor(
     fun bind(view: View) {
         // Use horizontal volume dialog if the audio tile details view is enabled
         val isVolumeDialogVertical = !expandedAudioTileDetailsFeatureInteractor.isEnabled()
+        val isOnBlurredPanel = view.id == R.id.volume_dialog_main_slider_container
         val sliderComposeViewId =
             if (isVolumeDialogVertical) {
                 R.id.volume_dialog_slider
@@ -89,6 +92,7 @@ constructor(
                     overscrollViewModel = overscrollViewModel,
                     hapticsViewModelFactory = hapticsViewModelFactory,
                     isVolumeDialogVertical = isVolumeDialogVertical,
+                    isOnBlurredPanel = isOnBlurredPanel,
                 )
             }
         }
@@ -115,6 +119,7 @@ private fun VolumeDialogSlider(
     overscrollViewModel: VolumeDialogOverscrollViewModel,
     hapticsViewModelFactory: SliderHapticsViewModel.Factory,
     isVolumeDialogVertical: Boolean,
+    isOnBlurredPanel: Boolean,
     modifier: Modifier = Modifier,
     dimensions: VolumeSliderDimensions =
         if (isVolumeDialogVertical) {
@@ -123,21 +128,25 @@ private fun VolumeDialogSlider(
             VolumeSliderDimensions.Horizontal
         },
 ) {
+    val inactiveTrackColor =
+        MaterialTheme.colorScheme.surfaceContainerHighest.forVolumeBlur(
+            isOnBlurredPanel && rememberVolumeBlurEnabled()
+        )
     val colors =
         if (isVolumeDialogVertical) {
             SliderDefaults.colors(
                 activeTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                inactiveTrackColor = inactiveTrackColor,
                 disabledActiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                disabledInactiveTrackColor = inactiveTrackColor,
             )
         } else {
             SliderDefaults.colors(
                 activeTickColor = MaterialTheme.colorScheme.onPrimary,
                 inactiveTickColor = MaterialTheme.colorScheme.onSurface,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                inactiveTrackColor = inactiveTrackColor,
                 disabledActiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                disabledInactiveTrackColor = inactiveTrackColor,
             )
         }
     val collectedSliderStateModel by viewModel.state.collectAsStateWithLifecycle(null)
