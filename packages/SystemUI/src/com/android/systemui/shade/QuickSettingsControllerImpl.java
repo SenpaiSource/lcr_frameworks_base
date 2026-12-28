@@ -1647,7 +1647,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         if (isLegacySplitShadeEligible() && mBarState == StatusBarState.SHADE) {
             return (getExpanded() || isExpandImmediate()) ? mShadeExpandedFraction : 0.0f;
         }
-        if (isMistQsEnabled() && mMaxExpansionHeight - mMinExpansionHeight <= 0.001f) {
+        if (mMaxExpansionHeight - mMinExpansionHeight <= 0.001f) {
+            // The QS view has no height until its first layout.
             return 0.0f;
         }
         return Math.min(
