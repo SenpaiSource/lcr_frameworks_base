@@ -43,6 +43,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         const val STYLE_GEOFLOW = 7
         const val STYLE_IMAGE_FLOW = 8
         const val STYLE_IMAGE_LINEAR = 9
+        const val STYLE_ALAI_WAVE = 10
         
         const val COLOR_MODE_DEFAULT = 0
         const val COLOR_MODE_ACCENT = 1
@@ -58,6 +59,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         private const val GEOFLOW_DURATION = 2500L
         private const val IMAGE_FLOW_DURATION = 2400L
         private const val IMAGE_LINEAR_DURATION = 2200L
+        private const val ALAI_WAVE_DURATION = 3400L
         
         private const val MAX_BUBBLES = 30
         private const val MAX_PARTICLES = 40
@@ -126,9 +128,9 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
             invalidate()
         }
 
-    var animationStyle: Int = STYLE_BUBBLE_STREAM
+    var animationStyle: Int = STYLE_ALAI_WAVE
         set(value) {
-            field = value.coerceIn(STYLE_BUBBLE_STREAM, STYLE_IMAGE_LINEAR)
+            field = value.coerceIn(STYLE_BUBBLE_STREAM, STYLE_ALAI_WAVE)
             invalidate()
         }
 
@@ -198,6 +200,10 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
     private var geoflowAnimator: ValueAnimator? = null
     private var imageFlowAnimator: ValueAnimator? = null
     private var imageLinearAnimator: ValueAnimator? = null
+    private var alaiWaveAnimator: ValueAnimator? = null
+    private var alaiWaveProgress = 0f
+    private var alaiWaveStartMs = 0L
+    private val alaiWaveRenderer = AlaiWaveRenderer(context)
     private var fadeAnimator: ValueAnimator? = null
     private var rainbowAnimator: ValueAnimator? = null
 
@@ -763,6 +769,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
             STYLE_GEOFLOW -> startGeoFlowAnimation()
             STYLE_IMAGE_FLOW -> startImageFlowAnimation()
             STYLE_IMAGE_LINEAR -> startImageLinearAnimation()
+            STYLE_ALAI_WAVE -> startAlaiWaveAnimation()
         }
     }
 
@@ -1156,6 +1163,30 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun startAlaiWaveAnimation() {
+        alaiWaveAnimator?.cancel()
+        alaiWaveProgress = 0f
+        alaiWaveStartMs = System.nanoTime() / 1_000_000L
+        alaiWaveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ALAI_WAVE_DURATION
+            repeatCount = 0
+            interpolator = LinearInterpolator()
+            addUpdateListener { animator ->
+                alaiWaveProgress = animator.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (alaiWaveAnimator === animation) {
+                        alaiWaveAnimator = null
+                        hide()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
     private fun startImageLinearAnimation() {
         imageLinearAnimator?.cancel()
         resetImageLinearParticles()
@@ -1215,6 +1246,8 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         imageFlowAnimator = null
         imageLinearAnimator?.cancel()
         imageLinearAnimator = null
+        alaiWaveAnimator?.cancel()
+        alaiWaveAnimator = null
         rainbowAnimator?.cancel()
         rainbowAnimator = null
     }
@@ -1263,6 +1296,13 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
             STYLE_GEOFLOW -> drawGeoFlow(canvas, currentColor, usbY, maxHeight)
             STYLE_IMAGE_FLOW -> drawImageFlow(canvas)
             STYLE_IMAGE_LINEAR -> drawImageLinear(canvas, usbY, maxHeight)
+            STYLE_ALAI_WAVE -> alaiWaveRenderer.draw(
+                canvas,
+                alaiWaveProgress,
+                (System.nanoTime() / 1_000_000L - alaiWaveStartMs).coerceAtLeast(0L) / 1000f,
+                batteryLevel,
+                glowIntensity,
+            )
         }
     }
 
