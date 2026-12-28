@@ -17,6 +17,7 @@
 package com.android.systemui.shade.ui
 
 import android.content.Context
+import android.graphics.Color
 import android.os.UserHandle
 import android.provider.Settings
 import com.android.internal.graphics.ColorUtils
@@ -138,10 +139,7 @@ object ShadeColors {
         if (customColor != null) {
             return ColorUtils.setAlphaComponent(customColor, (0.5f * 255).toInt())
         }
-        return ColorUtils.setAlphaComponent(
-            context.getColor(R.color.notification_scrim_base),
-            (0.5f * 255).toInt(),
-        )
+        return Color.TRANSPARENT
     }
 
     @JvmStatic

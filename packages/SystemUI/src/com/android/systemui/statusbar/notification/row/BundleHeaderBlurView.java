@@ -34,6 +34,8 @@ public class BundleHeaderBlurView extends View {
     private boolean mLastBlurActive;
     private Runnable mOnBlurStateChanged;
     private float mTransientBlurFraction = 1f;
+    private boolean mUseExplicitRadii;
+    private final float[] mCornerRadii = new float[8];
 
     public BundleHeaderBlurView(Context context) {
         super(context);
@@ -69,7 +71,6 @@ public class BundleHeaderBlurView extends View {
     @Override
     protected void onDetachedFromWindow() {
         mBlurRenderer.onDetachedFromWindow();
-        mOnBlurStateChanged = null;
         super.onDetachedFromWindow();
     }
 
@@ -94,6 +95,32 @@ public class BundleHeaderBlurView extends View {
         return mBlurEnabled && mBlurRenderer.isCrossWindowBlurActive();
     }
 
+    public void setCornerRadii(float topRadius, float bottomRadius) {
+        final float top = Math.max(0f, topRadius);
+        final float bottom = Math.max(0f, bottomRadius);
+        if (mUseExplicitRadii && mCornerRadii[0] == top && mCornerRadii[4] == bottom) {
+            return;
+        }
+        mUseExplicitRadii = true;
+        mCornerRadii[0] = top;
+        mCornerRadii[1] = top;
+        mCornerRadii[2] = top;
+        mCornerRadii[3] = top;
+        mCornerRadii[4] = bottom;
+        mCornerRadii[5] = bottom;
+        mCornerRadii[6] = bottom;
+        mCornerRadii[7] = bottom;
+        invalidate();
+    }
+
+    public void clearExplicitCornerRadii() {
+        if (!mUseExplicitRadii) {
+            return;
+        }
+        mUseExplicitRadii = false;
+        invalidate();
+    }
+
     public void setAxBlurEnabled(boolean enabled) {
         if (mBlurEnabled == enabled) {
             return;
@@ -111,6 +138,7 @@ public class BundleHeaderBlurView extends View {
                 mBlurRenderer.clear();
             }
         }
+        mLastBlurActive = isBackgroundActive();
         invalidate();
     }
 
@@ -150,16 +178,29 @@ public class BundleHeaderBlurView extends View {
                 return;
             }
         }
-        float cornerRadius = Math.min(getWidth(), getHeight()) * 0.5f;
-        mBlurRenderer.draw(
-                canvas,
-                mBlurKey,
-                0,
-                0,
-                getWidth(),
-                getHeight(),
-                cornerRadius,
-                mOverlayColor,
-                effectiveAlpha);
+        if (mUseExplicitRadii) {
+            mBlurRenderer.draw(
+                    canvas,
+                    mBlurKey,
+                    0,
+                    0,
+                    getWidth(),
+                    getHeight(),
+                    mCornerRadii,
+                    mOverlayColor,
+                    effectiveAlpha);
+        } else {
+            float cornerRadius = Math.min(getWidth(), getHeight()) * 0.5f;
+            mBlurRenderer.draw(
+                    canvas,
+                    mBlurKey,
+                    0,
+                    0,
+                    getWidth(),
+                    getHeight(),
+                    cornerRadius,
+                    mOverlayColor,
+                    effectiveAlpha);
+        }
     }
 }

@@ -402,13 +402,22 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected boolean shouldUseAxBlurBackground() {
+        return shouldUseAxBlurBackground(true /* requireVisibleBackground */);
+    }
+
+    protected boolean shouldUseAxBlurBackground(boolean requireVisibleBackground) {
         boolean keyguardAllowed = mRowTransparencyLockscreenEnabled && isAxBlurKeyguardVisible();
-        boolean headsUpAllowed = mRowTransparencyEnabled && isHeadsUpState() && !mShadeExpanded;
+        boolean headsUpAllowed = mRowTransparencyEnabled && isAxBlurHeadsUpVisible()
+                && !mShadeExpanded;
         boolean shadeAllowed = mRowTransparencyEnabled && mShadeExpanded && !mOnKeyguard;
         return (keyguardAllowed || headsUpAllowed || shadeAllowed)
-                && mBackgroundNormal.getVisibility() == VISIBLE
+                && (!requireVisibleBackground || mBackgroundNormal.getVisibility() == VISIBLE)
                 && !mIsDozing
                 && !hasBackgroundTint();
+    }
+
+    protected boolean isAxBlurHeadsUpVisible() {
+        return isHeadsUpState();
     }
 
     protected boolean isAxBlurKeyguardVisible() {
@@ -416,7 +425,11 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected boolean hasBackgroundTint() {
-        return mBgTint != NO_COLOR || (mOverrideTint != NO_COLOR && mOverrideAmount != 0f);
+        boolean hasBgTint = mBgTint != NO_COLOR && mBgTint != mNormalColor;
+        boolean hasOverrideTint = mOverrideTint != NO_COLOR
+                && mOverrideAmount != 0f
+                && mOverrideTint != mNormalColor;
+        return hasBgTint || hasOverrideTint;
     }
 
     private void updateRowTransparencySettings() {

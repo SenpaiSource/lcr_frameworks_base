@@ -136,6 +136,8 @@ public class NotificationChildrenContainer extends ViewGroup
     private boolean mBundleHeaderBlurEnabled;
 
     private NotificationHeaderView mGroupHeader;
+    private BundleHeaderBlurView mGroupHeaderBlurView;
+    private boolean mHeaderExpanded;
     private NotificationHeaderViewWrapper mGroupHeaderWrapper;
     @Nullable private Drawable mGroupHeaderBackground;
     private NotificationHeaderView mMinimizedGroupHeader;
@@ -251,6 +253,11 @@ public class NotificationChildrenContainer extends ViewGroup
         if (mGroupHeader != null) {
             mGroupHeader.layout(0, 0, mGroupHeader.getMeasuredWidth(),
                     mGroupHeader.getMeasuredHeight());
+            if (mGroupHeaderBlurView != null) {
+                mGroupHeaderBlurView.layout(0, 0, mGroupHeader.getMeasuredWidth(),
+                        mGroupHeader.getMeasuredHeight());
+                syncGroupHeaderBlurRadii();
+            }
         }
         if (mMinimizedGroupHeader != null) {
             mMinimizedGroupHeader.layout(0, 0,
@@ -262,6 +269,7 @@ public class NotificationChildrenContainer extends ViewGroup
                     mBundleHeaderView.getMeasuredHeight());
             mBundleHeaderView.layout(0, 0, mBundleHeaderView.getMeasuredWidth(),
                     mBundleHeaderView.getMeasuredHeight());
+            syncBundleHeaderBlurRadii();
         }
     }
 
@@ -310,6 +318,9 @@ public class NotificationChildrenContainer extends ViewGroup
         int headerHeightSpec = MeasureSpec.makeMeasureSpec(getHeaderHeight(), MeasureSpec.EXACTLY);
         if (mGroupHeader != null) {
             mGroupHeader.measure(widthMeasureSpec, headerHeightSpec);
+            if (mGroupHeaderBlurView != null) {
+                mGroupHeaderBlurView.measure(widthMeasureSpec, headerHeightSpec);
+            }
         }
         if (mMinimizedGroupHeader != null) {
             mMinimizedGroupHeader.measure(widthMeasureSpec, headerHeightSpec);
@@ -448,9 +459,18 @@ public class NotificationChildrenContainer extends ViewGroup
         mGroupHeader.setOnClickListener(mHeaderClickListener);
         mGroupHeaderWrapper = (NotificationHeaderViewWrapper) NotificationViewWrapper.wrap(
                 getContext(), mGroupHeader, mContainingNotification);
-        mGroupHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
-        addView(mGroupHeader, 0);
-        if (mContainingNotification.getGroupHeaderTileGradient() != null) {
+        mGroupHeaderWrapper.setOnRoundnessChangedListener(() -> {
+            syncGroupHeaderBlurRadii();
+            invalidate();
+        });
+        mGroupHeaderBlurView = new BundleHeaderBlurView(getContext());
+        mGroupHeaderBlurView.setVisibility(GONE);
+        mGroupHeaderBlurView.setOnBlurStateChangedListener(
+                () -> updateHeaderForExpansion(mHeaderExpanded));
+        addView(mGroupHeaderBlurView, 0);
+        addView(mGroupHeader, 1);
+        applyRoundnessAndInvalidate();
+        if (mHeaderExpanded || mContainingNotification.getGroupHeaderTileGradient() != null) {
             updateHeaderForExpansion(true);
         }
         invalidate();
@@ -459,6 +479,11 @@ public class NotificationChildrenContainer extends ViewGroup
     private void removeGroupHeader() {
         if (mGroupHeader == null) {
             return;
+        }
+        if (mGroupHeaderBlurView != null) {
+            mGroupHeaderBlurView.setOnBlurStateChangedListener(null);
+            removeView(mGroupHeaderBlurView);
+            mGroupHeaderBlurView = null;
         }
         removeView(mGroupHeader);
         mGroupHeader = null;
@@ -484,7 +509,10 @@ public class NotificationChildrenContainer extends ViewGroup
         addView(mBundleHeaderView);
         mBundleHeaderWrapper = (BundleHeaderViewWrapper) NotificationViewWrapper.wrap(getContext(),
                 mBundleHeaderView, mContainingNotification);
-        mBundleHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
+        mBundleHeaderWrapper.setOnRoundnessChangedListener(() -> {
+            syncBundleHeaderBlurRadii();
+            invalidate();
+        });
         updateBundleHeaderBlur();
         invalidate();
     }
@@ -524,6 +552,9 @@ public class NotificationChildrenContainer extends ViewGroup
     }
 
     public void setTransientBlurFraction(float fraction) {
+        if (mGroupHeaderBlurView != null) {
+            mGroupHeaderBlurView.setTransientBlurFraction(fraction);
+        }
         if (mBundleHeaderBlurView != null) {
             mBundleHeaderBlurView.setTransientBlurFraction(fraction);
         }
@@ -638,7 +669,10 @@ public class NotificationChildrenContainer extends ViewGroup
                                 getContext(),
                                 mMinimizedGroupHeader,
                                 mContainingNotification);
-                mGroupHeaderWrapper.setOnRoundnessChangedListener(this::invalidate);
+                mGroupHeaderWrapper.setOnRoundnessChangedListener(() -> {
+                    syncGroupHeaderBlurRadii();
+                    invalidate();
+                });
                 addView(mMinimizedGroupHeader, 0);
                 invalidate();
             } else {
@@ -1100,6 +1134,7 @@ public class NotificationChildrenContainer extends ViewGroup
         }
         if (mHeaderViewState != null) {
             mHeaderViewState.applyToView(mGroupHeader);
+            syncGroupHeaderBlurView();
         }
         // Only apply the special viewState for the header's children if we're not currently showing
         // the minimized header.
@@ -1273,6 +1308,7 @@ public class NotificationChildrenContainer extends ViewGroup
                 // TODO(389839492): For Groups in Bundles mGroupHeader might be initialized
                 //  but mHeaderViewState is null.
                 mHeaderViewState.applyToView(mGroupHeader);
+                syncGroupHeaderBlurView();
             }
 
             if (mCurrentHeader instanceof NotificationHeaderView groupHeader) {
@@ -1398,6 +1434,7 @@ public class NotificationChildrenContainer extends ViewGroup
         resetHeaderVisibilityIfNeeded(mMinimizedGroupHeader, desiredHeader);
 
         mCurrentHeader = desiredHeader;
+        syncGroupHeaderBlurView();
     }
 
     private void resetHeaderVisibilityIfNeeded(View header, View desiredHeader) {
@@ -1460,9 +1497,43 @@ public class NotificationChildrenContainer extends ViewGroup
         return mMinimizedGroupHeaderWrapper;
     }
 
+    private void syncGroupHeaderBlurRadii() {
+        if (mGroupHeaderBlurView == null || mGroupHeaderWrapper == null) {
+            return;
+        }
+        mGroupHeaderBlurView.setCornerRadii(mGroupHeaderWrapper.getTopCornerRadius(), 0f);
+    }
+
+    private void syncBundleHeaderBlurRadii() {
+        if (mBundleHeaderBlurView == null || mBundleHeaderWrapper == null) {
+            return;
+        }
+        if (mChildrenExpanded) {
+            mBundleHeaderBlurView.setCornerRadii(mBundleHeaderWrapper.getTopCornerRadius(), 0f);
+        } else {
+            mBundleHeaderBlurView.clearExplicitCornerRadii();
+        }
+    }
+
+    private void syncGroupHeaderBlurView() {
+        if (mGroupHeaderBlurView == null || mGroupHeader == null) {
+            return;
+        }
+        boolean showBlur = mGroupHeaderBlurView.isBackgroundActive()
+                && mGroupHeader.getVisibility() == VISIBLE;
+        mGroupHeaderBlurView.setVisibility(showBlur ? VISIBLE : GONE);
+        if (showBlur) {
+            syncGroupHeaderBlurRadii();
+            if (mHeaderViewState != null) {
+                mHeaderViewState.applyToView(mGroupHeaderBlurView);
+            }
+        }
+    }
+
     @Nullable
-    private Drawable headerBackground(boolean expanded, @Nullable Drawable current) {
-        if (!expanded) return null;
+    private Drawable headerBackground(
+            boolean expanded, @Nullable Drawable current, boolean useBlurBackground) {
+        if (!expanded || useBlurBackground) return null;
         LunarisQsTileBackgroundGradient gradient =
                 mContainingNotification.getGroupHeaderTileGradient();
         if (gradient == null) {
@@ -1485,18 +1556,30 @@ public class NotificationChildrenContainer extends ViewGroup
      * @param expanded whether the group is expanded.
      */
     public void updateHeaderForExpansion(boolean expanded) {
+        mHeaderExpanded = expanded;
+        boolean usesAxBlur = mContainingNotification.usesAxBlurBackground();
         if (mGroupHeader != null) {
-            Drawable background = headerBackground(expanded, mGroupHeaderBackground);
+            if (mGroupHeaderBlurView != null) {
+                mGroupHeaderBlurView.setAxBlurEnabled(expanded && usesAxBlur);
+            }
+            boolean useGroupBlur = mGroupHeaderBlurView != null
+                    && mGroupHeaderBlurView.isBackgroundActive();
+            Drawable background = headerBackground(expanded, mGroupHeaderBackground, useGroupBlur);
             if (background != mGroupHeaderBackground
                     || (background == null && mGroupHeader.getOutlineProvider() != null)) {
                 mGroupHeaderBackground = background;
                 mGroupHeader.setHeaderBackgroundDrawable(background);
             }
+            syncGroupHeaderBlurView();
         }
         if (mBundleHeaderViewModel != null) {
-            mBundleHeaderViewModel.setBackgroundDrawable(
-                    headerBackground(expanded, mBundleHeaderViewModel.getBackgroundDrawable()));
             updateBundleHeaderBlur();
+            boolean useBundleBlur = mBundleHeaderBlurView != null
+                    && mBundleHeaderBlurView.isBackgroundActive();
+            mBundleHeaderViewModel.setBackgroundDrawable(
+                    headerBackground(expanded, mBundleHeaderViewModel.getBackgroundDrawable(),
+                            useBundleBlur));
+            syncBundleHeaderBlurRadii();
         }
     }
 
@@ -1810,6 +1893,8 @@ public class NotificationChildrenContainer extends ViewGroup
                     /* animate = */ false);
             last = false;
         }
+        syncGroupHeaderBlurRadii();
+        syncBundleHeaderBlurRadii();
         Roundable.super.applyRoundnessAndInvalidate();
     }
 

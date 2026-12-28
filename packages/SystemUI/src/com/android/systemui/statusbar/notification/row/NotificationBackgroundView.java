@@ -42,6 +42,7 @@ import androidx.annotation.VisibleForTesting;
 import com.android.axion.blur.AxBlurBackgroundRenderer;
 import com.android.axion.blur.AxBlurColors;
 import com.android.axion.blur.model.AxBackdropBlurSettingsSpec;
+import com.android.internal.graphics.drawable.AxBlurCustomization;
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
@@ -570,9 +571,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
                             if (mBackgroundBlurDrawable == null) {
                                 mBackgroundBlurDrawable =
                                         view.getViewRootImpl().createBackgroundBlurDrawable();
-                                mBackgroundBlurDrawable.setBlurRadius(
-                                        getResources().getDimensionPixelSize(
-                                                R.dimen.notification_background_blur_radius));
+                                float fallbackRadius = getResources().getDimensionPixelSize(
+                                        R.dimen.notification_background_blur_radius);
+                                float blurRadius = AxBlurCustomization.getInstance(getContext())
+                                        .getState().resolveRadius(getContext(), fallbackRadius);
+                                mBackgroundBlurDrawable.setBlurRadius(Math.round(blurRadius));
                                 mBackgroundBlurDrawable.setXfermode(null);
                                 mBackgroundBlurDrawable.setCallback(
                                         NotificationBackgroundView.this);

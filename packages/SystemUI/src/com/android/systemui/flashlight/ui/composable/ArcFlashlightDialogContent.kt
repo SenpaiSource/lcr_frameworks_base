@@ -25,6 +25,7 @@ import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
+import com.android.internal.graphics.drawable.AxBlurCustomization
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -1170,8 +1171,12 @@ private class ArcFlashlightCardBlurView(
     private fun applyBlurState(enabled: Boolean) {
         val drawable = blurDrawable
         if (enabled && drawable != null && blurRadiusPx > 0) {
+            val resolvedRadius = AxBlurCustomization.getInstance(context)
+                .getState()
+                .resolveRadius(context, blurRadiusPx.toFloat())
+                .toInt()
             drawable.setCornerRadius(cornerRadiusPx)
-            drawable.setBlurRadius(blurRadiusPx)
+            drawable.setBlurRadius(resolvedRadius)
             drawable.setColor(CARD_BLUR_TINT_COLOR)
             background = drawable
         } else {

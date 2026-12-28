@@ -26,6 +26,7 @@ import androidx.annotation.LayoutRes
 import androidx.compose.ui.util.fastForEachIndexed
 import com.android.app.tracing.coroutines.launchInTraced
 import com.android.app.tracing.coroutines.launchTraced
+import com.android.internal.graphics.drawable.AxBlurCustomization
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.res.R
 import com.android.systemui.util.children
@@ -122,9 +123,13 @@ constructor(
         val layers = (background as LayerDrawable)
         (layers.getDrawable(0) as BackgroundBlurDrawable).setBlurRadius(
             if (supported) {
-                context.resources.getDimensionPixelSize(
+                val baseRadius = context.resources.getDimensionPixelSize(
                     R.dimen.volume_dialog_background_surface_blur_radius
-                )
+                ).toFloat()
+                AxBlurCustomization.getInstance(context)
+                    .getState()
+                    .resolveRadius(context, baseRadius)
+                    .toInt()
             } else {
                 0
             }

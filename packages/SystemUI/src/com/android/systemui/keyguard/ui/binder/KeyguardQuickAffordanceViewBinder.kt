@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.R as AndroidR
+import com.android.internal.graphics.drawable.AxBlurCustomization
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.keyguard.logging.KeyguardQuickAffordancesLogger
 import com.android.systemui.Flags.enableLockscreenBlur
@@ -108,7 +109,12 @@ constructor(
                     val blurDrawable =
                         view.viewRootImpl.createBackgroundBlurDrawable().apply {
                             setCornerRadius(cornerRadius)
-                            setBlurRadius(blurRadius)
+                            setBlurRadius(
+                                AxBlurCustomization.getInstance(view.context)
+                                    .getState()
+                                    .resolveRadius(view.context, blurRadius.toFloat())
+                                    .toInt()
+                            )
                             setVisible(false, false)
                         }
                     val surfaceDrawable = view.background

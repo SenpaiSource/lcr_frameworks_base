@@ -1915,11 +1915,19 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (mTileBackgroundGradient != null) {
             setTileBackgroundGradient(mTileBackgroundGradient);
         }
+        if (mIsSummaryWithChildren && mChildrenContainer != null) {
+            mChildrenContainer.updateHeaderForExpansion(mShowNoBackground);
+        }
     }
 
     @Override
     protected boolean shouldUseAxBlurBackground() {
         return super.shouldUseAxBlurBackground() && !isColorizedNotification();
+    }
+
+    public boolean usesAxBlurBackground() {
+        return super.shouldUseAxBlurBackground(false /* requireVisibleBackground */)
+                && !isColorizedNotification();
     }
 
     @Override
@@ -1938,6 +1946,14 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         if (mChildrenContainer != null) {
             mChildrenContainer.setRenderEffect(effect);
         }
+    }
+
+    @Override
+    protected boolean isAxBlurHeadsUpVisible() {
+        return super.isAxBlurHeadsUpVisible()
+                || (isChildInGroup()
+                        && mNotificationParent != null
+                        && mNotificationParent.isHeadsUpState());
     }
 
     @Override

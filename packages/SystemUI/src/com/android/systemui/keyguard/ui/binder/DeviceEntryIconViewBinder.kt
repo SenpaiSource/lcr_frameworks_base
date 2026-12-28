@@ -30,6 +30,7 @@ import androidx.core.view.isInvisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.internal.graphics.drawable.AxBlurCustomization
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.Dependency
 import com.android.systemui.Flags
@@ -356,9 +357,15 @@ object DeviceEntryIconViewBinder {
                         bgView.background =
                             bgView.viewRootImpl.createBackgroundBlurDrawable().apply {
                                 setBlurRadius(
-                                    bgView.context.resources.getDimensionPixelOffset(
-                                        R.dimen.fingerprint_icon_blur_radius
-                                    )
+                                    AxBlurCustomization.getInstance(bgView.context)
+                                        .getState()
+                                        .resolveRadius(
+                                            bgView.context,
+                                            bgView.context.resources.getDimensionPixelOffset(
+                                                R.dimen.fingerprint_icon_blur_radius
+                                            ).toFloat(),
+                                        )
+                                        .toInt()
                                 )
                                 setVisible(false, false)
                             }
