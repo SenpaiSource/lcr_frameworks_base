@@ -494,6 +494,7 @@ public class BatterySaverStateMachine {
                     ? "Global.low_power changed to 1" : "Global.low_power changed to 0";
             enableBatterySaverLocked(/*enable=*/ batterySaverEnabled, /*manual=*/ true,
                     BatterySaverController.REASON_SETTING_CHANGED, reason);
+            mState = batterySaverEnabled ? (mIsPowered ? STATE_OFF : STATE_MANUAL_ON) : STATE_OFF;
         } else {
             doAutoBatterySaverLocked();
         }
@@ -640,27 +641,32 @@ public class BatterySaverStateMachine {
 
         switch (mState) {
             case STATE_OFF: {
-                if (!mIsPowered) {
-                    if (manual) {
-                        if (!enable) {
-                            Slog.e(TAG, "Tried to disable BS when it's already OFF");
-                            return;
-                        }
-                        enableBatterySaverLocked(/*enable*/ true, /*manual*/ true,
-                                BatterySaverController.REASON_MANUAL_ON);
-                        hideStickyDisabledNotification();
-                        mState = STATE_MANUAL_ON;
-                    } else if (isAutomaticModeActiveLocked() && isInAutomaticLowZoneLocked()) {
-                        enableBatterySaverLocked(/*enable*/ true, /*manual*/ false,
-                                BatterySaverController.REASON_PERCENTAGE_AUTOMATIC_ON);
-                        hideStickyDisabledNotification();
-                        mState = STATE_AUTOMATIC_ON;
-                    } else if (isDynamicModeActiveLocked() && isInDynamicLowZoneLocked()) {
-                        enableBatterySaverLocked(/*enable*/ true, /*manual*/ false,
-                                BatterySaverController.REASON_DYNAMIC_POWER_SAVINGS_AUTOMATIC_ON);
-                        hideStickyDisabledNotification();
-                        mState = STATE_AUTOMATIC_ON;
+                if (mIsPowered) {
+                    if (mBatterySaverController.isFullEnabled()) {
+                        enableBatterySaverLocked(/*enable*/ false, /*manual*/ false,
+                                BatterySaverController.REASON_PLUGGED_IN);
                     }
+                    break;
+                }
+                if (manual) {
+                    if (!enable) {
+                        Slog.e(TAG, "Tried to disable BS when it's already OFF");
+                        return;
+                    }
+                    enableBatterySaverLocked(/*enable*/ true, /*manual*/ true,
+                            BatterySaverController.REASON_MANUAL_ON);
+                    hideStickyDisabledNotification();
+                    mState = STATE_MANUAL_ON;
+                } else if (isAutomaticModeActiveLocked() && isInAutomaticLowZoneLocked()) {
+                    enableBatterySaverLocked(/*enable*/ true, /*manual*/ false,
+                            BatterySaverController.REASON_PERCENTAGE_AUTOMATIC_ON);
+                    hideStickyDisabledNotification();
+                    mState = STATE_AUTOMATIC_ON;
+                } else if (isDynamicModeActiveLocked() && isInDynamicLowZoneLocked()) {
+                    enableBatterySaverLocked(/*enable*/ true, /*manual*/ false,
+                            BatterySaverController.REASON_DYNAMIC_POWER_SAVINGS_AUTOMATIC_ON);
+                    hideStickyDisabledNotification();
+                    mState = STATE_AUTOMATIC_ON;
                 }
                 break;
             }
