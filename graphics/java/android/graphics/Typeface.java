@@ -1664,6 +1664,15 @@ public class Typeface {
 
     /** @hide */
     public static void changeFont() {
+        final String targetFontName =
+                FontController.isExcludedApp() ? DEFAULT_FAMILY : FontController.getBodyFont();
+        synchronized (SYSTEM_FONT_MAP_LOCK) {
+            if (targetFontName != null && targetFontName.equals(sLastAppliedFontName)) {
+                return;
+            }
+            sLastAppliedFontName = targetFontName;
+        }
+
         synchronized (sStyledCacheLock) {
             sStyledTypefaceCache.clear();
         }
@@ -1676,7 +1685,7 @@ public class Typeface {
 
         FontController.clearCaches();
 
-        sFontName = FontController.isExcludedApp() ? DEFAULT_FAMILY : FontController.getBodyFont();
+        sFontName = targetFontName;
 
         // Use FontController's fallback resolver to handle family-list
         // entries (e.g. google-sans-flex) that may not register in
@@ -1700,6 +1709,9 @@ public class Typeface {
 
     private static Typeface sOriginalDefault;
     private static Typeface sOriginalDefaultBold;
+    private static String sLastAppliedFontName;
+    @GuardedBy("SYSTEM_FONT_MAP_LOCK")
+    private static final ArrayList<Typeface> sRetainedTypefaces = new ArrayList<>();
 
     @Nullable
     private static Typeface resolveConcrete(@Nullable Typeface t) {
@@ -1830,12 +1842,21 @@ public class Typeface {
     ) {
         synchronized (SYSTEM_FONT_MAP_LOCK) {
             List<Typeface> oldDefaults = Arrays.asList(sDefaults);
+            for (Typeface old : oldDefaults) {
+                if (old != null && old.mPendingTypeface == null) {
+                    sRetainedTypefaces.add(old);
+                }
+            }
             sDefaults = defaults.toArray(new Typeface[4]);
             setDefault(defaults.get(0));
 
             ArrayList<Typeface> oldGenerics = new ArrayList<>();
             BiConsumer<Typeface, String> swapTypeface = (typeface, key) -> {
-                oldGenerics.add(sSystemFontMap.get(key));
+                Typeface prev = sSystemFontMap.get(key);
+                if (prev != null && prev.mPendingTypeface == null) {
+                    sRetainedTypefaces.add(prev);
+                }
+                oldGenerics.add(prev);
                 sSystemFontMap.put(key, typeface);
             };
 
