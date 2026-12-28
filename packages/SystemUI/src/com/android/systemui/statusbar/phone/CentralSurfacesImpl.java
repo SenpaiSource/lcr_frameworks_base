@@ -1029,7 +1029,11 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
                 new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay.addView(mChargingAnimationViewController.getChargingView(),
+        // Place charging animations above lockscreen notifications while keeping touch pass-through.
+        View chargingView = mChargingAnimationViewController.getChargingView();
+        chargingView.setClickable(false);
+        chargingView.setFocusable(false);
+        root.addView(chargingView,
                 new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));

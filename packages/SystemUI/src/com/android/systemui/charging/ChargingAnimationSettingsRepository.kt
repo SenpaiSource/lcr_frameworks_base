@@ -109,7 +109,7 @@ class ChargingAnimationSettingsRepository(context: Context) {
         val showAod = flows[9] as Int
         val showLock = flows[10] as Int
         
-        val styleClamped = style.coerceIn(0, 10)
+        val styleClamped = style.coerceIn(0, 11)
         val colorModeClamped = colorMode.coerceIn(0, 2)
         val opacityClamped = (rippleOpacity / 100f).coerceIn(0f, 1f)
         val intensityClamped = (glowIntensity / 100f).coerceIn(0f, 1f)
@@ -194,7 +194,7 @@ class ChargingAnimationSettingsRepository(context: Context) {
                 0,
                 UserHandle.USER_CURRENT
             ) == 1,
-            animationStyle = style.coerceIn(0, 10),
+            animationStyle = style.coerceIn(0, 11),
             colorMode = colorMode.coerceIn(0, 2),
             rippleOpacity = (rippleOpacity / 100f).coerceIn(0f, 1f),
             glowIntensity = (glowIntensity / 100f).coerceIn(0f, 1f),

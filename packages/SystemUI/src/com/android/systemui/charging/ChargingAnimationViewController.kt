@@ -160,7 +160,9 @@ constructor(
             batteryStatus?.let { 
                 updateBatteryStatus(it)
                 if (isCharging) {
-                    shouldShowAnimation = true
+                    // Already plugged in at startup; wait for a fresh connect event.
+                    shouldShowAnimation = false
+                    animationShownThisChargingSession = true
                 }
             }
         } catch (e: Exception) {
@@ -178,7 +180,15 @@ constructor(
                      status == BatteryManager.BATTERY_STATUS_FULL
         
         batteryLevel = (level * 100 / scale).coerceIn(0, 100)
+        val maxCurrentUa = intent.getIntExtra(BatteryManager.EXTRA_MAX_CHARGING_CURRENT, -1)
+        val maxVoltageUv = intent.getIntExtra(BatteryManager.EXTRA_MAX_CHARGING_VOLTAGE, -1)
+        val wattage = if (maxCurrentUa > 0 && maxVoltageUv > 0) {
+            ((maxCurrentUa.toLong() * maxVoltageUv.toLong()) / 1_000_000_000_000L).toInt()
+        } else {
+            0
+        }
         chargingView.batteryLevel = batteryLevel
+        chargingView.chargingWattage = wattage
         
         if (!wasChargingBefore && isCharging) {
             wasCharging = false
@@ -226,13 +236,9 @@ constructor(
         }
 
         if (shouldShow && !animationShownThisChargingSession) {
-            chargingView.show()
             animationShownThisChargingSession = true
-        } else if (shouldShow && animationShownThisChargingSession) {
-            if (!chargingView.visible) {
-                chargingView.show()
-            }
-        } else if (!shouldShow) {
+            chargingView.show()
+        } else if (!shouldShow && chargingView.visible) {
             chargingView.hide()
         }
     }

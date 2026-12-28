@@ -22,10 +22,19 @@ import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
 import android.view.animation.*
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.view.isVisible
+import com.oplus.vfxsdk.charge.charging.IChargingEngineControl
+import com.oplus.vfxsdk.charge.charging.VFXChargingTextureView
 import kotlin.math.*
 import kotlin.random.Random
 
@@ -44,6 +53,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         const val STYLE_IMAGE_FLOW = 8
         const val STYLE_IMAGE_LINEAR = 9
         const val STYLE_ALAI_WAVE = 10
+        const val STYLE_ONEPLUS_RING = 11
         
         const val COLOR_MODE_DEFAULT = 0
         const val COLOR_MODE_ACCENT = 1
@@ -60,6 +70,8 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         private const val IMAGE_FLOW_DURATION = 2400L
         private const val IMAGE_LINEAR_DURATION = 2200L
         private const val ALAI_WAVE_DURATION = 3400L
+        private const val ONE_SHOT_AUTO_HIDE_MS = 3200L
+        private const val ONEPLUS_RING_AUTO_HIDE_MS = 4200L
         
         private const val MAX_BUBBLES = 30
         private const val MAX_PARTICLES = 40
@@ -125,12 +137,23 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
     var batteryLevel: Int = 0
         set(value) {
             field = value.coerceIn(0, 100)
+            onePlusRingPercentView?.text = "$field"
             invalidate()
+        }
+
+    var chargingWattage: Int = 0
+        set(value) {
+            field = value.coerceAtLeast(0)
+            updateOnePlusRingMeta()
         }
 
     var animationStyle: Int = STYLE_ALAI_WAVE
         set(value) {
-            field = value.coerceIn(STYLE_BUBBLE_STREAM, STYLE_ALAI_WAVE)
+            val clamped = value.coerceIn(STYLE_BUBBLE_STREAM, STYLE_ONEPLUS_RING)
+            if (field == STYLE_ONEPLUS_RING && clamped != STYLE_ONEPLUS_RING) {
+                teardownOnePlusRing()
+            }
+            field = clamped
             invalidate()
         }
 
@@ -204,8 +227,17 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
     private var alaiWaveProgress = 0f
     private var alaiWaveStartMs = 0L
     private val alaiWaveRenderer = AlaiWaveRenderer(context)
+    private var onePlusRingView: VFXChargingTextureView? = null
+    private var onePlusRingScrim: View? = null
+    private var onePlusRingContent: LinearLayout? = null
+    private var onePlusRingTipsView: TextView? = null
+    private var onePlusRingPercentView: TextView? = null
+    private var onePlusRingTechView: TextView? = null
+    private var onePlusRingWattageView: TextView? = null
+    private var onePlusRingTypeface: Typeface? = null
     private var fadeAnimator: ValueAnimator? = null
     private var rainbowAnimator: ValueAnimator? = null
+    private val autoHideRunnable = Runnable { hide() }
 
     private var currentAlpha: Float = 0f
     private var bubbleProgress: Float = 0f
@@ -753,23 +785,58 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
 
     private fun startAnimations() {
         if (!visible) return
+        removeCallbacks(autoHideRunnable)
 
         if (colorMode == COLOR_MODE_RAINBOW) {
             startRainbowAnimation()
         }
 
         when (animationStyle) {
-            STYLE_BUBBLE_STREAM -> startBubbleStreamAnimation()
-            STYLE_NEON -> startNeonAnimation()
-            STYLE_BEAM -> startBeamAnimation()
-            STYLE_PLASMA -> startPlasmaAnimation()
-            STYLE_QUANTUM_SPARKS -> startQuantumSparksAnimation()
-            STYLE_NEBULA -> startNebulaAnimation()
-            STYLE_DIGITAL_MATRIX -> startDigitalMatrixAnimation()
-            STYLE_GEOFLOW -> startGeoFlowAnimation()
-            STYLE_IMAGE_FLOW -> startImageFlowAnimation()
-            STYLE_IMAGE_LINEAR -> startImageLinearAnimation()
+            STYLE_BUBBLE_STREAM -> {
+                startBubbleStreamAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_NEON -> {
+                startNeonAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_BEAM -> {
+                startBeamAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_PLASMA -> {
+                startPlasmaAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_QUANTUM_SPARKS -> {
+                startQuantumSparksAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_NEBULA -> {
+                startNebulaAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_DIGITAL_MATRIX -> {
+                startDigitalMatrixAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_GEOFLOW -> {
+                startGeoFlowAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_IMAGE_FLOW -> {
+                startImageFlowAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
+            STYLE_IMAGE_LINEAR -> {
+                startImageLinearAnimation()
+                postDelayed(autoHideRunnable, ONE_SHOT_AUTO_HIDE_MS)
+            }
             STYLE_ALAI_WAVE -> startAlaiWaveAnimation()
+            STYLE_ONEPLUS_RING -> {
+                startOnePlusRingAnimation()
+                postDelayed(autoHideRunnable, ONEPLUS_RING_AUTO_HIDE_MS)
+            }
         }
     }
 
@@ -1187,6 +1254,245 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun dp(value: Float): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value,
+            resources.displayMetrics,
+        ).toInt()
+    }
+
+    private fun createBoltDrawable(): Drawable {
+        val size = dp(30f)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        val s = size.toFloat()
+        val path = Path().apply {
+            moveTo(s * 0.60f, s * 0.04f)
+            lineTo(s * 0.16f, s * 0.56f)
+            lineTo(s * 0.48f, s * 0.56f)
+            lineTo(s * 0.40f, s * 0.96f)
+            lineTo(s * 0.84f, s * 0.44f)
+            lineTo(s * 0.52f, s * 0.44f)
+            close()
+        }
+        canvas.drawPath(path, paint)
+        return BitmapDrawable(resources, bitmap)
+    }
+
+    private fun updateOnePlusRingMeta() {
+        val tips = onePlusRingTipsView ?: return
+        val tech = onePlusRingTechView ?: return
+        val watt = onePlusRingWattageView ?: return
+        val isFast = chargingWattage >= 18
+        tips.text = if (isFast) "Smart rapid charging\nis on" else "Charging"
+        tech.text = when {
+            chargingWattage >= 60 -> "SUPER CHARGE"
+            chargingWattage >= 18 -> "FAST CHARGE"
+            else -> "CHARGING"
+        }
+        if (chargingWattage > 0) {
+            watt.text = "${chargingWattage}W"
+            watt.visibility = View.VISIBLE
+        } else {
+            watt.visibility = View.GONE
+        }
+    }
+
+    private fun startOnePlusRingAnimation() {
+        teardownOnePlusRing()
+
+        val scrim = View(context).apply {
+            setBackgroundColor(Color.BLACK)
+            alpha = 0f
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        addView(scrim)
+        onePlusRingScrim = scrim
+        scrim.animate()
+            .alpha(0.6f)
+            .setDuration(1000L)
+            .setInterpolator(LinearInterpolator())
+            .start()
+
+        val chargeTypeface = onePlusRingTypeface ?: try {
+            Typeface.createFromAsset(context.assets, "OPPOSans4.0Charge.ttf").also {
+                onePlusRingTypeface = it
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load OPPOSans4.0Charge.ttf", e)
+            Typeface.DEFAULT_BOLD
+        }
+
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            alpha = 0f
+            layoutParams = LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            )
+        }
+
+        // Top charging status text
+        val tipsView = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.12f)
+            includeFontPadding = false
+            setShadowLayer(8f, 0f, 0f, 0x66FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8f)
+            }
+        }
+        content.addView(tipsView)
+
+        // Center large numeric percentage row
+        val percentRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8f)
+            }
+        }
+
+        val percentView = TextView(context).apply {
+            text = "$batteryLevel"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 52f)
+            includeFontPadding = false
+            typeface = chargeTypeface
+            setShadowLayer(10f, 0f, 0f, 0x55FFFFFF)
+        }
+        val percentSymbol = TextView(context).apply {
+            text = "%"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            includeFontPadding = false
+            typeface = chargeTypeface
+            setPadding(dp(2f), 0, 0, 0)
+        }
+        percentRow.addView(percentView)
+        percentRow.addView(percentSymbol)
+        content.addView(percentRow)
+
+        // Bottom bolt + wordmark + wattage pill row
+        val bottomRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+
+        val boltView = ImageView(context).apply {
+            setImageDrawable(createBoltDrawable())
+            layoutParams = LinearLayout.LayoutParams(dp(26f), dp(26f)).apply {
+                marginEnd = dp(6f)
+            }
+        }
+        bottomRow.addView(boltView)
+
+        val badgeCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val techView = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.create(chargeTypeface, Typeface.BOLD_ITALIC)
+            letterSpacing = 0.06f
+            includeFontPadding = false
+        }
+        val wattageView = TextView(context).apply {
+            setTextColor(Color.BLACK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.create(chargeTypeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(dp(12f), dp(2f), dp(12f), dp(2f))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(6f).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(3f)
+            }
+        }
+        badgeCol.addView(techView)
+        badgeCol.addView(wattageView)
+        bottomRow.addView(badgeCol)
+        content.addView(bottomRow)
+
+        val ringView = VFXChargingTextureView(context).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            setChargingEngineControl(object : IChargingEngineControl {
+                override fun onRingAnimationStartedCallBack() {
+                    post {
+                        onePlusRingContent?.animate()
+                            ?.alpha(1f)
+                            ?.setDuration(400L)
+                            ?.start()
+                    }
+                }
+            })
+            setChargineType(VFXChargingTextureView.ChargineType.HIGH)
+            setFlashEnabled(false)
+            setRingStartOffset(0f)
+        }
+
+        addView(ringView)
+        addView(content)
+        onePlusRingView = ringView
+        onePlusRingContent = content
+        onePlusRingTipsView = tipsView
+        onePlusRingPercentView = percentView
+        onePlusRingTechView = techView
+        onePlusRingWattageView = wattageView
+        updateOnePlusRingMeta()
+        // Fallback in case the native callback fires before attach
+        content.animate().alpha(1f).setStartDelay(350L).setDuration(450L).start()
+    }
+
+    private fun teardownOnePlusRing() {
+        onePlusRingContent?.let {
+            it.animate().cancel()
+            removeView(it)
+        }
+        onePlusRingContent = null
+        onePlusRingTipsView = null
+        onePlusRingPercentView = null
+        onePlusRingTechView = null
+        onePlusRingWattageView = null
+        onePlusRingView?.let {
+            it.stop()
+            removeView(it)
+        }
+        onePlusRingView = null
+        onePlusRingScrim?.let {
+            it.animate().cancel()
+            removeView(it)
+        }
+        onePlusRingScrim = null
+    }
+
     private fun startImageLinearAnimation() {
         imageLinearAnimator?.cancel()
         resetImageLinearParticles()
@@ -1226,6 +1532,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
     }
 
     private fun stopAllAnimations() {
+        removeCallbacks(autoHideRunnable)
         bubbleAnimator?.cancel()
         bubbleAnimator = null
         neonAnimator?.cancel()
@@ -1248,6 +1555,7 @@ class ChargingAnimationView(context: Context) : FrameLayout(context) {
         imageLinearAnimator = null
         alaiWaveAnimator?.cancel()
         alaiWaveAnimator = null
+        teardownOnePlusRing()
         rainbowAnimator?.cancel()
         rainbowAnimator = null
     }

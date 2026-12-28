@@ -1115,9 +1115,15 @@ android_app {
         "SystemUI-application",
     ],
     resource_dirs: [],
+    asset_dirs: [
+        "assets",
+    ],
     enable_ksp: true,
 
-    jni_libs: ["liblunaris_water_ripple"],
+    jni_libs: [
+        "liblunaris_water_ripple",
+        "libnativeChargingRing",
+    ],
     use_embedded_native_libs: true,
 
     use_resource_processor: true,
