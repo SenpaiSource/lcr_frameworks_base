@@ -78,10 +78,11 @@ internal fun Modifier.dynamicIslandIconFade(
         )
     return graphicsLayer {
             alpha = opacity
+            clip = false
             val radius = DynamicIslandIconFader.MAX_BLUR_RADIUS_DP * density * (1f - opacity)
             renderEffect =
                 if (islandState.reducedMotion || opacity <= 0f || radius < 0.5f) null
-                else BlurEffect(radius, radius, TileMode.Clamp)
+                else BlurEffect(radius, radius, TileMode.Decal)
         }
         .onGloballyPositioned {
             val rect = it.boundsInWindow()

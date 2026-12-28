@@ -293,7 +293,7 @@ class DynamicIslandIconFader(
                                     RenderEffect.createBlurEffect(
                                         radius,
                                         radius,
-                                        Shader.TileMode.CLAMP,
+                                        Shader.TileMode.DECAL,
                                     )
                             )
                         }
