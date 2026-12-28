@@ -259,6 +259,48 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun exportArchive(record: BackupRecord, uri: Uri) {
+        if (state.value.busy) return
+        val id = begin(R.string.archive_export_title, R.string.progress_preparing)
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val app = getApplication<Application>()
+                    val temp = File.createTempFile("vbak-export-", ".vbak", app.cacheDir)
+                    try {
+                        val exported = ParcelFileDescriptor.open(temp,
+                            ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_TRUNCATE).use {
+                            manager.exportBackupArchive(record.id, it)
+                        }
+                        if (exported.isSuccess) {
+                            app.contentResolver.openOutputStream(uri, "w")?.use { out ->
+                                temp.inputStream().use { input -> input.copyTo(out) }
+                            } ?: return@withContext BackupResult.failure(
+                                BackupResult.ERROR_IO, "Cannot open destination file")
+                        }
+                        exported
+                    } finally { temp.delete() }
+                }
+                complete(id, result, R.string.archive_export_complete)
+            } catch (e: Exception) { fail(id, e) }
+        }
+    }
+
+    fun importArchive(uri: Uri) {
+        if (state.value.busy) return
+        val id = begin(R.string.archive_import_title, R.string.progress_preparing)
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    SwiftBackupDocuments.withReadPipes(getApplication<Application>().contentResolver, listOf(uri)) { descriptors ->
+                        manager.importBackupArchive(descriptors.single())
+                    }
+                }
+                complete(id, result, R.string.archive_import_complete, reloadBackups = true)
+            } catch (e: Exception) { fail(id, e) }
+        }
+    }
+
     fun importSwiftSystemData(type: Int, uri: Uri) {
         if (state.value.busy || type !in systemDataTypes) return
         val id = begin(R.string.swift_import, R.string.progress_preparing)

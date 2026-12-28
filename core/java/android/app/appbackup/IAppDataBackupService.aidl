@@ -65,4 +65,8 @@ interface IAppDataBackupService {
                             IBackupProgressCallback callback);
 
     BackupResult importSwiftSystemData(int dataType, in ParcelFileDescriptor source);
+
+    BackupResult exportBackupArchive(String backupId, in ParcelFileDescriptor destination);
+
+    BackupResult importBackupArchive(in ParcelFileDescriptor source);
 }

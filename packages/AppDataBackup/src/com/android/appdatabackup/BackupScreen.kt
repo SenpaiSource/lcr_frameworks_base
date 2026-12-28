@@ -55,12 +55,21 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
     var record by rememberSaveable { mutableStateOf<BackupRecord?>(null) }
     var showSwiftImport by rememberSaveable { mutableStateOf(false) }
     var exportRecord by rememberSaveable { mutableStateOf<BackupRecord?>(null) }
+    var exportArchiveRecord by rememberSaveable { mutableStateOf<BackupRecord?>(null) }
     var showSwiftExport by rememberSaveable { mutableStateOf(false) }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) viewModel.importSwift(it)
     }
     val systemImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) viewModel.importSwiftSystemData(swiftType, it)
+    }
+    val archiveImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) viewModel.importArchive(it)
+    }
+    val archiveExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        val selected = exportArchiveRecord
+        if (it != null && selected != null) viewModel.exportArchive(selected, it)
+        exportArchiveRecord = null
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         val selected = exportRecord
@@ -197,11 +206,20 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
                         }
                         if (library) {
                             item(key = "swift_import") {
-                                OutlinedButton(onClick = { showSwiftImport = true }, enabled = !state.busy,
-                                    modifier = Modifier.padding(bottom = 12.dp)) {
-                                    Icon(Icons.Rounded.FolderOpen, null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.swift_import))
+                                FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(onClick = { archiveImportPicker.launch(arrayOf("*/*")) },
+                                        enabled = !state.busy) {
+                                        Icon(Icons.Rounded.FileOpen, null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.archive_import))
+                                    }
+                                    OutlinedButton(onClick = { showSwiftImport = true }, enabled = !state.busy) {
+                                        Icon(Icons.Rounded.FolderOpen, null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(stringResource(R.string.swift_import))
+                                    }
                                 }
                             }
                         }
@@ -273,6 +291,11 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
                                     onVerify = { chooseAction(entry, BackupAction.Verify) },
                                     onDelete = { chooseAction(entry, BackupAction.Delete) },
                                     onExport = { exportRecord = entry; showSwiftExport = true },
+                                    onExportArchive = {
+                                        exportArchiveRecord = entry
+                                        val safeName = entry.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                        archiveExportPicker.launch("$safeName.vbak")
+                                    },
                                     modifier = Modifier.padding(bottom = 8.dp).animateItem(
                                         fadeInSpec = motion.defaultEffectsSpec(),
                                         placementSpec = motion.defaultSpatialSpec(),
@@ -297,7 +320,7 @@ fun BackupScreen(viewModel: BackupViewModel, onBack: () -> Unit) {
                 Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(if (swiftType == 0) R.string.swift_import_help else R.string.swift_system_import_help))
-                    (listOf(0) + systemDataTypes).forEach { type ->
+                    (listOf(0) + swiftSystemDataTypes).forEach { type ->
                         TextButton(onClick = { swiftType = type }) {
                             RadioButton(selected = swiftType == type, onClick = null)
                             Spacer(Modifier.width(8.dp))

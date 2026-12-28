@@ -243,6 +243,7 @@ fun AppBackupRow(app: AppBackupInfo, selected: Boolean, index: Int, count: Int,
 @Composable
 fun SavedBackupCard(record: BackupRecord, enabled: Boolean, onRestore: () -> Unit,
     onVerify: () -> Unit, onDelete: () -> Unit, onExport: () -> Unit,
+    onExportArchive: () -> Unit = {},
     modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val date = remember(record.timestampMs, context.resources.configuration) {
@@ -298,6 +299,11 @@ fun SavedBackupCard(record: BackupRecord, enabled: Boolean, onRestore: () -> Uni
                 }
                 if (!record.isEncrypted && !record.isSystemData) TextButton(onClick = onExport, enabled = enabled) {
                     Text(stringResource(R.string.swift_export))
+                }
+                TextButton(onClick = onExportArchive, enabled = enabled) {
+                    Icon(Icons.Rounded.UploadFile, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.archive_export))
                 }
             }
         }

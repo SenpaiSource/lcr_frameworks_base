@@ -138,6 +138,8 @@ public class AppDataBackupService extends SystemService {
                 if (!active) return BackupResult.failure(BackupResult.ERROR_IO,
                         "Another Swift transfer is in progress");
                 SystemDataSchema.requireType(dataType);
+                SwiftBackupArchive.require(dataType != AppDataBackupRestoreManager.DATA_TYPE_ROM_SETTINGS,
+                        "Use backup archive import for Alai CLO settings");
                 SwiftBackupArchive.require(owned != null, "Missing Swift backup file");
                 staging = SystemDataEngine.staging();
                 File input = new File(staging, "swift-input");
@@ -217,6 +219,72 @@ public class AppDataBackupService extends SystemService {
                 }
                 if (staging != null) deleteRecursive(staging);
                 if (active) mSwiftTransferActive.set(false);
+                Binder.restoreCallingIdentity(ident);
+            }
+        }
+
+        @Override
+        public BackupResult exportBackupArchive(String backupId, ParcelFileDescriptor destination) {
+            enforceBackupPermission();
+            final int userId = UserHandle.getCallingUserId();
+            final long ident = Binder.clearCallingIdentity();
+            try (ParcelFileDescriptor owned = destination) {
+                SwiftBackupArchive.require(owned != null, "Missing export destination");
+                SwiftBackupArchive.require(backupId != null && backupId.matches("[A-Za-z0-9._-]{1,128}"),
+                        "Invalid backup ID");
+                try (InputStream in = openArchiveStream(userId, backupId);
+                     FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(owned)) {
+                    final byte[] buffer = new byte[65536];
+                    long total = 0;
+                    int count;
+                    while ((count = in.read(buffer)) != -1) {
+                        total += count;
+                        SwiftBackupArchive.require(total <= SystemDataArchive.MAX_BYTES,
+                                "Backup exceeds the export size limit");
+                        out.write(buffer, 0, count);
+                    }
+                }
+                return BackupResult.ok();
+            } catch (IOException | RuntimeException e) {
+                Slog.w(TAG, "Backup archive export failed for " + backupId, e);
+                return BackupResult.failure(BackupResult.ERROR_IO, e.getMessage());
+            } finally {
+                Binder.restoreCallingIdentity(ident);
+            }
+        }
+
+        @Override
+        public BackupResult importBackupArchive(ParcelFileDescriptor source) {
+            enforceBackupPermission();
+            final int userId = UserHandle.getCallingUserId();
+            final long ident = Binder.clearCallingIdentity();
+            File staging = null;
+            try (ParcelFileDescriptor owned = source) {
+                SwiftBackupArchive.require(owned != null, "Missing backup file");
+                staging = SystemDataEngine.staging();
+                final File archive = new File(staging, "import.vbak");
+                try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(owned);
+                     FileOutputStream out = new FileOutputStream(archive)) {
+                    SystemDataArchive.hash(in, out, Math.min(SystemDataArchive.MAX_BYTES,
+                            Math.max(0, staging.getUsableSpace() - (32L << 20))), () -> {});
+                }
+                final BackupRecord record = BackupManifest.recordFromJson(
+                        BackupArchive.readManifest(archive), canonicalBackupDir(userId));
+                SwiftBackupArchive.require(record.getId() != null
+                                && record.getId().matches("[A-Za-z0-9._-]{1,128}"),
+                        "Invalid backup archive ID");
+                SwiftBackupArchive.require(record.getUserId() == userId,
+                        "Backup belongs to another user");
+                try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(archive,
+                        ParcelFileDescriptor.MODE_READ_ONLY)) {
+                    mInstaller.publishBackupArchive(userId, record.getId(), pfd);
+                }
+                return BackupResult.ok("Imported " + record.getLabel() + ". Select Restore to apply it.");
+            } catch (IOException | InstallerException | RuntimeException e) {
+                Slog.w(TAG, "Backup archive import failed for user " + userId, e);
+                return BackupResult.failure(BackupResult.ERROR_IO, e.getMessage());
+            } finally {
+                if (staging != null) SystemDataEngine.delete(staging);
                 Binder.restoreCallingIdentity(ident);
             }
         }

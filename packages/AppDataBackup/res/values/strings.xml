@@ -43,8 +43,17 @@
     <string name="swift_export_complete">Export complete. Refresh local backups in Swift Backup using guest mode.</string>
 
     <string name="backup_headline">Keep what matters</string>
-    <string name="backup_subheadline">Save your apps, messages, call history, and Wi-Fi networks.</string>
+    <string name="backup_subheadline">Save your apps, Alai CLO settings, messages, call history and Wi-Fi networks.</string>
     <string name="system_data">System data</string>
+    <string name="system_rom_settings">Alai CLO settings</string>
+    <string name="system_rom_settings_help">All ROM toggles, QS and blur presets, clock styles, overlays, wallpapers, LockStyles assets and SystemUI preferences. Export the saved file before a clean flash.</string>
+    <string name="system_rom_settings_restore_message">Restore Alai CLO toggles, overlays, wallpapers, LockStyles assets and preferences. SystemUI will restart briefly to apply the changes. Export the backup file before wiping data so you can import it after a clean flash.</string>
+    <string name="archive_export">Export file</string>
+    <string name="archive_import">Import file</string>
+    <string name="archive_export_title">Exporting backup file</string>
+    <string name="archive_import_title">Importing backup file</string>
+    <string name="archive_export_complete">Backup file exported. Keep it outside internal storage before a clean flash.</string>
+    <string name="archive_import_complete">Backup file imported. Select Restore to apply it.</string>
     <string name="system_calls">Call logs</string>
     <string name="system_messages">Messages</string>
     <string name="system_wifi">Wi-Fi</string>

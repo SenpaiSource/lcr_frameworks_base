@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -22,24 +23,34 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 internal val systemDataTypes = listOf(
+    AppDataBackupRestoreManager.DATA_TYPE_ROM_SETTINGS,
+    AppDataBackupRestoreManager.DATA_TYPE_CALL_LOGS,
+    AppDataBackupRestoreManager.DATA_TYPE_MESSAGES,
+    AppDataBackupRestoreManager.DATA_TYPE_WIFI,
+)
+
+internal val swiftSystemDataTypes = listOf(
     AppDataBackupRestoreManager.DATA_TYPE_CALL_LOGS,
     AppDataBackupRestoreManager.DATA_TYPE_MESSAGES,
     AppDataBackupRestoreManager.DATA_TYPE_WIFI,
 )
 
 internal fun systemDataLabel(type: Int): Int = when (type) {
+    AppDataBackupRestoreManager.DATA_TYPE_ROM_SETTINGS -> R.string.system_rom_settings
     AppDataBackupRestoreManager.DATA_TYPE_CALL_LOGS -> R.string.system_calls
     AppDataBackupRestoreManager.DATA_TYPE_MESSAGES -> R.string.system_messages
     else -> R.string.system_wifi
 }
 
 internal fun systemDataHelp(type: Int): Int = when (type) {
+    AppDataBackupRestoreManager.DATA_TYPE_ROM_SETTINGS -> R.string.system_rom_settings_help
     AppDataBackupRestoreManager.DATA_TYPE_CALL_LOGS -> R.string.system_calls_help
     AppDataBackupRestoreManager.DATA_TYPE_MESSAGES -> R.string.system_messages_help
     else -> R.string.system_wifi_help
 }
 
 internal fun systemDataIcon(type: Int) = when (type) {
+    AppDataBackupRestoreManager.DATA_TYPE_ROM_SETTINGS -> Icons.Rounded.Tune
     AppDataBackupRestoreManager.DATA_TYPE_CALL_LOGS -> Icons.Rounded.Call
     AppDataBackupRestoreManager.DATA_TYPE_MESSAGES -> Icons.AutoMirrored.Rounded.Message
     else -> Icons.Rounded.Wifi

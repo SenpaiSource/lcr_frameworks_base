@@ -50,6 +50,30 @@ public class AppDataBackupRestoreManager {
     public static final int DATA_TYPE_CALL_LOGS = 1;
     public static final int DATA_TYPE_MESSAGES = 2;
     public static final int DATA_TYPE_WIFI = 3;
+    public static final int DATA_TYPE_ROM_SETTINGS = 4;
+
+    /** Exports any saved backup archive (.vbak) to a user-chosen file descriptor. */
+    @RequiresPermission(android.Manifest.permission.APP_DATA_BACKUP)
+    @NonNull
+    public BackupResult exportBackupArchive(@NonNull String backupId,
+            @NonNull ParcelFileDescriptor destination) {
+        try {
+            return mService.exportBackupArchive(backupId, destination);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /** Imports a saved backup archive (.vbak) into the caller's backup library. */
+    @RequiresPermission(android.Manifest.permission.APP_DATA_BACKUP)
+    @NonNull
+    public BackupResult importBackupArchive(@NonNull ParcelFileDescriptor source) {
+        try {
+            return mService.importBackupArchive(source);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
 
     @RequiresPermission(android.Manifest.permission.APP_DATA_BACKUP)
     @NonNull

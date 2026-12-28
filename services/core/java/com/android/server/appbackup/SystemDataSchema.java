@@ -7,6 +7,7 @@ package com.android.server.appbackup;
 
 import static android.app.appbackup.AppDataBackupRestoreManager.DATA_TYPE_CALL_LOGS;
 import static android.app.appbackup.AppDataBackupRestoreManager.DATA_TYPE_MESSAGES;
+import static android.app.appbackup.AppDataBackupRestoreManager.DATA_TYPE_ROM_SETTINGS;
 import static android.app.appbackup.AppDataBackupRestoreManager.DATA_TYPE_WIFI;
 import static com.android.server.appbackup.SwiftBackupArchive.require;
 
@@ -44,7 +45,7 @@ final class SystemDataSchema {
     }
 
     static void requireType(int type) {
-        if (type < DATA_TYPE_CALL_LOGS || type > DATA_TYPE_WIFI) {
+        if (type < DATA_TYPE_CALL_LOGS || type > DATA_TYPE_ROM_SETTINGS) {
             throw new IllegalArgumentException("Unsupported system backup category");
         }
     }
@@ -54,6 +55,7 @@ final class SystemDataSchema {
             case DATA_TYPE_CALL_LOGS: return "Call logs";
             case DATA_TYPE_MESSAGES: return "Messages";
             case DATA_TYPE_WIFI: return "Wi-Fi";
+            case DATA_TYPE_ROM_SETTINGS: return "Alai CLO settings";
             default: throw new IllegalArgumentException("Unsupported system backup category");
         }
     }
@@ -93,6 +95,10 @@ final class SystemDataSchema {
         long slot = row.has("simSlot") ? row.getLong("simSlot") : -1;
         require(slot >= -1 && slot <= 15,
                 "Invalid SIM slot");
+        if (type == DATA_TYPE_ROM_SETTINGS) {
+            SystemRomSettingsBackup.validate(row, archive, check);
+            return;
+        }
         if (type == DATA_TYPE_WIFI) {
             if (kind.equals("wifi-platform")) {
                 SystemWifiBackup.platformData(row, archive, check);

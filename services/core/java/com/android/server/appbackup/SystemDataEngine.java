@@ -7,6 +7,7 @@ package com.android.server.appbackup;
 
 import static android.app.appbackup.AppDataBackupRestoreManager.DATA_TYPE_WIFI;
 import static android.app.appbackup.AppDataBackupRestoreManager.DATA_TYPE_MESSAGES;
+import static android.app.appbackup.AppDataBackupRestoreManager.DATA_TYPE_ROM_SETTINGS;
 import static com.android.server.appbackup.SwiftBackupArchive.require;
 
 import android.app.ActivityManager;
@@ -57,8 +58,13 @@ final class SystemDataEngine {
             staging = staging();
             File payload = new File(staging, SystemDataArchive.FILE_NAME);
             try (SystemDataArchive.Writer writer = new SystemDataArchive.Writer(payload, this::check)) {
-                if (type == DATA_TYPE_WIFI) SystemWifiBackup.backup(mContext, writer);
-                else new SystemProviderBackup(mContext, this::check).backup(type, writer);
+                if (type == DATA_TYPE_ROM_SETTINGS) {
+                    SystemRomSettingsBackup.backup(mContext, mInstaller, mUserId, staging, writer, this::check);
+                } else if (type == DATA_TYPE_WIFI) {
+                    SystemWifiBackup.backup(mContext, writer);
+                } else {
+                    new SystemProviderBackup(mContext, this::check).backup(type, writer);
+                }
                 writer.finish();
             }
             try (SystemDataArchive archive = new SystemDataArchive(payload)) {
@@ -94,29 +100,41 @@ final class SystemDataEngine {
             staging = staging();
             try (SystemDataArchive archive = open(record, passphrase, staging)) {
                 validate(archive, record.getDataType(), this::check);
-                SystemProviderBackup provider = new SystemProviderBackup(mContext, this::check);
-                archive.visit(row -> {
-                    try {
-                        if (record.getDataType() == DATA_TYPE_WIFI) {
-                            wifiSubmitted[0] |= SystemWifiBackup.restore(mContext, row, archive, this::check);
-                        } else {
-                            provider.restore(row, archive);
+                if (record.getDataType() == DATA_TYPE_ROM_SETTINGS) {
+                    SystemRomSettingsBackup.RestoreSummary summary = SystemRomSettingsBackup.restore(
+                            mContext, mInstaller, mUserId, staging, archive, this::check);
+                    restored[0] = summary.restored;
+                    failed[0] = summary.failed;
+                    firstError[0] = summary.firstError;
+                } else {
+                    SystemProviderBackup provider = new SystemProviderBackup(mContext, this::check);
+                    archive.visit(row -> {
+                        try {
+                            if (record.getDataType() == DATA_TYPE_WIFI) {
+                                wifiSubmitted[0] |= SystemWifiBackup.restore(mContext, row, archive, this::check);
+                            } else {
+                                provider.restore(row, archive);
+                            }
+                            restored[0]++;
+                        } catch (CancelledException e) {
+                            throw e;
+                        } catch (IOException | RuntimeException e) {
+                            check();
+                            failed[0]++;
+                            if (firstError[0] == null) firstError[0] = e.getMessage();
                         }
-                        restored[0]++;
-                    } catch (CancelledException e) {
-                        throw e;
-                    } catch (IOException | RuntimeException e) {
-                        check();
-                        failed[0]++;
-                        if (firstError[0] == null) firstError[0] = e.getMessage();
-                    }
-                }, this::check);
+                    }, this::check);
+                }
             }
             if (failed[0] > 0) {
                 String message = failed[0] + " records could not be restored; "
                         + restored[0] + " restored or already present. " + firstError[0];
                 return restored[0] > 0 ? BackupResult.partial(message)
                         : BackupResult.failure(BackupResult.ERROR_IO, message);
+            }
+            if (record.getDataType() == DATA_TYPE_ROM_SETTINGS) {
+                return BackupResult.ok(
+                        "Alai CLO settings restored (" + restored[0] + " items). SystemUI restarted to apply changes.");
             }
             if (wifiSubmitted[0]) return BackupResult.ok(
                     "Wi-Fi restore was submitted to Android. Check saved networks in Wi-Fi settings.");

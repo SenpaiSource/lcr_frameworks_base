@@ -214,7 +214,7 @@ class BackupManifest {
     private static int dataType(JSONObject json) throws IOException, JSONException {
         if (!json.has("dataType")) return AppDataBackupRestoreManager.DATA_TYPE_APP;
         String value = json.get("dataType").toString();
-        if (!value.matches("[0-3]")) throw new IOException("Unsupported backup data category");
+        if (!value.matches("[0-4]")) throw new IOException("Unsupported backup data category");
         return Integer.parseInt(value);
     }
 
