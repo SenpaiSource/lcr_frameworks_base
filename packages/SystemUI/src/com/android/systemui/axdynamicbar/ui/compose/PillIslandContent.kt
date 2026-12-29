@@ -293,13 +293,17 @@ private fun AospChipPillIcon(
         !animated -> iconContent()
         isCall -> {
             val transition = rememberInfiniteTransition(label = "aosp_call_shake")
-            val shake by transition.animateFloat(
+            val shakeState = transition.animateFloat(
                 initialValue = -0.8f,
                 targetValue = 0.8f,
                 animationSpec = infiniteRepeatable(tween(90), RepeatMode.Reverse),
                 label = "aosp_call_shake_anim",
             )
-            Box(modifier = Modifier.size(SizeBadge).offset(x = shake.dp)) {
+            Box(
+                modifier = Modifier.size(SizeBadge).graphicsLayer {
+                    translationX = shakeState.value.dp.toPx()
+                }
+            ) {
                 iconContent()
             }
         }
@@ -366,6 +370,7 @@ private fun AnimatedTrophyIcon(color: Color) {
         label = "trophy_shimmer",
     )
 
+    val cupPath = remember { Path() }
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val w = size.width
         val h = size.height
@@ -377,13 +382,12 @@ private fun AnimatedTrophyIcon(color: Color) {
         val cupBot = h * 0.58f
         val cupLeft = w * 0.25f
         val cupRight = w * 0.75f
-        val cupPath = Path().apply {
-            moveTo(cupLeft, cupTop)
-            lineTo(cupRight, cupTop)
-            lineTo(cupRight - w * 0.05f, cupBot)
-            quadraticBezierTo(cx, cupBot + h * 0.08f, cupLeft + w * 0.05f, cupBot)
-            close()
-        }
+        cupPath.rewind()
+        cupPath.moveTo(cupLeft, cupTop)
+        cupPath.lineTo(cupRight, cupTop)
+        cupPath.lineTo(cupRight - w * 0.05f, cupBot)
+        cupPath.quadraticBezierTo(cx, cupBot + h * 0.08f, cupLeft + w * 0.05f, cupBot)
+        cupPath.close()
         drawPath(cupPath, shimColor, style = Stroke(sw, cap = StrokeCap.Round))
 
         val handleY = cupTop + (cupBot - cupTop) * 0.35f
@@ -616,10 +620,9 @@ private fun AnimatedBoltIcon(color: Color) {
 
 @Composable
 private fun AnimatedBellIcon(color: Color, isAnimating: Boolean = true) {
-    val swing: Float
-    if (isAnimating) {
-        val transition = rememberInfiniteTransition(label = "bell")
-        val animatedSwing by
+    val swingState: State<Float>? =
+        if (isAnimating) {
+            val transition = rememberInfiniteTransition(label = "bell")
             transition.animateFloat(
                 initialValue = -8f,
                 targetValue = 8f,
@@ -627,12 +630,11 @@ private fun AnimatedBellIcon(color: Color, isAnimating: Boolean = true) {
                     infiniteRepeatable(tween(400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "bell_swing",
             )
-        swing = animatedSwing
-    } else {
-        swing = 0f
-    }
+        } else {
+            null
+        }
     Canvas(modifier = Modifier.size(SizeBadge)) {
-        rotate(swing) {
+        rotate(swingState?.value ?: 0f) {
             val cx = size.width / 2
 
             drawRoundRect(
@@ -656,10 +658,9 @@ private fun AnimatedBellIcon(color: Color, isAnimating: Boolean = true) {
 
 @Composable
 private fun AnimatedHourglassIcon(color: Color, isAnimating: Boolean = true) {
-    val angle: Float
-    if (isAnimating) {
-        val transition = rememberInfiniteTransition(label = "hg")
-        val animatedAngle by
+    val angleState: State<Float>? =
+        if (isAnimating) {
+            val transition = rememberInfiniteTransition(label = "hg")
             transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 180f,
@@ -667,14 +668,13 @@ private fun AnimatedHourglassIcon(color: Color, isAnimating: Boolean = true) {
                     infiniteRepeatable(tween(2000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
                 label = "hg_angle",
             )
-        angle = animatedAngle
-    } else {
-        angle = 0f
-    }
+        } else {
+            null
+        }
     val drawColor = if (isAnimating) color else color.copy(alpha = AlphaTertiary)
     val hgPath = remember { Path() }
     Canvas(modifier = Modifier.size(SizeBadge)) {
-        rotate(angle) {
+        rotate(angleState?.value ?: 0f) {
             val w = size.width
             val h = size.height
             hgPath.rewind()
@@ -698,10 +698,9 @@ private fun AnimatedHourglassIcon(color: Color, isAnimating: Boolean = true) {
 
 @Composable
 private fun AnimatedTickIcon(color: Color, isRunning: Boolean) {
-    val angle: Float
-    if (isRunning) {
-        val transition = rememberInfiniteTransition(label = "tick")
-        val animatedAngle by
+    val angleState: State<Float>? =
+        if (isRunning) {
+            val transition = rememberInfiniteTransition(label = "tick")
             transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 360f,
@@ -712,10 +711,9 @@ private fun AnimatedTickIcon(color: Color, isRunning: Boolean) {
                     ),
                 label = "tick_angle",
             )
-        angle = animatedAngle
-    } else {
-        angle = 0f 
-    }
+        } else {
+            null
+        }
     val drawColor = if (isRunning) color else color.copy(alpha = AlphaTertiary)
     Canvas(modifier = Modifier.size(SizeBadge)) {
         val cx = size.width / 2
@@ -724,7 +722,7 @@ private fun AnimatedTickIcon(color: Color, isRunning: Boolean) {
 
         drawCircle(drawColor.copy(alpha = AlphaDisabled), radius = r, style = Stroke(1.2f.dp.toPx()))
 
-        val rad = toRadians(angle.toDouble() - 90.0)
+        val rad = toRadians((angleState?.value ?: 0f).toDouble() - 90.0)
         drawLine(
             drawColor,
             Offset(cx, cy),
@@ -744,13 +742,20 @@ private fun RingerIcon(event: IslandEvent.RingerMode, tint: Color? = null) {
     when (event.mode) {
         AudioManager.RINGER_MODE_VIBRATE -> {
             val transition = rememberInfiniteTransition(label = "ringer_shake")
-            val anim by transition.animateFloat(
+            val animState = transition.animateFloat(
                 initialValue = -0.8f,
                 targetValue = 0.8f,
                 animationSpec = infiniteRepeatable(tween(90), RepeatMode.Reverse),
                 label = "ringer_shake_anim",
             )
-            Icon(vector, null, tint = color, modifier = Modifier.size(SizeBadge).offset(x = anim.dp))
+            Icon(
+                vector,
+                null,
+                tint = color,
+                modifier = Modifier.size(SizeBadge).graphicsLayer {
+                    translationX = animState.value.dp.toPx()
+                },
+            )
         }
         AudioManager.RINGER_MODE_NORMAL -> {
             val transition = rememberInfiniteTransition(label = "ringer_normal")
@@ -1094,17 +1099,17 @@ private fun KeyguardIndicationIcon(event: IslandEvent.KeyguardIndication, tint: 
         IslandEvent.KeyguardIndication.IndicationType.TRUST -> {
             
             val color = tint ?: IndigoAccent
+            val trustPath = remember { Path() }
             Canvas(modifier = Modifier.size(SizeBadge)) {
                 val w = size.width; val h = size.height
-                val path = Path().apply {
-                    moveTo(w * 0.5f, h * 0.05f)
-                    lineTo(w * 0.9f, h * 0.25f)
-                    lineTo(w * 0.85f, h * 0.65f)
-                    quadraticTo(w * 0.5f, h * 1.0f, w * 0.15f, h * 0.65f)
-                    lineTo(w * 0.1f, h * 0.25f)
-                    close()
-                }
-                drawPath(path, color)
+                trustPath.rewind()
+                trustPath.moveTo(w * 0.5f, h * 0.05f)
+                trustPath.lineTo(w * 0.9f, h * 0.25f)
+                trustPath.lineTo(w * 0.85f, h * 0.65f)
+                trustPath.quadraticTo(w * 0.5f, h * 1.0f, w * 0.15f, h * 0.65f)
+                trustPath.lineTo(w * 0.1f, h * 0.25f)
+                trustPath.close()
+                drawPath(trustPath, color)
             }
         }
         IslandEvent.KeyguardIndication.IndicationType.ALIGNMENT -> {
