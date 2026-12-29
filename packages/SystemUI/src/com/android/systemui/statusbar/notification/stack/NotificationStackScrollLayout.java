@@ -66,6 +66,8 @@ import android.os.SystemClock;
 import android.os.Trace;
 import android.os.UserHandle;
 import android.provider.Settings;
+import android.util.ArrayMap;
+import android.util.ArraySet;
 import android.util.AttributeSet;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
@@ -615,6 +617,10 @@ public class NotificationStackScrollLayout
     private final Path mRoundedClipPath = new Path();
     private final Path mSeparateShadeClipPath = new Path();
     private final ArrayList<ExpandableNotificationRow> mStackClippedRows = new ArrayList<>();
+    private final ArrayMap<ExpandableNotificationRow, Integer> mContainerTopClippedRows =
+            new ArrayMap<>();
+    private final ArraySet<ExpandableNotificationRow> mContainerBlurClippedRows =
+            new ArraySet<>();
     private int mSeparateClipLeft = Integer.MIN_VALUE;
     private int mSeparateClipTop = Integer.MIN_VALUE;
     private int mSeparateClipRight = Integer.MIN_VALUE;
@@ -1757,6 +1763,7 @@ public class NotificationStackScrollLayout
             startAnimationToState();
         }
         avoidNotificationOverlaps();
+        updateContainerTopClip(physicalNotificationMovement());
         updateStackClipOut();
         publishLockscreenStackPresentation();
         Trace.endSection();
@@ -1765,6 +1772,7 @@ public class NotificationStackScrollLayout
     private void onPreDrawDuringAnimation() {
         mShelf.updateAppearance();
         avoidNotificationOverlaps();
+        updateContainerTopClip(physicalNotificationMovement());
         updateStackClipOut();
         publishLockscreenStackPresentation();
     }
@@ -3495,8 +3503,17 @@ public class NotificationStackScrollLayout
         super.onViewRemoved(child);
         mMiuiShadeAnimator.remove(child);
         mColorOsRevealAnimator.remove(child);
-        if (child instanceof ExpandableNotificationRow row && mStackClippedRows.remove(row)) {
-            row.clearStackClipOut();
+        if (child instanceof ExpandableNotificationRow row) {
+            if (mStackClippedRows.remove(row)) {
+                row.clearStackClipOut();
+            }
+            final Integer prevOverlap = mContainerTopClippedRows.remove(row);
+            if (prevOverlap != null && row.getTopOverlap() > prevOverlap) {
+                row.setTopOverlap(prevOverlap);
+            }
+            if (mContainerBlurClippedRows.remove(row)) {
+                row.setContainerBlurTopClip(-1, 0f);
+            }
         }
         if (mAppliedPanelSwipeAlpha < 1f) {
             child.setTransitionAlpha(1f);
@@ -7977,6 +7994,7 @@ public class NotificationStackScrollLayout
                     bounds.getLeft(), bounds.getTop(), bounds.getRight(), bounds.getBottom(),
                     mRoundedClipCornerRadii, Path.Direction.CW);
         }
+        updateContainerTopClip(false);
         invalidate();
     }
 
@@ -8066,6 +8084,7 @@ public class NotificationStackScrollLayout
                 mRoundedRectClippingRight,
                 mRoundedRectClippingBottom + mRoundedRectClippingYTranslation,
                 mRoundedClipCornerRadii, Path.Direction.CW);
+        updateContainerTopClip(false);
         if (mShouldUseRoundedRectClipping) {
             invalidate();
         }
@@ -8400,6 +8419,126 @@ public class NotificationStackScrollLayout
             }
         }
         return true;
+    }
+
+    private void clearContainerTopClip(boolean overlapsReset) {
+        final int count = mContainerTopClippedRows.size();
+        for (int i = 0; i < count; i++) {
+            final ExpandableNotificationRow row = mContainerTopClippedRows.keyAt(i);
+            final int prevOverlap = mContainerTopClippedRows.valueAt(i);
+            if (!overlapsReset && row.getTopOverlap() > prevOverlap) {
+                row.setTopOverlap(prevOverlap);
+            }
+        }
+        mContainerTopClippedRows.clear();
+        for (int i = 0; i < mContainerBlurClippedRows.size(); i++) {
+            mContainerBlurClippedRows.valueAt(i).setContainerBlurTopClip(-1, 0f);
+        }
+        mContainerBlurClippedRows.clear();
+    }
+
+    /**
+     * Mirror the rounded container top clip into row topOverlap/blur bounds so SurfaceFlinger
+     * BackgroundBlurDrawable regions cannot leak above or outside the clipped top corners.
+     */
+    private void updateContainerTopClip(boolean overlapsReset) {
+        final boolean shouldClip =
+                (isSeparateNotificationShadeActive() || mShouldUseSplitNotificationShade)
+                        && mShouldUseRoundedRectClipping
+                        && !mLaunchingNotification
+                        && !mPanelSwipeInProgress
+                        && !mMiuiShadeAnimator.isRunning()
+                        && !mColorOsRevealAnimator.isUnclipped();
+        if (!shouldClip) {
+            if (!mContainerTopClippedRows.isEmpty() || !mContainerBlurClippedRows.isEmpty()) {
+                clearContainerTopClip(overlapsReset);
+            }
+            return;
+        }
+        final int clipTop = mRoundedRectClippingTop + mRoundedRectClippingYTranslation;
+        final int clipBottom = mRoundedRectClippingBottom + mRoundedRectClippingYTranslation;
+        final float maxCornerRadius = Math.max(0f, Math.min(
+                (mRoundedRectClippingRight - mRoundedRectClippingLeft) * 0.5f,
+                (clipBottom - clipTop) * 0.5f));
+        final float containerRadius = Math.max(0f,
+                Math.min(getSeparateShadeContainerCornerRadius(), maxCornerRadius));
+        for (int i = mContainerTopClippedRows.size() - 1; i >= 0; i--) {
+            final ExpandableNotificationRow row = mContainerTopClippedRows.keyAt(i);
+            final int prevOverlap = mContainerTopClippedRows.valueAt(i);
+            final boolean eligible = row.getParent() == this
+                    && row.getVisibility() == VISIBLE
+                    && !row.isPinned()
+                    && !row.isHeadsUpAnimatingAway()
+                    && !row.isExpandAnimationRunning()
+                    && !row.hasExpandingChild();
+            if (!eligible || getScaledTop(row) >= clipTop) {
+                if (!overlapsReset && row.getTopOverlap() > prevOverlap) {
+                    row.setTopOverlap(prevOverlap);
+                }
+                mContainerTopClippedRows.removeAt(i);
+            }
+        }
+        for (int i = mContainerBlurClippedRows.size() - 1; i >= 0; i--) {
+            final ExpandableNotificationRow row = mContainerBlurClippedRows.valueAt(i);
+            final float rowTop = getScaledTop(row);
+            final boolean eligible = row.getParent() == this
+                    && row.getVisibility() == VISIBLE
+                    && !row.isPinned()
+                    && !row.isHeadsUpAnimatingAway()
+                    && !row.isExpandAnimationRunning()
+                    && !row.hasExpandingChild();
+            if (!eligible || containerRadius <= 0f || rowTop >= clipTop + containerRadius) {
+                row.setContainerBlurTopClip(-1, 0f);
+                mContainerBlurClippedRows.removeAt(i);
+            }
+        }
+        final int childCount = getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            final View child = getChildAt(i);
+            if (!(child instanceof ExpandableNotificationRow row)
+                    || row.getVisibility() != VISIBLE
+                    || row.isPinned()
+                    || row.isHeadsUpAnimatingAway()
+                    || row.isExpandAnimationRunning()
+                    || row.hasExpandingChild()) {
+                continue;
+            }
+            final float rowTop = getScaledTop(row);
+            final float scaleY = row.getScaleY();
+            final float invScaleY = scaleY > 0.001f ? 1f / scaleY : 1f;
+            final float rowBottom = rowTop + row.getActualHeight() * scaleY;
+            if (containerRadius > 0f && rowTop < clipTop + containerRadius) {
+                final int blurClipTop = rowBottom <= clipTop
+                        ? row.getActualHeight()
+                        : Math.max(0, (int) Math.ceil((clipTop - rowTop) * invScaleY));
+                row.setContainerBlurTopClip(blurClipTop, containerRadius * invScaleY);
+                mContainerBlurClippedRows.add(row);
+            }
+            if (rowTop >= clipTop) {
+                continue;
+            }
+            final int containerOverlap = Math.min(row.getActualHeight(),
+                    Math.max(0, (int) Math.ceil((clipTop - rowTop) * invScaleY)));
+            if (containerOverlap <= 0) {
+                continue;
+            }
+            final int currentOverlap = row.getTopOverlap();
+            final int savedIndex = mContainerTopClippedRows.indexOfKey(row);
+            final int baseOverlap = overlapsReset
+                    ? currentOverlap
+                    : (savedIndex >= 0
+                            ? mContainerTopClippedRows.valueAt(savedIndex)
+                            : currentOverlap);
+            final int targetOverlap = Math.max(baseOverlap, containerOverlap);
+            if (savedIndex >= 0) {
+                mContainerTopClippedRows.setValueAt(savedIndex, baseOverlap);
+            } else {
+                mContainerTopClippedRows.put(row, baseOverlap);
+            }
+            if (currentOverlap != targetOverlap) {
+                row.setTopOverlap(targetOverlap);
+            }
+        }
     }
 
     private void clearStackClipOut() {

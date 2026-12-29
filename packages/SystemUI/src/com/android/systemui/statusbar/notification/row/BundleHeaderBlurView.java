@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.notification.row;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 
@@ -36,6 +37,11 @@ public class BundleHeaderBlurView extends View {
     private float mTransientBlurFraction = 1f;
     private boolean mUseExplicitRadii;
     private final float[] mCornerRadii = new float[8];
+    private final Rect mBaseBounds = new Rect();
+    private final Rect mBlurBounds = new Rect();
+    private final float[] mBlurCornerRadii = new float[8];
+    private int mContainerBlurClipTop = -1;
+    private float mContainerBlurTopRadius = 0f;
 
     public BundleHeaderBlurView(Context context) {
         super(context);
@@ -121,6 +127,16 @@ public class BundleHeaderBlurView extends View {
         invalidate();
     }
 
+    public void setContainerBlurTopClip(int clipTop, float cornerRadius) {
+        final float clampedRadius = Math.max(0f, cornerRadius);
+        if (mContainerBlurClipTop == clipTop && mContainerBlurTopRadius == clampedRadius) {
+            return;
+        }
+        mContainerBlurClipTop = clipTop;
+        mContainerBlurTopRadius = clampedRadius;
+        invalidate();
+    }
+
     public void setAxBlurEnabled(boolean enabled) {
         if (mBlurEnabled == enabled) {
             return;
@@ -178,29 +194,32 @@ public class BundleHeaderBlurView extends View {
                 return;
             }
         }
+        mBaseBounds.set(0, 0, getWidth(), getHeight());
+        final float[] sourceRadii;
         if (mUseExplicitRadii) {
-            mBlurRenderer.draw(
-                    canvas,
-                    mBlurKey,
-                    0,
-                    0,
-                    getWidth(),
-                    getHeight(),
-                    mCornerRadii,
-                    mOverlayColor,
-                    effectiveAlpha);
+            sourceRadii = mCornerRadii;
         } else {
             float cornerRadius = Math.min(getWidth(), getHeight()) * 0.5f;
-            mBlurRenderer.draw(
-                    canvas,
-                    mBlurKey,
-                    0,
-                    0,
-                    getWidth(),
-                    getHeight(),
-                    cornerRadius,
-                    mOverlayColor,
-                    effectiveAlpha);
+            for (int i = 0; i < 8; i++) {
+                mBlurCornerRadii[i] = cornerRadius;
+            }
+            sourceRadii = mBlurCornerRadii;
         }
+        if (!NotificationBackgroundView.computeContainerBlurBoundsAndRadii(
+                mBaseBounds, sourceRadii, mContainerBlurClipTop, mContainerBlurTopRadius,
+                mBlurBounds, mBlurCornerRadii)) {
+            mBlurRenderer.clear();
+            return;
+        }
+        mBlurRenderer.draw(
+                canvas,
+                mBlurKey,
+                mBlurBounds.left,
+                mBlurBounds.top,
+                mBlurBounds.right,
+                mBlurBounds.bottom,
+                mBlurCornerRadii,
+                mOverlayColor,
+                effectiveAlpha);
     }
 }

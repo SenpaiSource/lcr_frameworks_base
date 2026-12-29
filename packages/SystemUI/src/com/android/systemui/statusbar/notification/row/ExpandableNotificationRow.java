@@ -4728,6 +4728,29 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         invalidate();
     }
 
+    /**
+     * Propagates the separate-shade rounded container top clip to this row's blur surfaces and
+     * any child rows/headers inside its children container.
+     */
+    public void setContainerBlurTopClip(int clipTop, float cornerRadius) {
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.setContainerBlurTopClip(clipTop, cornerRadius);
+        }
+        if (mChildrenContainer != null) {
+            if (clipTop < 0 || cornerRadius <= 0f) {
+                mChildrenContainer.setContainerBlurTopClip(-1, 0f);
+            } else {
+                final float scaleY = mChildrenContainer.getScaleY();
+                final float invScaleY = scaleY > 0.001f ? 1f / scaleY : 1f;
+                final float containerTop = mChildrenContainer.getY()
+                        + mChildrenContainer.getHeight() * 0.5f * (1f - scaleY);
+                final int childClipTop = Math.max(0, (int) Math.ceil((clipTop - containerTop) * invScaleY));
+                mChildrenContainer.setContainerBlurTopClip(
+                        childClipTop, cornerRadius * invScaleY);
+            }
+        }
+    }
+
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         if (mLockscreenStackContentAlpha < 1f

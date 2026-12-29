@@ -72,6 +72,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final ViewTouchPointIllumination mTouchIllumination;
     private final Object mAxBlurKey = new Object();
     private final Rect mBackgroundBounds = new Rect();
+    private final Rect mBlurBounds = new Rect();
+    private final float[] mBlurCornerRadii = new float[8];
+    private int mContainerBlurClipTop = -1;
+    private float mContainerBlurTopRadius = 0f;
     @Nullable private Rect mDismissCutoutBounds;
     @Nullable private Path mDismissCutoutPath;
     private final CosTileBorderDrawable mCosTileBorder;
@@ -231,8 +235,17 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 canvas.clipPath(cutout);
             }
             if (mBackgroundBlurDrawable != null) {
-                mBackgroundBlurDrawable.setBounds(backgroundBounds);
-                mBackgroundBlurDrawable.draw(canvas);
+                if (computeContainerBlurBoundsAndRadii(backgroundBounds, mCornerRadii,
+                        mContainerBlurClipTop, mContainerBlurTopRadius,
+                        mBlurBounds, mBlurCornerRadii)) {
+                    mBackgroundBlurDrawable.setCornerRadius(
+                            mBlurCornerRadii[0], mBlurCornerRadii[1],
+                            mBlurCornerRadii[2], mBlurCornerRadii[3],
+                            mBlurCornerRadii[4], mBlurCornerRadii[5],
+                            mBlurCornerRadii[6], mBlurCornerRadii[7]);
+                    mBackgroundBlurDrawable.setBounds(mBlurBounds);
+                    mBackgroundBlurDrawable.draw(canvas);
+                }
             } else if (mBackground != null) {
                 boolean drewAxBlur = drawAxBlurBackground(canvas, backgroundBounds);
                 if (shouldDrawFallbackBackground(drewAxBlur)) {
@@ -344,8 +357,22 @@ public class NotificationBackgroundView extends View implements Dumpable,
             mBackgroundBounds.set(left, top, right, bottom);
             boolean drewAxBlur = drawAxBlurBackground(canvas, mBackgroundBounds);
             if (shouldDrawFallbackBackground(drewAxBlur)) {
-                drawable.setBounds(left, top, right, bottom);
-                drawable.draw(canvas);
+                if (drawable == mBackgroundBlurDrawable) {
+                    if (computeContainerBlurBoundsAndRadii(mBackgroundBounds, mCornerRadii,
+                            mContainerBlurClipTop, mContainerBlurTopRadius,
+                            mBlurBounds, mBlurCornerRadii)) {
+                        mBackgroundBlurDrawable.setCornerRadius(
+                                mBlurCornerRadii[0], mBlurCornerRadii[1],
+                                mBlurCornerRadii[2], mBlurCornerRadii[3],
+                                mBlurCornerRadii[4], mBlurCornerRadii[5],
+                                mBlurCornerRadii[6], mBlurCornerRadii[7]);
+                        mBackgroundBlurDrawable.setBounds(mBlurBounds);
+                        mBackgroundBlurDrawable.draw(canvas);
+                    }
+                } else {
+                    drawable.setBounds(left, top, right, bottom);
+                    drawable.draw(canvas);
+                }
             } else if (mTransientBlurFraction < 1f && mAxBlurEnabled) {
                 int savedAlpha = drawable.getAlpha();
                 int fallbackAlpha = Math.round(savedAlpha * (1f - mTransientBlurFraction) * 0.72f);
@@ -467,16 +494,93 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
         }
         mBackground.setBounds(bounds);
+        if (!computeContainerBlurBoundsAndRadii(bounds, cornerRadii,
+                mContainerBlurClipTop, mContainerBlurTopRadius,
+                mBlurBounds, mBlurCornerRadii)) {
+            mAxBlurRenderer.clear();
+            return true;
+        }
         return mAxBlurRenderer.draw(
                 canvas,
                 key,
-                bounds.left,
-                bounds.top,
-                bounds.right,
-                bounds.bottom,
-                cornerRadii,
+                mBlurBounds.left,
+                mBlurBounds.top,
+                mBlurBounds.right,
+                mBlurBounds.bottom,
+                mBlurCornerRadii,
                 mAxBlurOverlayColor,
                 effectiveAlpha);
+    }
+
+    /**
+     * Aligns SurfaceFlinger blur regions with the separate-shade rounded container top edge.
+     * Pass a negative {@code clipTop} to disable.
+     */
+    public void setContainerBlurTopClip(int clipTop, float cornerRadius) {
+        final float clampedRadius = Math.max(0f, cornerRadius);
+        if (mContainerBlurClipTop == clipTop && mContainerBlurTopRadius == clampedRadius) {
+            return;
+        }
+        mContainerBlurClipTop = clipTop;
+        mContainerBlurTopRadius = clampedRadius;
+        invalidate();
+    }
+
+    /**
+     * Computes blur bounds and corner radii that stay inside a rounded container top edge.
+     * Returns {@code false} when the blur region is completely clipped out.
+     */
+    public static boolean computeContainerBlurBoundsAndRadii(
+            Rect baseBounds, float[] baseRadii, int clipTop, float containerTopRadius,
+            Rect outBounds, float[] outRadii) {
+        outBounds.set(baseBounds);
+        System.arraycopy(baseRadii, 0, outRadii, 0, 8);
+        if (clipTop < 0 || containerTopRadius <= 0f) {
+            return !outBounds.isEmpty();
+        }
+        final int blurTop = Math.max(baseBounds.top, clipTop);
+        if (blurTop >= baseBounds.bottom) {
+            outBounds.setEmpty();
+            return false;
+        }
+        final int width = baseBounds.right - baseBounds.left;
+        final int height = baseBounds.bottom - blurTop;
+        final float maxRadius = Math.min(containerTopRadius, width * 0.5f);
+        if (height < maxRadius) {
+            // Keep the blur corner circle internally tangent to the container's corner arc.
+            final float r = height;
+            final int insetX = (int) Math.ceil(maxRadius - r);
+            final int left = baseBounds.left + insetX;
+            final int right = baseBounds.right - insetX;
+            if (left >= right) {
+                outBounds.setEmpty();
+                return false;
+            }
+            outBounds.set(left, blurTop, right, baseBounds.bottom);
+            final float topR = Math.max(0f, Math.min(r, (right - left) * 0.5f));
+            outRadii[0] = topR;
+            outRadii[1] = topR;
+            outRadii[2] = topR;
+            outRadii[3] = topR;
+            outRadii[4] = 0f;
+            outRadii[5] = 0f;
+            outRadii[6] = 0f;
+            outRadii[7] = 0f;
+            return true;
+        }
+        outBounds.top = blurTop;
+        final float topR = Math.max(outRadii[0], maxRadius);
+        outRadii[0] = topR;
+        outRadii[1] = topR;
+        outRadii[2] = topR;
+        outRadii[3] = topR;
+        final float maxBottomR = Math.max(0f, height - topR);
+        final float bottomR = Math.min(outRadii[4], maxBottomR);
+        outRadii[4] = bottomR;
+        outRadii[5] = bottomR;
+        outRadii[6] = bottomR;
+        outRadii[7] = bottomR;
+        return true;
     }
 
     private boolean shouldDrawFallbackBackground(boolean drewAxBlur) {

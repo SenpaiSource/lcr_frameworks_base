@@ -1994,6 +1994,64 @@ public class NotificationChildrenContainer extends ViewGroup
     }
 
     /**
+     * Propagates the separate-shade rounded container top clip to group/bundle header blur views
+     * and attached child notification rows.
+     */
+    public void setContainerBlurTopClip(int clipTop, float cornerRadius) {
+        if (clipTop < 0 || cornerRadius <= 0f) {
+            if (mGroupHeaderBlurView != null) {
+                mGroupHeaderBlurView.setContainerBlurTopClip(-1, 0f);
+            }
+            if (mBundleHeaderBlurView != null) {
+                mBundleHeaderBlurView.setContainerBlurTopClip(-1, 0f);
+            }
+            for (int i = 0; i < mAttachedChildren.size(); i++) {
+                mAttachedChildren.get(i).setContainerBlurTopClip(-1, 0f);
+            }
+            return;
+        }
+        if (mGroupHeaderBlurView != null) {
+            applyHeaderContainerBlurTopClip(mGroupHeaderBlurView, clipTop, cornerRadius);
+        }
+        if (mBundleHeaderBlurView != null) {
+            applyHeaderContainerBlurTopClip(mBundleHeaderBlurView, clipTop, cornerRadius);
+        }
+        for (int i = 0; i < mAttachedChildren.size(); i++) {
+            final ExpandableNotificationRow child = mAttachedChildren.get(i);
+            final float scaleY = child.getScaleY();
+            final float invScaleY = scaleY > 0.001f ? 1f / scaleY : 1f;
+            final float childTop = child.getY() + child.getHeight() * 0.5f * (1f - scaleY);
+            final float childBottom = childTop + child.getActualHeight() * scaleY;
+            if (childBottom <= clipTop) {
+                child.setContainerBlurTopClip(child.getActualHeight(), cornerRadius * invScaleY);
+            } else if (childTop < clipTop + cornerRadius) {
+                final int childClipTop = Math.max(0,
+                        (int) Math.ceil((clipTop - childTop) * invScaleY));
+                child.setContainerBlurTopClip(childClipTop, cornerRadius * invScaleY);
+            } else {
+                child.setContainerBlurTopClip(-1, 0f);
+            }
+        }
+    }
+
+    private void applyHeaderContainerBlurTopClip(
+            BundleHeaderBlurView header, int clipTop, float cornerRadius) {
+        final float scaleY = header.getScaleY();
+        final float invScaleY = scaleY > 0.001f ? 1f / scaleY : 1f;
+        final float headerTop = header.getY() + header.getHeight() * 0.5f * (1f - scaleY);
+        final float headerBottom = headerTop + header.getHeight() * scaleY;
+        if (headerBottom <= clipTop) {
+            header.setContainerBlurTopClip(header.getHeight(), cornerRadius * invScaleY);
+        } else if (headerTop < clipTop + cornerRadius) {
+            final int headerClipTop = Math.max(0,
+                    (int) Math.ceil((clipTop - headerTop) * invScaleY));
+            header.setContainerBlurTopClip(headerClipTop, cornerRadius * invScaleY);
+        } else {
+            header.setContainerBlurTopClip(-1, 0f);
+        }
+    }
+
+    /**
      * Spacing needed in addition to {@link #mCollapsedHeaderMargin} when the group is expanded, to
      * accommodate the full header. It doesn't include the spacing needed for the first divider.
      */
