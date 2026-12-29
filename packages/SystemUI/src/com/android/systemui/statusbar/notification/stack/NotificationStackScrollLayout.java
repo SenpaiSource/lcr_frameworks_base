@@ -199,6 +199,10 @@ public class NotificationStackScrollLayout
     static final float RUBBER_BAND_FACTOR_NORMAL = 0.1f;
     private static final float RUBBER_BAND_FACTOR_AFTER_EXPAND = 0.15f;
     private static final float RUBBER_BAND_FACTOR_ON_PANEL_EXPAND = 0.21f;
+    private static final float RUBBER_BAND_SLOPE_SCALE = 2.5f;
+    private static final float RUBBER_BAND_LIMIT_HEIGHT_SCALE = 1.1f;
+    private static final float RUBBER_BAND_MIN_LIMIT_PX = 120f;
+    private static final float MAX_OVERSCROLL_SPRING_VELOCITY = 1400f;
     /**
      * Sentinel value for no current active pointer. Used by {@link #mActivePointerId}.
      */
@@ -227,7 +231,8 @@ public class NotificationStackScrollLayout
     private boolean mIsBeingDragged;
     private boolean mSendingTouchesToSceneFramework;
     private boolean mGestureReachedScroller;
-    private int mLastMotionY;
+    private float mLastMotionY;
+    private float mScrollRemainder;
     private int mDownX;
     private int mActivePointerId = INVALID_POINTER;
     private boolean mTouchIsClick;
@@ -2952,7 +2957,33 @@ public class NotificationStackScrollLayout
      * @param animate   Should an animation be performed.
      */
     public void setOverScrolledPixels(float numPixels, boolean onTop, boolean animate) {
-        setOverScrollAmount(numPixels * getRubberBandFactor(onTop), onTop, animate, true);
+        setOverScrollAmount(applyRubberBand(numPixels, onTop), onTop, animate, true);
+    }
+
+    private float getRubberBandLimit(float factor) {
+        return Math.max(getHeight() * factor * RUBBER_BAND_LIMIT_HEIGHT_SCALE,
+                RUBBER_BAND_MIN_LIMIT_PX);
+    }
+
+    private float applyRubberBand(float numPixels, boolean onTop) {
+        final float factor = getRubberBandFactor(onTop);
+        if (factor >= 1.0f || numPixels <= 0f) {
+            return numPixels * factor;
+        }
+        final float slope = factor * RUBBER_BAND_SLOPE_SCALE;
+        final float limit = getRubberBandLimit(factor);
+        return (numPixels * limit * slope) / (limit + slope * numPixels);
+    }
+
+    private float invertRubberBand(float amount, boolean onTop) {
+        final float factor = getRubberBandFactor(onTop);
+        if (factor >= 1.0f || amount <= 0f) {
+            return amount / factor;
+        }
+        final float slope = factor * RUBBER_BAND_SLOPE_SCALE;
+        final float limit = getRubberBandLimit(factor);
+        final float clamped = Math.min(amount, limit - 1f);
+        return (limit * clamped) / (slope * (limit - clamped));
     }
 
     /**
@@ -3006,7 +3037,7 @@ public class NotificationStackScrollLayout
         if (animate) {
             mStateAnimator.animateOverScrollToAmount(amount, onTop, isRubberbanded);
         } else {
-            setOverScrolledPixels(amount / getRubberBandFactor(onTop), onTop);
+            setOverScrolledPixels(invertRubberBand(amount, onTop), onTop);
             mAmbientState.setOverScrollAmount(amount, onTop);
             if (onTop) {
                 notifyOverscrollTopListener(amount, isRubberbanded);
@@ -3099,8 +3130,14 @@ public class NotificationStackScrollLayout
                 newAmount = getOwnScrollY() - scrollRange;
                 setOwnScrollY(scrollRange);
             }
+            final float rawVelocity = mScroller.getCurrVelocity();
+            final float edgeVelocity = Math.min(
+                    (Float.isFinite(rawVelocity) ? Math.abs(rawVelocity) : 0f)
+                            * getRubberBandFactor(onTop),
+                    MAX_OVERSCROLL_SPRING_VELOCITY);
             setOverScrollAmount(newAmount, onTop, false);
-            setOverScrollAmount(0.0f, onTop, true);
+            mStateAnimator.animateOverScrollToAmount(
+                    0.0f, onTop, isRubberbanded(onTop), edgeVelocity);
             mScroller.forceFinished(true);
         }
     }
@@ -4891,7 +4928,8 @@ public class NotificationStackScrollLayout
                 }
 
                 // Remember where the motion event started
-                mLastMotionY = (int) ev.getY();
+                mLastMotionY = ev.getY();
+                mScrollRemainder = 0f;
                 mDownX = (int) ev.getX();
                 mActivePointerId = ev.getPointerId(0);
                 break;
@@ -4903,11 +4941,11 @@ public class NotificationStackScrollLayout
                     break;
                 }
 
-                final int y = (int) ev.getY(activePointerIndex);
+                final float y = ev.getY(activePointerIndex);
                 final int x = (int) ev.getX(activePointerIndex);
-                int deltaY = mLastMotionY - y;
+                float deltaY = mLastMotionY - y;
                 final int xDiff = Math.abs(x - mDownX);
-                final int yDiff = Math.abs(deltaY);
+                final float yDiff = Math.abs(deltaY);
                 final float touchSlop = getTouchSlop(ev);
                 if (!mIsBeingDragged && yDiff > touchSlop && yDiff > xDiff) {
                     setIsBeingDragged(true);
@@ -4922,7 +4960,7 @@ public class NotificationStackScrollLayout
                     if (SceneContainerFlag.isEnabled()) {
                         return false;
                     }
-                    // Scroll to follow the motion event
+                    // Scroll to follow the motion event while keeping sub-pixel precision
                     mLastMotionY = y;
                     float scrollAmount;
                     int range;
@@ -4930,10 +4968,15 @@ public class NotificationStackScrollLayout
                     if (mExpandedInThisMotion) {
                         range = Math.min(range, mMaxScrollAfterExpand);
                     }
-                    if (deltaY < 0) {
-                        scrollAmount = overScrollDown(deltaY);
+                    final float totalDeltaY = deltaY + mScrollRemainder;
+                    final int wholeDeltaY = (int) totalDeltaY;
+                    mScrollRemainder = totalDeltaY - wholeDeltaY;
+                    if (wholeDeltaY < 0) {
+                        scrollAmount = overScrollDown(wholeDeltaY);
+                    } else if (wholeDeltaY > 0) {
+                        scrollAmount = overScrollUp(wholeDeltaY, range);
                     } else {
-                        scrollAmount = overScrollUp(deltaY, range);
+                        scrollAmount = 0.0f;
                     }
 
                     // Calling customOverScrollBy will call onCustomOverScrolled, which
@@ -4941,8 +4984,12 @@ public class NotificationStackScrollLayout
                     if (scrollAmount != 0.0f) {
                         // The scrolling motion could not be compensated with the
                         // existing overScroll, we have to scroll the view
-                        customOverScrollBy((int) scrollAmount, getOwnScrollY(),
-                                range, getHeight() / 2);
+                        final int wholeScroll = (int) scrollAmount;
+                        mScrollRemainder += scrollAmount - wholeScroll;
+                        if (wholeScroll != 0) {
+                            customOverScrollBy(wholeScroll, getOwnScrollY(),
+                                    range, getHeight() / 2);
+                        }
                     }
                 }
                 break;
@@ -4998,14 +5045,16 @@ public class NotificationStackScrollLayout
                 break;
             case ACTION_POINTER_DOWN: {
                 final int index = ev.getActionIndex();
-                mLastMotionY = (int) ev.getY(index);
+                mLastMotionY = ev.getY(index);
+                mScrollRemainder = 0f;
                 mDownX = (int) ev.getX(index);
                 mActivePointerId = ev.getPointerId(index);
                 break;
             }
             case MotionEvent.ACTION_POINTER_UP:
                 onSecondaryPointerUp(ev);
-                mLastMotionY = (int) ev.getY(ev.findPointerIndex(mActivePointerId));
+                mLastMotionY = ev.getY(ev.findPointerIndex(mActivePointerId));
+                mScrollRemainder = 0f;
                 mDownX = (int) ev.getX(ev.findPointerIndex(mActivePointerId));
                 break;
         }
@@ -5059,7 +5108,7 @@ public class NotificationStackScrollLayout
                 final int y = (int) ev.getY(activePointerIndex);
                 final int x = (int) ev.getX(activePointerIndex);
                 final int xDiff = Math.abs(x - mDownX);
-                final int yDiff = Math.abs(mLastMotionY - y);
+                final float yDiff = Math.abs(mLastMotionY - y);
                 final float touchSlop = getTouchSlop(ev);
                 if (!mIsBeingDragged && yDiff > touchSlop && yDiff > xDiff) {
                     // Lock down to vertical scroll.
@@ -5162,7 +5211,8 @@ public class NotificationStackScrollLayout
             // active pointer and adjust accordingly.
             // TODO: Make this decision more intelligent.
             final int newPointerIndex = pointerIndex == 0 ? 1 : 0;
-            mLastMotionY = (int) ev.getY(newPointerIndex);
+            mLastMotionY = ev.getY(newPointerIndex);
+            mScrollRemainder = 0f;
             mActivePointerId = ev.getPointerId(newPointerIndex);
             if (mVelocityTracker != null) {
                 mVelocityTracker.clear();
@@ -5172,6 +5222,7 @@ public class NotificationStackScrollLayout
 
     private void endDrag() {
         setIsBeingDragged(false);
+        mScrollRemainder = 0f;
 
         recycleVelocityTracker();
 
@@ -5292,11 +5343,12 @@ public class NotificationStackScrollLayout
 
                 final int y = (int) ev.getY(pointerIndex);
                 final int x = (int) ev.getX(pointerIndex);
-                final int yDiff = Math.abs(y - mLastMotionY);
+                final float yDiff = Math.abs(y - mLastMotionY);
                 final int xDiff = Math.abs(x - mDownX);
                 if (yDiff > getTouchSlop(ev) && yDiff > xDiff) {
                     setIsBeingDragged(true);
-                    mLastMotionY = y;
+                    mLastMotionY = ev.getY(pointerIndex);
+                    mScrollRemainder = 0f;
                     mDownX = x;
                     initVelocityTrackerIfNotExists();
                     mVelocityTracker.addMovement(ev);
@@ -5320,7 +5372,8 @@ public class NotificationStackScrollLayout
                  * Remember location of down touch.
                  * ACTION_DOWN always refers to pointer index 0.
                  */
-                mLastMotionY = y;
+                mLastMotionY = ev.getY();
+                mScrollRemainder = 0f;
                 mDownX = (int) ev.getX();
                 mActivePointerId = ev.getPointerId(0);
 

@@ -207,6 +207,8 @@ class SeparateShadeNotificationStack implements NotificationStackOccluders {
                 } else {
                     final float extraT = MathUtils.saturate(depth - MAX_PEEK_CARDS);
                     scale = (1f - MAX_PEEK_CARDS * SCALE_STEP) - extraT * EXTRA_FADE_SCALE;
+                    state.setAlpha(state.getAlpha() * (1f - extraT),
+                            "SeparateShadeNotificationStack");
                 }
 
                 state.setScaleX(scale);

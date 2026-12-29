@@ -25,7 +25,6 @@ import static com.android.systemui.statusbar.notification.stack.NotificationStac
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.util.Property;
 import android.view.View;
@@ -33,6 +32,9 @@ import android.view.View;
 import com.android.app.animation.Interpolators;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.dynamicanimation.animation.DynamicAnimation;
+import com.android.internal.dynamicanimation.animation.FloatValueHolder;
+import com.android.internal.dynamicanimation.animation.SpringAnimation;
+import com.android.internal.dynamicanimation.animation.SpringForce;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.NotificationShelf;
 import com.android.systemui.statusbar.notification.PhysicsPropertyAnimator;
@@ -71,6 +73,8 @@ public class StackStateAnimator {
     public static final int ANIMATION_DELAY_PER_ELEMENT_GO_TO_FULL_SHADE = 48;
     public static final int DELAY_EFFECT_MAX_INDEX_DIFFERENCE = 2;
     private static final int MAX_STAGGER_COUNT = 5;
+    private static final float OVERSCROLL_SPRING_STIFFNESS = 260f;
+    private static final float OVERSCROLL_SPRING_DAMPING = 0.96f;
 
     @VisibleForTesting
     int mGoToFullShadeAppearingTranslation;
@@ -95,8 +99,8 @@ public class StackStateAnimator {
     private long mCurrentLength;
     private long mCurrentAdditionalDelay;
 
-    private ValueAnimator mTopOverScrollAnimator;
-    private ValueAnimator mBottomOverScrollAnimator;
+    private SpringAnimation mTopOverScrollAnimator;
+    private SpringAnimation mBottomOverScrollAnimator;
     private boolean mShadeExpanded;
     private ArrayList<ExpandableView> mTransientViewsToRemove = new ArrayList<>();
     private NotificationShelf mShelf;
@@ -793,46 +797,65 @@ public class StackStateAnimator {
 
     public void animateOverScrollToAmount(float targetAmount, final boolean onTop,
             final boolean isRubberbanded) {
+        animateOverScrollToAmount(targetAmount, onTop, isRubberbanded, 0f /* startVelocity */);
+    }
+
+    public void animateOverScrollToAmount(float targetAmount, final boolean onTop,
+            final boolean isRubberbanded, float startVelocity) {
         final float startOverScrollAmount = mHostLayout.getCurrentOverScrollAmount(onTop);
-        if (targetAmount == startOverScrollAmount) {
+        if (targetAmount == startOverScrollAmount && startVelocity == 0f) {
             return;
         }
         cancelOverScrollAnimators(onTop);
-        ValueAnimator overScrollAnimator = ValueAnimator.ofFloat(startOverScrollAmount,
-                targetAmount);
-        overScrollAnimator.setDuration(ANIMATION_DURATION_STANDARD);
-        overScrollAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override
-            public void onAnimationUpdate(ValueAnimator animation) {
-                float currentOverScroll = (float) animation.getAnimatedValue();
-                mHostLayout.setOverScrollAmount(
-                        currentOverScroll, onTop, false /* animate */, false /* cancelAnimators */,
-                        isRubberbanded);
-            }
+        final FloatValueHolder valueHolder = new FloatValueHolder(startOverScrollAmount);
+        final SpringAnimation overScrollAnimator = new SpringAnimation(valueHolder);
+        final SpringForce spring = new SpringForce(targetAmount);
+        spring.setStiffness(OVERSCROLL_SPRING_STIFFNESS);
+        spring.setDampingRatio(OVERSCROLL_SPRING_DAMPING);
+        overScrollAnimator.setSpring(spring);
+        overScrollAnimator.setMinimumVisibleChange(0.5f);
+        if (Float.isFinite(startVelocity) && startVelocity != 0f) {
+            overScrollAnimator.setStartVelocity(startVelocity);
+        }
+        overScrollAnimator.addUpdateListener((animation, value, velocity) -> {
+            mHostLayout.setOverScrollAmount(
+                    Math.max(0f, value), onTop, false /* animate */, false /* cancelAnimators */,
+                    isRubberbanded);
         });
-        overScrollAnimator.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
-        overScrollAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (onTop) {
+        overScrollAnimator.addEndListener((animation, canceled, value, velocity) -> {
+            if (!canceled) {
+                mHostLayout.setOverScrollAmount(
+                        Math.max(0f, targetAmount), onTop, false /* animate */,
+                        false /* cancelAnimators */, isRubberbanded);
+            }
+            if (onTop) {
+                if (mTopOverScrollAnimator == animation) {
                     mTopOverScrollAnimator = null;
-                } else {
+                }
+            } else {
+                if (mBottomOverScrollAnimator == animation) {
                     mBottomOverScrollAnimator = null;
                 }
             }
         });
-        overScrollAnimator.start();
         if (onTop) {
             mTopOverScrollAnimator = overScrollAnimator;
         } else {
             mBottomOverScrollAnimator = overScrollAnimator;
         }
+        overScrollAnimator.start();
     }
 
     public void cancelOverScrollAnimators(boolean onTop) {
-        ValueAnimator currentAnimator = onTop ? mTopOverScrollAnimator : mBottomOverScrollAnimator;
+        SpringAnimation currentAnimator =
+                onTop ? mTopOverScrollAnimator : mBottomOverScrollAnimator;
         if (currentAnimator != null) {
             currentAnimator.cancel();
+            if (onTop) {
+                mTopOverScrollAnimator = null;
+            } else {
+                mBottomOverScrollAnimator = null;
+            }
         }
     }
 
