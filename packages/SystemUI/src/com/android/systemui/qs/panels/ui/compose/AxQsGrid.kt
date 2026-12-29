@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -46,6 +47,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LookaheadScope
@@ -55,6 +58,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.android.compose.modifiers.padding
 import com.android.systemui.qs.panels.shared.model.AxQsGridItem
@@ -450,6 +454,7 @@ fun axQsVisibleTileRows(
 
 internal val LocalQsTilePagerGestureStart =
     staticCompositionLocalOf<((Boolean, Boolean) -> Unit)?> { null }
+internal val LocalQsTilePagerSideSwipe = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -555,6 +560,17 @@ fun <T> AxQsTileGrid(
             val overScrollOverflow = qsOverScrollOverflow()
             val verticalTopOverflow = maxOf(entranceOverflow, overScrollOverflow)
             val pagerPadding = spacing + entranceOverflow
+            val pagerScrollEnabled = userScrollEnabled && !panelSwiping
+            val currentOnTilePagerSideSwipe by rememberUpdatedState(LocalQsTilePagerSideSwipe.current)
+            val falsingNestedScroll =
+                remember {
+                    object : NestedScrollConnection {
+                        override suspend fun onPreFling(available: Velocity): Velocity {
+                            currentOnTilePagerSideSwipe?.invoke()
+                            return Velocity.Zero
+                        }
+                    }
+                }
             HorizontalPager(
                 state = pagerState,
                 modifier =
@@ -567,6 +583,7 @@ fun <T> AxQsTileGrid(
                             top = { -verticalTopOverflow.roundToPx() },
                             bottom = { -overScrollOverflow.roundToPx() },
                         )
+                        .nestedScroll(falsingNestedScroll)
                         .motionEventSpy { event ->
                             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                                 val atStartEdge =
@@ -583,7 +600,7 @@ fun <T> AxQsTileGrid(
                                             abs(pagerState.currentPageOffsetFraction) <= 0.01f)
                                 onTilePagerGestureStart?.invoke(
                                     canSwipeToNotifications,
-                                    userScrollEnabled,
+                                    pagerScrollEnabled,
                                 )
                             }
                         },
@@ -597,7 +614,7 @@ fun <T> AxQsTileGrid(
                 beyondViewportPageCount = 1,
                 pageSpacing = spacing,
                 verticalAlignment = Alignment.Top,
-                userScrollEnabled = userScrollEnabled && !panelSwiping,
+                userScrollEnabled = pagerScrollEnabled,
                 overscrollEffect = null,
             ) { page ->
                 val pageItems = pages.getOrNull(page).orEmpty()
