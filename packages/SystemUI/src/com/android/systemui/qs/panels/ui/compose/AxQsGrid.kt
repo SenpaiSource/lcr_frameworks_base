@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import android.view.MotionEvent
+import kotlin.math.abs
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateBounds
@@ -33,6 +34,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -446,7 +448,8 @@ fun axQsVisibleTileRows(
     return ((itemCount + columns - 1) / columns).coerceAtMost(maxRows.coerceAtLeast(1))
 }
 
-internal val LocalQsTilePagerGestureStart = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
+internal val LocalQsTilePagerGestureStart =
+    staticCompositionLocalOf<((Boolean, Boolean) -> Unit)?> { null }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -503,7 +506,7 @@ fun <T> AxQsTileGrid(
                         .height(pageHeight)
                         .motionEventSpy { event ->
                             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                                onTilePagerGestureStart?.invoke(true)
+                                onTilePagerGestureStart?.invoke(true, false)
                             }
                         },
                 motionRowOffset = motionRowOffset ?: elementMotion?.controlRows ?: 0,
@@ -532,10 +535,11 @@ fun <T> AxQsTileGrid(
                 }
             }
         } else {
-            val swipeOverflow = qsPanelSwipeOverflow()
             val entranceOverflow = qsMiuiEntranceOverflow()
             val miuiMotion = elementMotion?.miuiAnimation
-            val panelSwiping = swipeOverflow > 0.dp
+            val panelSwiping by remember(elementMotion) {
+                derivedStateOf { elementMotion?.swipeProgress()?.let { it >= 0f } ?: false }
+            }
             var pagerInterruptedByPanelSwipe by remember(pagerState) { mutableStateOf(false) }
             LaunchedEffect(pagerState, panelSwiping) {
                 if (panelSwiping) {
@@ -550,13 +554,13 @@ fun <T> AxQsTileGrid(
             }
             val overScrollOverflow = qsOverScrollOverflow()
             val verticalTopOverflow = maxOf(entranceOverflow, overScrollOverflow)
-            val pagerPadding = spacing + maxOf(swipeOverflow, entranceOverflow)
+            val pagerPadding = spacing + entranceOverflow
             HorizontalPager(
                 state = pagerState,
                 modifier =
                     Modifier.fillMaxWidth()
                         .height(pageHeight)
-                        .qsTouchBounds()
+                        .qsTouchBounds(clip = !panelSwiping)
                         .padding(
                             start = { -pagerPadding.roundToPx() },
                             end = { -pagerPadding.roundToPx() },
@@ -565,12 +569,21 @@ fun <T> AxQsTileGrid(
                         )
                         .motionEventSpy { event ->
                             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                val atStartEdge =
+                                    if (layoutDirection == LayoutDirection.Ltr) {
+                                        pagerState.currentPage == 0 &&
+                                            !pagerState.canScrollBackward
+                                    } else {
+                                        !pagerState.canScrollForward
+                                    }
+                                val canSwipeToNotifications =
+                                    !userScrollEnabled ||
+                                        (atStartEdge &&
+                                            !pagerState.isScrollInProgress &&
+                                            abs(pagerState.currentPageOffsetFraction) <= 0.01f)
                                 onTilePagerGestureStart?.invoke(
-                                    pagerState.currentPage == 0 &&
-                                        !pagerState.canScrollBackward &&
-                                        !pagerState.isScrollInProgress &&
-                                        (layoutDirection == LayoutDirection.Ltr ||
-                                            !pagerState.canScrollForward)
+                                    canSwipeToNotifications,
+                                    userScrollEnabled,
                                 )
                             }
                         },

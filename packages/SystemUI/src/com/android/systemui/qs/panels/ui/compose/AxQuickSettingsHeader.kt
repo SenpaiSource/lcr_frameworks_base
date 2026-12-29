@@ -338,6 +338,8 @@ internal fun AxSeparatePanelHeader(
     sidePadding: Dp,
     toolbarViewModel: ToolbarViewModel,
     swipeProgress: () -> Float,
+    isPanelSwiping: () -> Boolean = { swipeProgress() >= 0f },
+    swipeFrameTick: () -> Int = { 0 },
     openSettings: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -419,12 +421,37 @@ internal fun AxSeparatePanelHeader(
             val height =
                 constraints.constrainHeight(maxOf(62.dp.roundToPx(), actions.height, clock.height))
             layout(maxOf(actions.width, clock.width), height) {
-                val topRow = if (showQuickSettings()) actions else clock
-                topRow.placeRelativeWithLayer(0, 0) {
-                    val progress = swipeProgress()
-                    alpha =
-                        if (progress < 0f) 1f
-                        else LunarisQsMotion.panelSwipeAlpha(kotlin.math.abs(2f * progress - 1f))
+                val swiping = isPanelSwiping()
+                if (!swiping) {
+                    val topRow = if (showQuickSettings()) actions else clock
+                    topRow.placeRelativeWithLayer(0, 0) {
+                        alpha = 1f
+                        translationX = 0f
+                    }
+                } else {
+                    val shiftPx = 32.dp.toPx()
+                    clock.placeRelativeWithLayer(0, 0) {
+                        swipeFrameTick()
+                        val progress = swipeProgress().coerceIn(0f, 1f)
+                        alpha =
+                            1f - LunarisQsMotion.panelSwipeAlpha((progress * 1.45f).coerceIn(0f, 1f))
+                        val rubber = LunarisQsMotion.panelRubberbandOffset()
+                        translationX =
+                            -progress * shiftPx + LunarisQsMotion.panelWaveRowOffset(0.05f) + rubber
+                    }
+                    actions.placeRelativeWithLayer(0, 0) {
+                        swipeFrameTick()
+                        val progress = swipeProgress().coerceIn(0f, 1f)
+                        alpha =
+                            LunarisQsMotion.panelSwipeAlpha(
+                                ((progress - 0.28f) / 0.72f).coerceIn(0f, 1f)
+                            )
+                        val rubber = LunarisQsMotion.panelRubberbandOffset()
+                        translationX =
+                            (1f - progress) * shiftPx +
+                                LunarisQsMotion.panelWaveRowOffset(0.05f) +
+                                rubber
+                    }
                 }
             }
         }

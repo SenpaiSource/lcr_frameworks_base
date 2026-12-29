@@ -34,21 +34,25 @@ internal class LunarisQsElementMotion(
     val miuiAnimation: MiuiQsPanelMotion? = null,
     val onePlusAnimation: OnePlusQsPanelMotion? = null,
     val onePlusOverScroll: OnePlusQsOverScrollState? = null,
+    val swipeFrameTick: () -> Int = { 0 },
 ) {
     fun panelRowTranslation(row: Int): Float {
+        swipeFrameTick()
         val swipe = swipeProgress()
         if (swipe < 0f) return 0f
         val depth = ((row + 1f) / (controlRows + tileRows + 1f)).coerceIn(0f, 1f)
-        return LunarisQsMotion.panelRowOffset(swipe, swipeFromQs(), depth, panelWidth())
+        return LunarisQsMotion.panelSwipeRowOffset(swipe, swipeFromQs(), depth, panelWidth())
     }
 }
 
 internal val LocalLunarisQsElementMotion = staticCompositionLocalOf<LunarisQsElementMotion?> { null }
 
 @Composable
-internal fun Modifier.qsTouchBounds(): Modifier {
+internal fun Modifier.qsTouchBounds(clip: Boolean = true): Modifier {
     val containerState = remember { ContainerState() }
-    return container(containerState).clipToBounds().drawInContainer(containerState)
+    return container(containerState)
+        .let { if (clip) it.clipToBounds() else it }
+        .drawInContainer(containerState)
 }
 
 @Composable
@@ -58,7 +62,7 @@ internal fun rememberQsPanelSwipeOverflowState(): State<Dp> {
     return remember(motion, density) {
         derivedStateOf {
             if (motion != null && motion.swipeProgress() >= 0f) {
-                with(density) { (motion.panelWidth() * 0.25f).toDp() }
+                with(density) { (motion.panelWidth() * 0.28f).toDp() }
             } else 0.dp
         }
     }
@@ -145,10 +149,11 @@ internal fun Modifier.lunarisQsElementMotion(
                 LunarisQsMotion.entranceTranslation(expansion, 0f)).dp.toPx()
         val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
         translationY = entranceY + overScrollY
+        motion.swipeFrameTick()
         val swipe = motion.swipeProgress()
         translationX =
             if (swipe >= 0f) {
-                LunarisQsMotion.panelRowOffset(
+                LunarisQsMotion.panelSwipeRowOffset(
                     swipe, motion.swipeFromQs(), depth, motion.panelWidth()
                 )
             } else 0f

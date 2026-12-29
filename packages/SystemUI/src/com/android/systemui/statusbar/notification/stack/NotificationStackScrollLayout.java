@@ -8214,7 +8214,7 @@ public class NotificationStackScrollLayout
                         ? mRoundedRectClippingBottom + mRoundedRectClippingYTranslation : getHeight());
         if (mPanelSwipeInProgress && mPanelSwipeProgress >= 0f) {
             mCachedRootHeight = Math.max(1f, getRootView().getHeight());
-            float swipeAlpha = 1f - LunarisQsMotion.panelSwipeAlpha(mPanelSwipeProgress);
+            float swipeAlpha = LunarisQsMotion.panelSwipeOutAlpha(mPanelSwipeProgress);
             applyPanelSwipeAlpha(swipeAlpha);
         } else if (mAppliedPanelSwipeAlpha < 1f) {
             applyPanelSwipeAlpha(1f);
@@ -8230,7 +8230,11 @@ public class NotificationStackScrollLayout
         if (mBlurEffect != null) {
             spewLog("Applying blur RenderEffect to NotificationStackScrollLayout");
             // reuse the cached RenderNode to blur
-            int swipeOverflow = mPanelSwipeInProgress ? (int) Math.ceil(mPanelSwipeWidth * 0.25f) : 0;
+            int swipeOverflow = mPanelSwipeInProgress
+                    ? Math.min(
+                            (int) Math.ceil(mPanelSwipeWidth * LunarisQsMotion.RUBBERBAND_MAX_SCALE),
+                            LunarisQsMotion.getMaxAbsRowOffsetPx())
+                    : 0;
             mBlurNode.setPosition(-swipeOverflow, 0,
                     canvas.getWidth() + swipeOverflow, canvas.getHeight());
             mBlurNode.setRenderEffect(mBlurEffect);
@@ -8328,9 +8332,11 @@ public class NotificationStackScrollLayout
 
     private int preparePanelSwipeCanvas(Canvas canvas, View child) {
         if (!mPanelSwipeInProgress || mPanelSwipeProgress < 0f) return -1;
-        float depth = (getTop() + child.getY()) / mCachedRootHeight;
-        float translation = LunarisQsMotion.panelRowOffset(
-                mPanelSwipeProgress, mPanelSwipeFromQs, depth, mPanelSwipeWidth);
+        float depth = (getTop() + child.getY() + child.getHeight() * 0.5f) / mCachedRootHeight;
+        float translation = LunarisQsMotion.isPanelSwipeWaveActive()
+                ? LunarisQsMotion.panelWaveRowOffset(depth)
+                : LunarisQsMotion.panelRowOffset(
+                        mPanelSwipeProgress, mPanelSwipeFromQs, depth, mPanelSwipeWidth);
         int saveCount = canvas.save();
         canvas.translate(translation, 0f);
         return saveCount;

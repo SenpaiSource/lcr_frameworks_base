@@ -534,10 +534,11 @@ internal fun Modifier.onePlusQsElementEntrance(
             ).dp.toPx()
         val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
         translationY = entranceY + overScrollY
+        motion.swipeFrameTick()
         val swipe = motion.swipeProgress()
         translationX =
             if (swipe >= 0f) {
-                LunarisQsMotion.panelRowOffset(
+                LunarisQsMotion.panelSwipeRowOffset(
                     swipe,
                     motion.swipeFromQs(),
                     depth,

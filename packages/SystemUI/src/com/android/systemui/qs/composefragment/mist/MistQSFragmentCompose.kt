@@ -318,6 +318,7 @@ constructor(
     private var sharedLayoutActive by mutableStateOf(false)
     private var panelSwipeActive by mutableStateOf(false)
     private var currentPanelSwipeProgress by mutableFloatStateOf(-1f)
+    private var panelSwipeFrameTick by mutableIntStateOf(0)
     private var panelSwipeFromQs by mutableStateOf(false)
     private var qsGestureFromLeft by mutableStateOf(false)
     private var miuiAnimationResetSequence by mutableIntStateOf(0)
@@ -539,10 +540,10 @@ constructor(
                         LocalLunarisFlashlightSliderViewModel provides flashlightSliderViewModel,
                         LocalQsTilePagerGestureStart provides
                             remember {
-                                { canSwipeToNotifications: Boolean ->
+                                { canSwipeToNotifications: Boolean, hasMultiplePages: Boolean ->
                                     containerView
                                         ?.tilePanelSwipeGesture
-                                        ?.onTilePagerDown(canSwipeToNotifications)
+                                        ?.onTilePagerDown(canSwipeToNotifications, hasMultiplePages)
                                     Unit
                                 }
                             },
@@ -875,6 +876,10 @@ constructor(
         qsGestureFromLeft = fromLeft
     }
 
+    override fun canPanelSwipeHorizontally(dx: Float): Boolean {
+        return containerView?.tilePanelSwipeGesture?.allowsParentIntercept(dx) ?: true
+    }
+
     override fun setPanelSwipeProgress(progress: Float) {
         val swiping = progress >= 0f
         if (swiping != panelSwipeActive) {
@@ -890,6 +895,9 @@ constructor(
         }
         currentPanelSwipeProgress = progress
         panelSwipeActive = swiping
+        if (swiping) {
+            panelSwipeFrameTick++
+        }
         viewModel.setQsExpansionValue(if (swiping) progress else lastQsExpansion)
     }
 
@@ -1268,6 +1276,7 @@ constructor(
         val navigationBarPadding = WindowInsets.navigationBars.getBottom(density)
         val panelSwipeProgressProvider = remember { { currentPanelSwipeProgress } }
         val panelSwipeFromQsProvider = remember { { panelSwipeFromQs } }
+        val panelSwipeFrameTickProvider = remember { { panelSwipeFrameTick } }
         val expansionFromLeftProvider = remember { { qsGestureFromLeft } }
         val holdExpandedContentProvider =
             remember {
@@ -1397,6 +1406,7 @@ constructor(
                                 holdExpandedContent = holdExpandedContentProvider,
                                 panelSwipeProgress = panelSwipeProgressProvider,
                                 panelSwipeFromQs = panelSwipeFromQsProvider,
+                                panelSwipeFrameTick = panelSwipeFrameTickProvider,
                                 expansionFromLeft = expansionFromLeftProvider,
                                 animationResetSequence = remember { { miuiAnimationResetSequence } },
                                 onEditPage = { layout ->
@@ -1429,6 +1439,7 @@ constructor(
                                 collapsedHeaderOffset = collapsedHeaderOffset,
                                 panelSwipeProgress = panelSwipeProgressProvider,
                                 panelSwipeFromQs = panelSwipeFromQsProvider,
+                                panelSwipeFrameTick = panelSwipeFrameTickProvider,
                                 expansionFromLeft = expansionFromLeftProvider,
                                 animationResetSequence = animationResetSequenceProvider,
                                 modifier =
@@ -1652,6 +1663,8 @@ constructor(
                 sidePadding = axQsViewModel.spacing.sidePadding.dp,
                 toolbarViewModel = toolbarViewModel,
                 swipeProgress = { currentPanelSwipeProgress },
+                isPanelSwiping = { panelSwipeActive },
+                swipeFrameTick = { panelSwipeFrameTick },
                 openSettings = { action ->
                     activityStarter.postStartActivityDismissingKeyguard(Intent(action), 0)
                 },
@@ -2204,7 +2217,8 @@ private class FrameLayoutTouchPassthrough(
                     parent?.requestDisallowInterceptTouchEvent(true)
                 } else if (
                     allowPanelSwipe() && Math.abs(xDiff) > touchSlop &&
-                        Math.abs(xDiff) > Math.abs(yDiff) * 1.5f
+                        Math.abs(xDiff) > Math.abs(yDiff) * 1.5f &&
+                        tilePanelSwipeGesture.allowsParentIntercept(xDiff)
                 ) {
                     preventingIntercept = false
                     parent?.requestDisallowInterceptTouchEvent(false)

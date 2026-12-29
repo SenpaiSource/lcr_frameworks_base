@@ -196,6 +196,10 @@ public interface QS extends FragmentBase {
 
     default void setPanelSwipeProgress(float progress) {}
 
+    default boolean canPanelSwipeHorizontally(float dx) {
+        return true;
+    }
+
     default void setQsExpansionFromLeft(boolean fromLeft) {}
 
     /**

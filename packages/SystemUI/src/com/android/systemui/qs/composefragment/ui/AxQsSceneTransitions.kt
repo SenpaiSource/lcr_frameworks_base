@@ -40,9 +40,12 @@ internal val AxQsPanelSwipeTransition = TransitionKey("AxQsPanelSwipe")
 fun TransitionBuilder.axQsPanelSwipe() {
     translate(SceneKeys.QuickQuickSettings.rootElementKey, Edge.Left)
     translate(SceneKeys.QuickSettings.rootElementKey, Edge.Right)
-    fractionRange(easing = Easing { LunarisQsMotion.panelSwipeAlpha(it) }) {
-        fade(SceneKeys.QuickQuickSettings.rootElementKey)
+    // Match OnePlus 13 solid side-by-side slide with soft edge entry/exit.
+    fractionRange(start = 0f, end = 0.25f, easing = Easing { LunarisQsMotion.panelSwipeAlpha(it) }) {
         fade(SceneKeys.QuickSettings.rootElementKey)
+    }
+    fractionRange(start = 0.72f, end = 1f, easing = Easing { LunarisQsMotion.panelSwipeAlpha(it) }) {
+        fade(SceneKeys.QuickQuickSettings.rootElementKey)
     }
     disableAxQsSharedElements()
     sharedElement(ShadeHeader.Elements.Clock, enabled = false)

@@ -50,6 +50,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.VelocityTracker;
 import android.view.ViewConfiguration;
+import com.android.systemui.qs.LunarisQsMotion;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
@@ -475,10 +476,16 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         mWindowManagerProvider = windowManagerProvider;
         mPanelSwipeController = new LunarisQsPanelSwipeController(
                 ViewConfiguration.get(mPanelView.getContext()),
+                mPanelView.getContext().getResources().getDisplayMetrics().density,
                 new LunarisQsPanelSwipeController.Callback() {
                     @Override
                     public boolean canStart(MotionEvent event) {
                         return canStartPanelSwipe(event);
+                    }
+
+                    @Override
+                    public boolean canSwipeHorizontally(float dx) {
+                        return mQs == null || mQs.canPanelSwipeHorizontally(dx);
                     }
 
                     @Override
@@ -489,6 +496,11 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                     @Override
                     public int width() {
                         return mQsFrame.getWidth();
+                    }
+
+                    @Override
+                    public int height() {
+                        return mPanelView.getHeight();
                     }
 
                     @Override
@@ -535,8 +547,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                             return;
                         }
                         mQs.setPanelSwipeProgress(progress);
+                        float rubberband = LunarisQsMotion.panelRubberbandOffset();
                         mNotificationStackScrollLayoutController.getView().setTranslationX(
-                                -mQsFrame.getWidth() * progress);
+                                -mQsFrame.getWidth() * progress + rubberband);
                         mNotificationStackScrollLayoutController.getView()
                                 .setPanelSwipeProgress(progress, mQsFrame.getWidth());
                     }

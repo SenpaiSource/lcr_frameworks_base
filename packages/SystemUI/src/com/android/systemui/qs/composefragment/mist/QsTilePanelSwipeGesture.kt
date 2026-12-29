@@ -23,6 +23,7 @@ internal class QsTilePanelSwipeGesture(private val touchSlop: Float) {
     private var downY = 0f
     private var startedOnTilePager = false
     private var canSwipeFromTiles = false
+    private var hasMultiplePages = false
     private var directionResolved = false
 
     var disallowParentIntercept: Boolean? = null
@@ -34,26 +35,33 @@ internal class QsTilePanelSwipeGesture(private val touchSlop: Float) {
         downY = y
     }
 
-    fun onTilePagerDown(canSwipeToNotifications: Boolean) {
+    fun onTilePagerDown(canSwipeToNotifications: Boolean, hasMultiplePages: Boolean = false) {
         startedOnTilePager = true
         canSwipeFromTiles = canSwipeToNotifications
+        this.hasMultiplePages = hasMultiplePages
+    }
+
+    fun allowsParentIntercept(dx: Float): Boolean {
+        if (!startedOnTilePager) return true
+        return canSwipeFromTiles && (dx > 0f || !hasMultiplePages)
     }
 
     fun onMove(x: Float, y: Float) {
         if (!startedOnTilePager || directionResolved) return
         val dx = x - downX
         val dy = y - downY
-        if (abs(dy) > touchSlop && abs(dy) >= abs(dx)) {
+        if (abs(dy) >= touchSlop && abs(dy) >= abs(dx)) {
             directionResolved = true
-        } else if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.5f) {
+        } else if (abs(dx) >= touchSlop && abs(dx) > abs(dy)) {
             directionResolved = true
-            disallowParentIntercept = !(canSwipeFromTiles && dx > 0f)
+            disallowParentIntercept = !allowsParentIntercept(dx)
         }
     }
 
     fun reset() {
         startedOnTilePager = false
         canSwipeFromTiles = false
+        hasMultiplePages = false
         directionResolved = false
         disallowParentIntercept = null
     }
