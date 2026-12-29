@@ -42,6 +42,8 @@ import com.android.settingslib.Utils;
 import com.android.systemui.FontStyles;
 import com.android.systemui.bouncer.shared.constants.PinBouncerConstants.Color;
 import com.android.systemui.bouncer.ui.helper.BouncerHapticPlayer;
+import com.android.systemui.common.ui.touchlight.SpotLightPreset;
+import com.android.systemui.common.ui.touchlight.ViewTouchPointIllumination;
 import com.android.systemui.res.R;
 
 /**
@@ -63,6 +65,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
     @Nullable
     private NumPadAnimator mAnimator;
     private final NumPadJellyController mJellyController;
+    private final ViewTouchPointIllumination mTouchIllumination;
     private int mOrientation;
     @Nullable
     private BouncerHapticPlayer mBouncerHapticPlayer;
@@ -113,6 +116,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
                 mAnimator.contract();
             }
         });
+        mTouchIllumination = new ViewTouchPointIllumination(this, SpotLightPreset.CIRCLE);
 
         TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.NumPadKey, defStyle,
                 contentResource);
@@ -231,6 +235,15 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         mJellyController.drawOverlay(canvas);
+        float w = getWidth();
+        float h = getHeight();
+        mTouchIllumination.draw(canvas, w, h, Math.min(w, h) * 0.5f);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        mTouchIllumination.onAttachedToWindow();
     }
 
     @Override
@@ -252,6 +265,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
             }
             if (mAnimationsEnabled) {
                 mJellyController.onTouchEvent(event);
+                mTouchIllumination.onTouchEvent(event);
             }
         }
         return super.onTouchEvent(event);
@@ -275,6 +289,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mJellyController.reset();
+        mTouchIllumination.onDetachedFromWindow();
         if (mAnimator != null) {
             mAnimator.reset();
         }
@@ -285,6 +300,7 @@ public class NumPadKey extends ViewGroup implements NumPadAnimationListener, Num
         super.onVisibilityAggregated(isVisible);
         if (!isVisible) {
             mJellyController.reset();
+            mTouchIllumination.reset();
             if (mAnimator != null) {
                 mAnimator.reset();
             }

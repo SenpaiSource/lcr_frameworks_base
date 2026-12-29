@@ -37,6 +37,8 @@ import androidx.annotation.Nullable;
 import com.android.systemui.Flags;
 import com.android.systemui.bouncer.shared.constants.PinBouncerConstants.Color;
 import com.android.systemui.bouncer.ui.BouncerColors;
+import com.android.systemui.common.ui.touchlight.SpotLightPreset;
+import com.android.systemui.common.ui.touchlight.ViewTouchPointIllumination;
 import com.android.systemui.res.R;
 import com.android.systemui.util.ColorUtilKt;
 
@@ -47,6 +49,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
     @Nullable
     private NumPadAnimator mAnimator;
     private final NumPadJellyController mJellyController;
+    private final ViewTouchPointIllumination mTouchIllumination;
     private int mOrientation;
     private int mStyleAttr;
     private boolean mIsTransparentMode;
@@ -70,6 +73,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
                 mAnimator.contract();
             }
         });
+        mTouchIllumination = new ViewTouchPointIllumination(this, SpotLightPreset.CIRCLE);
         setupAnimator();
     }
 
@@ -132,6 +136,15 @@ public class NumPadButton extends AlphaOptimizedImageButton
     protected void onDraw(Canvas canvas) {
         mJellyController.drawOverlay(canvas);
         super.onDraw(canvas);
+        float w = getWidth();
+        float h = getHeight();
+        mTouchIllumination.draw(canvas, w, h, Math.min(w, h) * 0.5f);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        mTouchIllumination.onAttachedToWindow();
     }
 
     @Override
@@ -151,6 +164,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
                     break;
             }
             mJellyController.onTouchEvent(event);
+            mTouchIllumination.onTouchEvent(event);
         }
         return super.onTouchEvent(event);
     }
@@ -167,6 +181,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mJellyController.reset();
+        mTouchIllumination.onDetachedFromWindow();
         if (mAnimator != null) {
             mAnimator.reset();
         }
@@ -177,6 +192,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
         super.onVisibilityAggregated(isVisible);
         if (!isVisible) {
             mJellyController.reset();
+            mTouchIllumination.reset();
             if (mAnimator != null) {
                 mAnimator.reset();
             }

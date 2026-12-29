@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirst
 import com.android.compose.modifiers.thenIf
+import com.android.systemui.common.ui.touchlight.SpotLightPreset
+import com.android.systemui.common.ui.touchlight.touchPointIllumination
 import kotlin.math.min
 
 @Composable
@@ -270,7 +272,11 @@ fun SliderTrack(
                 trackMeasurePolicy = measurePolicy,
             )
         },
-        modifier = modifier,
+        modifier =
+            modifier.touchPointIllumination(
+                shape = RoundedCornerShape(trackCornerSize),
+                preset = SpotLightPreset.TRANSLUCENT_MEDIUM,
+            ),
     )
 }
 

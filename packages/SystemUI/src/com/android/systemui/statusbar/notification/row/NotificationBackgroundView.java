@@ -32,6 +32,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -48,6 +49,8 @@ import com.android.internal.util.ContrastColorUtil;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.common.ui.drawable.CosTileBorderDrawable;
+import com.android.systemui.common.ui.touchlight.SpotLightPreset;
+import com.android.systemui.common.ui.touchlight.ViewTouchPointIllumination;
 import com.android.systemui.qs.panels.ui.compose.LunarisQsRimPainter;
 import com.android.systemui.qs.panels.ui.compose.LunarisQsTileBackgroundGradient;
 import com.android.systemui.res.R;
@@ -66,6 +69,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
         ExpandableNotificationRow.DismissButtonTargetVisibilityListener {
 
     private final AxBlurBackgroundRenderer mAxBlurRenderer;
+    private final ViewTouchPointIllumination mTouchIllumination;
     private final Object mAxBlurKey = new Object();
     private final Rect mBackgroundBounds = new Rect();
     @Nullable private Rect mDismissCutoutBounds;
@@ -117,6 +121,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
     public NotificationBackgroundView(Context context, AttributeSet attrs) {
         super(context, attrs);
         mCosTileBorder = new CosTileBorderDrawable(getResources().getDisplayMetrics().density);
+        mTouchIllumination = new ViewTouchPointIllumination(this, SpotLightPreset.TRANSLUCENT_LARGE);
         mAxBlurRenderer = new AxBlurBackgroundRenderer(this, AxBackdropBlurSettingsSpec.system(),
                 false);
         mAxBlurOverlayColor = AxBlurColors.surfaceBrightTint(getContext());
@@ -154,12 +159,18 @@ public class NotificationBackgroundView extends View implements Dumpable,
         super.onAttachedToWindow();
         updateAxBlurOverlayColor();
         mAxBlurRenderer.onAttachedToWindow();
+        mTouchIllumination.onAttachedToWindow();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         mAxBlurRenderer.onDetachedFromWindow();
+        mTouchIllumination.onDetachedFromWindow();
         super.onDetachedFromWindow();
+    }
+
+    public void onTouchEventForIllumination(@NonNull MotionEvent event) {
+        mTouchIllumination.onTouchEvent(event);
     }
 
     @Override
@@ -347,6 +358,13 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
             drawCosTileBorder(canvas, mBackgroundBounds);
             drawTileRim(canvas, mBackgroundBounds, null);
+            mTouchIllumination.draw(
+                    canvas,
+                    mBackgroundBounds.left,
+                    mBackgroundBounds.top,
+                    mBackgroundBounds.right,
+                    mBackgroundBounds.bottom,
+                    mCornerRadii);
         }
     }
 

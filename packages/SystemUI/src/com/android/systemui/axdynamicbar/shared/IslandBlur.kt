@@ -18,6 +18,7 @@ package com.android.systemui.axdynamicbar.shared
 
 import android.view.View
 import android.view.ViewTreeObserver
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -58,6 +59,8 @@ import androidx.compose.ui.unit.toSize
 import com.android.axion.blur.AxBlurBackgroundRenderer
 import com.android.axion.blur.AxBlurSurfaceDefaults
 import com.android.axion.blur.LocalAxBlurEnabled
+import com.android.systemui.common.ui.touchlight.SpotLightPreset
+import com.android.systemui.common.ui.touchlight.touchPointIllumination
 import kotlin.math.roundToInt
 
 /**
@@ -88,34 +91,41 @@ internal fun Modifier.islandBlur(
 
     val trackedModifier = islandBlurFrameTracking(enabled)
         .onGloballyPositioned { sourceCoordinates = it }
-    return trackedModifier.drawWithContent {
-        var drewBlur = false
-        if (enabled && size.width > 0 && size.height > 0) {
-            sourceCoordinates?.takeIf { it.isAttached }?.let {
-                sourceMatrix.reset()
-                it.transformFrom(it.findRootCoordinates(), sourceMatrix)
-                sourceAndroidMatrix.setFrom(sourceMatrix)
-                blur.setSourceToLocalTransform(sourceAndroidMatrix, it.size.width, it.size.height)
+    val islandShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    return trackedModifier
+        .drawWithContent {
+            var drewBlur = false
+            if (enabled && size.width > 0 && size.height > 0) {
+                sourceCoordinates?.takeIf { it.isAttached }?.let {
+                    sourceMatrix.reset()
+                    it.transformFrom(it.findRootCoordinates(), sourceMatrix)
+                    sourceAndroidMatrix.setFrom(sourceMatrix)
+                    blur.setSourceToLocalTransform(sourceAndroidMatrix, it.size.width, it.size.height)
+                }
+                drawIntoCanvas { canvas ->
+                    drewBlur =
+                        blur.draw(
+                            canvas.nativeCanvas,
+                            0,
+                            0,
+                            size.width.roundToInt(),
+                            size.height.roundToInt(),
+                            radiusPx,
+                            tintArgb,
+                        )
+                }
             }
-            drawIntoCanvas { canvas ->
-                drewBlur =
-                    blur.draw(
-                        canvas.nativeCanvas,
-                        0,
-                        0,
-                        size.width.roundToInt(),
-                        size.height.roundToInt(),
-                        radiusPx,
-                        tintArgb,
-                    )
+            if (!drewBlur) {
+                // The opaque fallback is ordinary Compose content and already follows the layer fade.
+                drawRoundRect(color = fallbackColor, cornerRadius = CornerRadius(radiusPx))
             }
+            drawContent()
         }
-        if (!drewBlur) {
-            // The opaque fallback is ordinary Compose content and already follows the layer fade.
-            drawRoundRect(color = fallbackColor, cornerRadius = CornerRadius(radiusPx))
-        }
-        drawContent()
-    }
+        .touchPointIllumination(
+            shape = islandShape,
+            preset = SpotLightPreset.TRANSLUCENT_MEDIUM,
+            enabled = enabled,
+        )
 }
 
 // Keep the drawable geometry current when a parent scrolls, scales or swipes a cached layer.

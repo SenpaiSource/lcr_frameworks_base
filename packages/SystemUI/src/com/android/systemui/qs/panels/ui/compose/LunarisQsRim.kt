@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.android.internal.graphics.ColorUtils
 import com.android.internal.graphics.drawable.AxBlurCustomization
 import com.android.internal.graphics.drawable.AxBlurRimPainter
+import com.android.systemui.common.ui.touchlight.touchPointIllumination
 import com.android.systemui.qs.composefragment.mist.LocalBlurEnabled
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimOption as Option
 import com.android.systemui.qs.panels.shared.model.LunarisQsRimSettings
@@ -125,10 +126,20 @@ internal fun Modifier.lunarisQsRim(
     trackInsideCornerSize: Dp = 0.dp,
     fluidFillPath: ComposePath? = null,
 ): Modifier {
+    val baseModifier =
+        if (LocalBlurEnabled.current) {
+            this.touchPointIllumination(
+                shape = shape,
+                enabled = true,
+                squishiness = squishiness,
+            )
+        } else {
+            this
+        }
     if (settings.useSystemRim) {
         val systemRim = LocalAxBlurRim.current
-        if (!systemRim.enabled) return this
-        return drawSystemQsRim(
+        if (!systemRim.enabled) return baseModifier
+        return baseModifier.drawSystemQsRim(
             rim = systemRim,
             shape = shape,
             alpha = alpha,
@@ -138,7 +149,7 @@ internal fun Modifier.lunarisQsRim(
             fluidFillPath = fluidFillPath,
         )
     }
-    if (!settings.enabled || settings[Option.INTENSITY] == 0) return this
+    if (!settings.enabled || settings[Option.INTENSITY] == 0) return baseModifier
     val hasGap = horizontalGap != null
     val painter = remember(settings, rotationOffset) { LunarisQsRimPainter(settings, rotationOffset) }
     val startPainter =
@@ -151,7 +162,7 @@ internal fun Modifier.lunarisQsRim(
         }
     val radii = remember { FloatArray(8) }
     val segmentRadii = remember(hasGap) { if (hasGap) FloatArray(8) else null }
-    return drawWithContent {
+    return baseModifier.drawWithContent {
         drawContent()
         val height =
             squishiness?.let { (size.height * it()).roundToInt().toFloat() } ?: size.height

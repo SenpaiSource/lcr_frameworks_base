@@ -1057,6 +1057,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.onTouchEventForIllumination(ev);
+        }
         return TouchLogger.logDispatchTouch(
                 getClass().getSimpleName(), ev, super.dispatchTouchEvent(ev));
     }

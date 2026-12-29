@@ -53,6 +53,8 @@ import android.window.OnBackInvokedDispatcher
 import com.android.axion.blur.AxBlurBackgroundRenderer
 import com.android.axion.blur.AxBlurColors
 import com.android.internal.graphics.ColorUtils
+import com.android.systemui.common.ui.touchlight.SpotLightPreset
+import com.android.systemui.common.ui.touchlight.ViewTouchPointIllumination
 import com.android.systemui.res.R
 import kotlin.math.PI
 import kotlin.math.abs
@@ -138,6 +140,8 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         LiquidDropRenderer(resources.getDimension(R.dimen.liquid_island_highlight_band))
     private val shape = LiquidShape()
     private val blur = AxBlurBackgroundRenderer(this)
+    private val touchIllumination = ViewTouchPointIllumination(this, SpotLightPreset.TRANSLUCENT_MEDIUM)
+    private val illuminationRadii = FloatArray(8)
     private var blurActive = false
     private var blurAlpha = 0f
     private val bodyRect = RectF()
@@ -1035,6 +1039,15 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         clipPath.addRoundRect(bodyRect, radius, radius, Path.Direction.CW)
         canvas.clipPath(clipPath)
         super.dispatchDraw(canvas)
+        illuminationRadii.fill(radius)
+        touchIllumination.draw(
+            canvas,
+            shape.bodyLeft,
+            shape.bodyTop,
+            shape.bodyRight,
+            shape.bodyBottom,
+            illuminationRadii,
+        )
         canvas.restoreToCount(save)
     }
 
@@ -1112,6 +1125,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
             }
         }
         velocityTracker?.addMovement(ev)
+        touchIllumination.onTouchEvent(ev)
         val handled = super.dispatchTouchEvent(ev)
         if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
             if (dragging) finishDrag(ev.actionMasked == MotionEvent.ACTION_CANCEL)
@@ -1420,6 +1434,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         super.onAttachedToWindow()
         viewTreeObserver.addOnComputeInternalInsetsListener(insetsListener)
         blur.onAttachedToWindow()
+        touchIllumination.onAttachedToWindow()
         updateShake()
     }
 
@@ -1430,6 +1445,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         viewTreeObserver.removeOnComputeInternalInsetsListener(insetsListener)
         setBackEnabled(false)
         blur.onDetachedFromWindow()
+        touchIllumination.onDetachedFromWindow()
         blurActive = false
         super.onDetachedFromWindow()
     }

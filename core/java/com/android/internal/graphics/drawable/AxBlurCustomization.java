@@ -206,7 +206,7 @@ public final class AxBlurCustomization {
                 ? Math.max(0, Math.min(100, Settings.Global.getInt(mResolver, TINT_ALPHA, 50))) : 0;
         final float radius = radiusEnabled
                 ? Settings.Global.getFloat(mResolver, RADIUS_DP, 34f) : 0f;
-        return new State(tintEnabled, mode, color, alpha, radiusEnabled,
+        return new State(windowBlursDisabled, tintEnabled, mode, color, alpha, radiusEnabled,
                 Float.isFinite(radius) ? Math.max(0f, Math.min(60f, radius)) : 34f,
                 windowBlursDisabled ? Rim.NONE : readRim());
     }
@@ -404,6 +404,7 @@ public final class AxBlurCustomization {
     }
 
     public static final class State {
+        public final boolean windowBlursDisabled;
         public final boolean tintEnabled;
         public final boolean radiusEnabled;
         public final Rim rim;
@@ -413,8 +414,9 @@ public final class AxBlurCustomization {
         private final int mTintAlpha;
         private final float mRadiusDp;
 
-        private State(boolean tintEnabled, int mode, int color, int alpha,
-                boolean radiusEnabled, float radiusDp, Rim rim) {
+        private State(boolean windowBlursDisabled, boolean tintEnabled, int mode, int color,
+                int alpha, boolean radiusEnabled, float radiusDp, Rim rim) {
+            this.windowBlursDisabled = windowBlursDisabled;
             this.tintEnabled = tintEnabled;
             this.radiusEnabled = radiusEnabled;
             mTintMode = mode;
@@ -460,7 +462,8 @@ public final class AxBlurCustomization {
         }
 
         private boolean matches(State other) {
-            return tintEnabled == other.tintEnabled && radiusEnabled == other.radiusEnabled
+            return windowBlursDisabled == other.windowBlursDisabled
+                    && tintEnabled == other.tintEnabled && radiusEnabled == other.radiusEnabled
                     && mTintMode == other.mTintMode && mTintColor == other.mTintColor
                     && mTintAlpha == other.mTintAlpha && mRadiusDp == other.mRadiusDp
                     && rim.matches(other.rim);
