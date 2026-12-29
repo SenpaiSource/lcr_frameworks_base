@@ -371,6 +371,9 @@
     <string name="quick_settings_blur_turn_on">Turn on</string>
     <string name="quick_settings_blur_turn_off">Turn off</string>
 
+    <!-- Anti-Peeping QS tile -->
+    <string name="quick_settings_anti_peep_label">Anti-Peeping</string>
+
     <!-- Wifi Standard. -->
 
     <!-- Essential Notifications -->

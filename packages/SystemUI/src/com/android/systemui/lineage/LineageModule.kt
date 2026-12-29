@@ -21,6 +21,7 @@ import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.model.TileCategory
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.tiles.AmbientDisplayTile
+import com.android.systemui.qs.tiles.AntiPeepTile
 import com.android.systemui.qs.tiles.AODTile
 import com.android.systemui.qs.tiles.AutoBrightnessTile
 import com.android.systemui.qs.tiles.BlurTile
@@ -66,6 +67,12 @@ interface LineageModule {
     @IntoMap
     @StringKey(AmbientDisplayTile.TILE_SPEC)
     fun bindAmbientDisplayTile(ambientDisplayTile: AmbientDisplayTile): QSTileImpl<*>
+
+    /** Inject AntiPeepTile into tileMap in QSModule */
+    @Binds
+    @IntoMap
+    @StringKey(AntiPeepTile.TILE_SPEC)
+    fun bindAntiPeepTile(antiPeepTile: AntiPeepTile): QSTileImpl<*>
 
     /** Inject AODTile into tileMap in QSModule */
     @Binds
@@ -258,6 +265,21 @@ interface LineageModule {
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.DISPLAY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(AntiPeepTile.TILE_SPEC)
+        fun provideAntiPeepTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(AntiPeepTile.TILE_SPEC),
+                uiConfig =
+                    QSTileUIConfig.Resource(
+                        iconRes = R.drawable.ic_qs_anti_peep,
+                        labelRes = R.string.quick_settings_anti_peep_label
+                    ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.PRIVACY,
             )
 
         @Provides
