@@ -236,7 +236,6 @@ public abstract class InputEventReceiver {
                 } catch (RuntimeException e) {
                     // Just log the exception instead of crashing
                     Log.w(TAG, "Exception in nativeFinishInputEvent: " + e.getMessage());
-                    return;
                 }
             }
         }
