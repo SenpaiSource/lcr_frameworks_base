@@ -91,6 +91,7 @@ constructor(
     ) {
 
     private lateinit var tileState: QSTileState
+    private var lastModel: WifiTileModel? = null
     private val config = qsTileConfigProvider.getConfig(TILE_SPEC)
     
     private val dataController: DataUsageController = DataUsageController(mContext)
@@ -164,7 +165,8 @@ constructor(
     override fun getLongClickIntent(): Intent = userActionInteractor.longClickIntent
 
     override fun handleUpdateState(state: QSTile.State?, arg: Any?) {
-        val model = arg as? WifiTileModel ?: return
+        val model = arg as? WifiTileModel ?: lastModel ?: return
+        lastModel = model
         tileState = tileMapper.map(config, model)
 
         checkIfRestrictionEnforcedByAdminOnly(state, UserManager.DISALLOW_CHANGE_WIFI_STATE)
