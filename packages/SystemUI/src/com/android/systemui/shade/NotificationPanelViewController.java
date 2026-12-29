@@ -2247,10 +2247,14 @@ public final class NotificationPanelViewController implements
         setShowShelfOnly(false);
         mQsController.setTwoFingerExpandPossible(false);
         mShadeHeadsUpTracker.updateTrackingHeadsUp(null, "NPVC.onExpandingFinished");
+        boolean wasExpandingFromHeadsUp = mExpandingFromHeadsUp;
         mExpandingFromHeadsUp = false;
         setPanelScrimMinFraction(0.0f);
         // Reset status bar alpha so alpha can be calculated upon updating view state.
         setKeyguardStatusBarAlpha(-1f);
+        if (wasExpandingFromHeadsUp && mSplitShadeEnabled && mExpandedFraction >= 1f) {
+            updateExpandedHeightToMaxHeight();
+        }
     }
 
     private void setListening(boolean listening) {
@@ -3299,7 +3303,7 @@ public final class NotificationPanelViewController implements
 
     /** Try to set expanded height to max. */
     void updateExpandedHeightToMaxHeight() {
-        float currentMaxPanelHeight = getMaxPanelHeight();
+        float currentMaxPanelHeight = getMaxPanelTransitionDistance();
 
         if (isFullyCollapsed()) {
             return;
