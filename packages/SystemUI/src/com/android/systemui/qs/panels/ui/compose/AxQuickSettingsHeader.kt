@@ -32,9 +32,12 @@ import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.LayoutRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,11 +86,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -985,6 +991,23 @@ fun AxQuickSettingsDate(
     )
 }
 
+private fun toggleClockSeconds(context: android.content.Context) {
+    val resolver = context.contentResolver
+    val current =
+        Settings.System.getIntForUser(
+            resolver,
+            Settings.System.STATUS_BAR_CLOCK_SECONDS,
+            0,
+            UserHandle.USER_CURRENT,
+        ) != 0
+    Settings.System.putIntForUser(
+        resolver,
+        Settings.System.STATUS_BAR_CLOCK_SECONDS,
+        if (current) 0 else 1,
+        UserHandle.USER_CURRENT,
+    )
+}
+
 @Composable
 private fun AxHeaderClock(
     onClick: () -> Unit,
@@ -994,15 +1017,35 @@ private fun AxHeaderClock(
     bold: Boolean = false,
 ) {
     val configuration = LocalConfiguration.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val pressScale = remember { Animatable(1f) }
+    val onLongClickAction = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        toggleClockSeconds(context)
+        scope.launch {
+            pressScale.snapTo(0.94f)
+            pressScale.animateTo(
+                targetValue = 1f,
+                animationSpec =
+                    spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+            )
+        }
+        Unit
+    }
     key(configuration.densityDpi, configuration.fontScale) {
         AndroidView(
-            factory = { context ->
+            factory = { ctx ->
                 val clockEndPadding =
-                    context.resources.getDimensionPixelSize(
+                    ctx.resources.getDimensionPixelSize(
                         R.dimen.status_bar_clock_end_padding
                     )
                 ClockView(
-                        ContextThemeWrapper(context, R.style.Theme_SystemUI_QuickSettings_Header),
+                        ContextThemeWrapper(ctx, R.style.Theme_SystemUI_QuickSettings_Header),
                         null,
                     )
                     .apply {
@@ -1010,6 +1053,7 @@ private fun AxHeaderClock(
                         setIncludeFontPadding(!bold)
                         setUseBoundsForWidth(true)
                         setShiftDrawingOffsetForStartOverhang(true)
+                        setAnimateSecondsTransition(true)
                         textDirection = View.TEXT_DIRECTION_LOCALE
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
                         setTypeface(typeface, Typeface.NORMAL)
@@ -1039,7 +1083,14 @@ private fun AxHeaderClock(
                     view.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
                 }
             },
-            modifier = modifier.wrapContentWidth().clickable(onClick = onClick),
+            modifier =
+                modifier
+                    .wrapContentWidth()
+                    .graphicsLayer {
+                        scaleX = pressScale.value
+                        scaleY = pressScale.value
+                    }
+                    .combinedClickable(onClick = onClick, onLongClick = onLongClickAction),
         )
     }
 }

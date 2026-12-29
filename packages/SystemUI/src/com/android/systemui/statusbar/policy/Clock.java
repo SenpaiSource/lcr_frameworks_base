@@ -16,7 +16,11 @@
 
 package com.android.systemui.statusbar.policy;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -31,6 +35,7 @@ import android.icu.text.DateTimePatternGenerator;
 import android.os.Bundle;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.os.Handler;
@@ -45,9 +50,12 @@ import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.text.style.CharacterStyle;
 import android.text.style.RelativeSizeSpan;
+import android.text.style.ReplacementSpan;
 import android.util.AttributeSet;
 import android.view.ContextThemeWrapper;
 import android.view.Display;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.TextView;
 
 import com.android.settingslib.Utils;
@@ -63,6 +71,8 @@ import com.android.systemui.settings.UserTracker;
 import com.android.systemui.tuner.TunerService;
 import com.android.systemui.tuner.TunerService.Tunable;
 
+import java.text.AttributedCharacterIterator;
+import java.text.CharacterIterator;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -129,7 +139,16 @@ public class Clock extends TextView implements
 
     private int mAmPmStyle = AM_PM_STYLE_GONE;
     private boolean mShowSeconds;
+    private boolean mRenderSeconds;
+    private boolean mSecondsInitialized;
+    private boolean mAnimateSecondsTransition;
+    private float mSecondsRevealProgress;
+    private ValueAnimator mSecondsAnimator;
     private Handler mSecondsHandler;
+
+    private static final long SECONDS_TRANSITION_DURATION_MS = 320L;
+    private static final Interpolator SECONDS_TRANSITION_INTERPOLATOR =
+            new PathInterpolator(0.2f, 0f, 0f, 1f);
     private int mClockDateDisplay = CLOCK_DATE_DISPLAY_GONE;
     private int mClockDateStyle = CLOCK_DATE_STYLE_REGULAR;
     private int mClockDatePosition;
@@ -266,6 +285,10 @@ public class Clock extends TextView implements
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        cancelSecondsAnimator();
+        mSecondsRevealProgress = mShowSeconds ? 1f : 0f;
+        mRenderSeconds = mShowSeconds;
+        mSecondsInitialized = false;
         if (mScreenReceiverRegistered) {
             mScreenReceiverRegistered = false;
             mBroadcastDispatcher.unregisterReceiver(mScreenReceiver);
@@ -340,9 +363,9 @@ public class Clock extends TextView implements
     public void onTuningChanged(String key, String newValue) {
         switch (key) {
             case STATUS_BAR_CLOCK_SECONDS:
-                mShowSeconds =
+                final boolean showSeconds =
                         TunerService.parseIntegerSwitch(newValue, false);
-                updateShowSeconds();
+                handleShowSecondsChanged(showSeconds);
                 break;
             case STATUS_BAR_AM_PM:
                 mAmPmStyle =
@@ -498,6 +521,98 @@ public class Clock extends TextView implements
         }
     }
 
+    /**
+     * Enables smooth inline reveal/collapse animation when seconds are toggled on or off.
+     */
+    public void setAnimateSecondsTransition(boolean animate) {
+        mAnimateSecondsTransition = animate;
+    }
+
+    /**
+     * Toggles {@link Settings.System#STATUS_BAR_CLOCK_SECONDS} for the current user so
+     * status bar, QS header, and AlaiPlus Settings stay synchronized.
+     */
+    public void toggleShowSeconds() {
+        final boolean current = Settings.System.getIntForUser(
+                mContext.getContentResolver(),
+                Settings.System.STATUS_BAR_CLOCK_SECONDS,
+                0,
+                UserHandle.USER_CURRENT) != 0;
+        Settings.System.putIntForUser(
+                mContext.getContentResolver(),
+                Settings.System.STATUS_BAR_CLOCK_SECONDS,
+                current ? 0 : 1,
+                UserHandle.USER_CURRENT);
+    }
+
+    private void cancelSecondsAnimator() {
+        if (mSecondsAnimator != null) {
+            mSecondsAnimator.cancel();
+            mSecondsAnimator = null;
+        }
+    }
+
+    private void handleShowSecondsChanged(boolean showSeconds) {
+        final boolean shouldAnimate = mSecondsInitialized
+                && mAnimateSecondsTransition
+                && isAttachedToWindow()
+                && showSeconds != mShowSeconds;
+        mSecondsInitialized = true;
+        mShowSeconds = showSeconds;
+
+        if (!shouldAnimate) {
+            cancelSecondsAnimator();
+            mRenderSeconds = showSeconds;
+            mSecondsRevealProgress = showSeconds ? 1f : 0f;
+            updateShowSeconds();
+            return;
+        }
+
+        cancelSecondsAnimator();
+        mRenderSeconds = true;
+        mContentDescriptionFormatString = "";
+        mDateTimePatternGenerator = null;
+        if (showSeconds) {
+            updateShowSeconds();
+        }
+        final float target = showSeconds ? 1f : 0f;
+        final ValueAnimator animator = ValueAnimator.ofFloat(mSecondsRevealProgress, target);
+        animator.setDuration(SECONDS_TRANSITION_DURATION_MS);
+        animator.setInterpolator(SECONDS_TRANSITION_INTERPOLATOR);
+        animator.addUpdateListener(anim -> {
+            mSecondsRevealProgress = (float) anim.getAnimatedValue();
+            updateClock(true);
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            private boolean mCanceled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                mCanceled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mSecondsAnimator == animation) {
+                    mSecondsAnimator = null;
+                }
+                if (mCanceled) {
+                    return;
+                }
+                mSecondsRevealProgress = target;
+                mRenderSeconds = mShowSeconds;
+                if (!mShowSeconds) {
+                    updateShowSeconds();
+                }
+                mContentDescriptionFormatString = "";
+                mDateTimePatternGenerator = null;
+                updateClock(true);
+            }
+        });
+        mSecondsAnimator = animator;
+        animator.start();
+    }
+
     private void updateShowSeconds() {
         if (mShowSeconds) {
             // Wait until we have a display to start trying to show seconds.
@@ -518,7 +633,9 @@ public class Clock extends TextView implements
                 mBroadcastDispatcher.unregisterReceiver(mScreenReceiver);
                 mSecondsHandler.removeCallbacks(mSecondTick);
                 mSecondsHandler = null;
-                updateClock();
+                if (!mRenderSeconds) {
+                    updateClock();
+                }
             }
         }
     }
@@ -536,7 +653,7 @@ public class Clock extends TextView implements
         final char MAGIC1 = '\uEF00';
         final char MAGIC2 = '\uEF01';
 
-        final String formatSkeleton = mShowSeconds
+        final String formatSkeleton = mRenderSeconds
                 ? is24 ? "Hms" : "hms"
                 : is24 ? "Hm" : "hm";
         String format = mDateTimePatternGenerator.getBestPattern(formatSkeleton);
@@ -609,6 +726,21 @@ public class Clock extends TextView implements
 
         SpannableStringBuilder formatted = new SpannableStringBuilder(result);
 
+        if (mRenderSeconds && mSecondsRevealProgress < 0.999f) {
+            final int[] secRange = findSecondsSpanRange(timeResult);
+            if (secRange != null) {
+                final int timeOffset = (mIsStatusBar && mClockDateDisplay != CLOCK_DATE_DISPLAY_GONE
+                        && mClockDatePosition == STYLE_DATE_LEFT)
+                        ? dateResult.length() + 1 : 0;
+                final int spanStart = timeOffset + secRange[0];
+                final int spanEnd = timeOffset + secRange[1];
+                if (spanStart >= 0 && spanEnd > spanStart && spanEnd <= formatted.length()) {
+                    formatted.setSpan(new SecondsRevealSpan(mSecondsRevealProgress),
+                            spanStart, spanEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+        }
+
         if (dateString != null && !dateResult.isEmpty()) {
             int dateStart = mClockDatePosition == STYLE_DATE_RIGHT ? timeResult.length() : 0;
             int dateEnd = mClockDatePosition == STYLE_DATE_RIGHT
@@ -654,6 +786,74 @@ public class Clock extends TextView implements
         }
 
         return formatted;
+    }
+
+    private int[] findSecondsSpanRange(String timeResult) {
+        if (mClockFormat == null || timeResult == null || timeResult.isEmpty()) {
+            return null;
+        }
+        final AttributedCharacterIterator iterator =
+                mClockFormat.formatToCharacterIterator(mCalendar.getTime());
+        int secStart = -1;
+        int secEnd = -1;
+        for (char c = iterator.first(); c != CharacterIterator.DONE; c = iterator.next()) {
+            if (iterator.getAttribute(java.text.DateFormat.Field.SECOND) != null) {
+                if (secStart == -1) {
+                    secStart = iterator.getIndex();
+                }
+                secEnd = iterator.getIndex() + 1;
+            }
+        }
+        if (secStart < 0 || secEnd <= secStart || secEnd > timeResult.length()) {
+            return null;
+        }
+        int spanStart = secStart;
+        while (spanStart > 0) {
+            final char prev = timeResult.charAt(spanStart - 1);
+            if (prev == ':' || prev == '.' || prev == '\uFF1A' || Character.isWhitespace(prev)) {
+                spanStart--;
+            } else {
+                break;
+            }
+        }
+        return new int[] { spanStart, secEnd };
+    }
+
+    private static final class SecondsRevealSpan extends ReplacementSpan {
+        private final float mProgress;
+
+        SecondsRevealSpan(float progress) {
+            mProgress = Math.max(0f, Math.min(1f, progress));
+        }
+
+        @Override
+        public int getSize(@NonNull Paint paint, CharSequence text, int start, int end,
+                @Nullable Paint.FontMetricsInt fm) {
+            if (fm != null) {
+                paint.getFontMetricsInt(fm);
+            }
+            final float naturalWidth = paint.measureText(text, start, end);
+            return Math.max(0, Math.round(naturalWidth * mProgress));
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end,
+                float x, int top, int y, int bottom, @NonNull Paint paint) {
+            if (mProgress <= 0.01f) {
+                return;
+            }
+            final float naturalWidth = paint.measureText(text, start, end);
+            final float visibleWidth = naturalWidth * mProgress;
+            final float alphaProgress = Math.max(0f, Math.min(1f, (mProgress - 0.15f) / 0.85f));
+            final int savedAlpha = paint.getAlpha();
+            paint.setAlpha(Math.round(savedAlpha * alphaProgress));
+            canvas.save();
+            canvas.clipRect(x, top, x + visibleWidth + 1f, bottom);
+            final float slideOffset = (1f - mProgress) * -naturalWidth * 0.25f;
+            canvas.drawText(text, start, end, x + slideOffset, y, paint);
+            canvas.restore();
+            paint.setAlpha(savedAlpha);
+        }
     }
 
     private String applyPeriodToFormattedTimeIfNeeded(String time) {

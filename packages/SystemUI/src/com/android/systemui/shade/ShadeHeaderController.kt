@@ -31,6 +31,7 @@ import android.os.Trace
 import android.os.Trace.TRACE_TAG_APP
 import android.provider.AlarmClock
 import android.view.DisplayCutout
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -460,7 +461,13 @@ constructor(
             v.pivotX = newPivot
             v.pivotY = v.height.toFloat() / 2
         }
+        clock.setAnimateSecondsTransition(true)
         clock.setOnClickListener { launchClockActivity() }
+        clock.setOnLongClickListener {
+            clock.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            clock.toggleShowSeconds()
+            true
+        }
         date.setOnClickListener { launchCalendarActivity() }
 
         dumpManager.registerDumpable(this)
@@ -483,6 +490,7 @@ constructor(
         viewAttached = false
         setShadeOverscrollAmount(0f)
         clock.setOnClickListener(null)
+        clock.setOnLongClickListener(null)
         date.setOnClickListener(null)
         privacyIconsController.chipVisibilityListener = null
         dumpManager.unregisterDumpable(this::class.java.simpleName)
