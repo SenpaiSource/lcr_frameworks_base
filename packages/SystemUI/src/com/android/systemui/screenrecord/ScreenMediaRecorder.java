@@ -294,6 +294,8 @@ public class ScreenMediaRecorder {
         mMediaRecorder.prepare();
         // Create surface
         mInputSurface = mMediaRecorder.getSurface();
+        // Defer attaching mInputSurface until after mMediaRecorder.start() so the initial
+        // mirrored frame is not dropped by skip-frames-before on a static screen.
         VirtualDisplayConfig.Builder virtualDisplayConfig =
                 new VirtualDisplayConfig.Builder(
                                 "Recording Display",
@@ -301,7 +303,6 @@ public class ScreenMediaRecorder {
                                 videoParameters.mHeight,
                                 metrics.densityDpi)
                         .setFlags(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)
-                        .setSurface(mInputSurface)
                         .setDisplayIdToMirror(mDisplayId)
                         .setRequestedRefreshRate(videoParameters.mRefreshRate);
         mVirtualDisplay = mMediaProjection.createVirtualDisplay(
@@ -464,6 +465,9 @@ public class ScreenMediaRecorder {
         Log.d(TAG, "start recording");
         prepare();
         mMediaRecorder.start();
+        if (mVirtualDisplay != null) {
+            mVirtualDisplay.setSurface(mInputSurface);
+        }
         mStartTimeMillis = System.currentTimeMillis();
         mListener.onStarted();
         recordInternalAudio();
