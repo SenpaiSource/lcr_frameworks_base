@@ -214,6 +214,15 @@ constructor(
     }
 
     private fun isChargingAnimationSettingEnabled(): Boolean {
+        val rippleShape = Settings.System.getIntForUser(
+            context.contentResolver,
+            Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE,
+            -1,
+            UserHandle.USER_CURRENT
+        )
+        if (rippleShape < 0) {
+            return false
+        }
         return Settings.System.getIntForUser(
             context.contentResolver,
             Settings.System.CHARGING_ANIMATION,

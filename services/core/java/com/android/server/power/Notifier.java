@@ -1373,6 +1373,11 @@ public class Notifier {
      * 2) no charging-animation overlay is active for SystemUI.
      */
     private boolean shouldShowAospChargingAnimation(@UserIdInt int userId) {
+        final int rippleShape = Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE, -1, userId);
+        if (rippleShape < 0) {
+            return false;
+        }
         final boolean animationEnabled = Settings.System.getIntForUser(mContext.getContentResolver(),
                 Settings.System.CHARGING_ANIMATION, 1, userId) == 1;
         if (!animationEnabled) {

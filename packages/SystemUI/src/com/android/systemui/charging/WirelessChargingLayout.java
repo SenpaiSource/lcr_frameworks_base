@@ -56,12 +56,13 @@ final class WirelessChargingLayout extends FrameLayout {
     private static final int SCRIM_COLOR = 0x4C000000;
     private static final int SCRIM_FADE_DURATION = 400;
     
+    private static final int RIPPLE_SHAPE_DISABLED = -1;
     private static final int RIPPLE_SHAPE_CIRCLE = 0;
     private static final int RIPPLE_SHAPE_ROUNDED_BOX = 1;
     private static final int RIPPLE_SHAPE_WATER = 2;
     private static final int RIPPLE_SHAPE_GLOW = 3;
     private static final int RIPPLE_SHAPE_RING_GLOW = 4;
-    private static final int RIPPLE_SHAPE_DEFAULT = RIPPLE_SHAPE_RING_GLOW;
+    private static final int RIPPLE_SHAPE_DEFAULT = RIPPLE_SHAPE_DISABLED;
     
     private RippleView mRippleView;
     private RippleShader.SizeAtProgress[] mSizeAtProgressArray;

@@ -1661,8 +1661,13 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces,
         showChargingAnimation(batteryLevel, UNKNOWN_BATTERY_LEVEL, 0);
     }
 
-    /** Honors {@link Settings.System#CHARGING_ANIMATION} (same default as power notifier). */
+    /** Honors {@link Settings.System#CHARGING_ANIMATION} and ripple shape (disabled by default). */
     private boolean isChargingAnimationSettingEnabled() {
+        final int rippleShape = Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.WIRELESS_CHARGING_RIPPLE_SHAPE, -1, UserHandle.USER_CURRENT);
+        if (rippleShape < 0) {
+            return false;
+        }
         return Settings.System.getIntForUser(mContext.getContentResolver(),
                 Settings.System.CHARGING_ANIMATION, 1, UserHandle.USER_CURRENT) == 1;
     }
