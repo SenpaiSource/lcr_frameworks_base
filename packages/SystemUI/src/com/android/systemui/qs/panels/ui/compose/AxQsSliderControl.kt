@@ -75,7 +75,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -503,7 +502,7 @@ internal fun AxQsSlider(
                                         )
                                     else ->
                                         indicatorModifier
-                                            .alpha(fillAlpha)
+                                            .graphicsLayer { alpha = fillAlphaState.value }
                                             .background(
                                                 fillBrush,
                                                 if (flatFill) RectangleShape else indicatorShape,

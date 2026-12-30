@@ -76,11 +76,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -235,8 +234,12 @@ internal fun MaterialMediaExpandedPopup(
             Column(
                 modifier =
                     Modifier.fillMaxWidth(0.86f)
-                        .scale(popupScale.value)
-                        .alpha(popupAlpha.value)
+                        .graphicsLayer {
+                            val s = popupScale.value
+                            scaleX = s
+                            scaleY = s
+                            alpha = popupAlpha.value
+                        }
                         .clip(RoundedCornerShape(32.dp))
                         .axBlurBackground(
                             enabled = true,
