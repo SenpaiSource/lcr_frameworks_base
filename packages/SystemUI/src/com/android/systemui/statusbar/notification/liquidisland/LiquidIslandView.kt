@@ -55,6 +55,7 @@ import com.android.axion.blur.AxBlurColors
 import com.android.internal.graphics.ColorUtils
 import com.android.systemui.common.ui.touchlight.SpotLightPreset
 import com.android.systemui.common.ui.touchlight.ViewTouchPointIllumination
+import com.android.systemui.lunaris.AntiPeepController
 import com.android.systemui.res.R
 import kotlin.math.PI
 import kotlin.math.abs
@@ -142,6 +143,37 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
     private val blur = AxBlurBackgroundRenderer(this)
     private val touchIllumination = ViewTouchPointIllumination(this, SpotLightPreset.TRANSLUCENT_MEDIUM)
     private val illuminationRadii = FloatArray(8)
+    private val antiPeepScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var antiPeepNotifEnabled = false
+    private var antiPeepAttachedInitialized = false
+    private var antiPeepStrength = AntiPeepController.DEFAULT_NOTIF_STRENGTH
+    private var antiPeepFraction = 0f
+    private var antiPeepAnimator: ValueAnimator? = null
+    private val antiPeepListener =
+        object : AntiPeepController.NotifAntiPeepListener {
+            override fun onNotifAntiPeepChanged(
+                enabled: Boolean,
+                strength: Int,
+                scrimColor: Int,
+            ) {
+                antiPeepStrength = strength
+                val target = if (enabled) 1f else 0f
+                val changedEnabled = antiPeepNotifEnabled != enabled
+                antiPeepNotifEnabled = enabled
+                if (!antiPeepAttachedInitialized) {
+                    antiPeepAttachedInitialized = true
+                    cancelAntiPeepAnimator()
+                    antiPeepFraction = target
+                    updateAntiPeepVisuals(force = true)
+                    return
+                }
+                if (changedEnabled) {
+                    animateAntiPeepTo(target)
+                } else if (enabled) {
+                    updateAntiPeepVisuals(force = true)
+                }
+            }
+        }
     private var blurActive = false
     private var blurAlpha = 0f
     private val bodyRect = RectF()
@@ -659,6 +691,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
                 context.getString(R.string.liquid_island_pane_title, content.appName)
         }
         updateShake()
+        updateAntiPeepVisuals(force = false)
         requestLayout()
     }
 
@@ -1039,6 +1072,19 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
         clipPath.addRoundRect(bodyRect, radius, radius, Path.Direction.CW)
         canvas.clipPath(clipPath)
         super.dispatchDraw(canvas)
+        if (content?.isRinging != true && antiPeepFraction > 0.005f) {
+            val contentAlpha = max(compact.alpha, expanded.alpha)
+            val scrimAlpha =
+                (AntiPeepController.computeNotifScrimAlpha(antiPeepStrength) *
+                        antiPeepFraction *
+                        contentAlpha)
+                    .roundToInt()
+                    .coerceIn(0, 255)
+            if (scrimAlpha > 0) {
+                antiPeepScrimPaint.color = Color.argb(scrimAlpha, 0, 0, 0)
+                canvas.drawPath(clipPath, antiPeepScrimPaint)
+            }
+        }
         illuminationRadii.fill(radius)
         touchIllumination.draw(
             canvas,
@@ -1430,15 +1476,58 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
             }
         }
 
+    private fun cancelAntiPeepAnimator() {
+        antiPeepAnimator?.cancel()
+        antiPeepAnimator = null
+    }
+
+    private fun animateAntiPeepTo(target: Float) {
+        cancelAntiPeepAnimator()
+        val start = antiPeepFraction
+        if (abs(target - start) < 0.005f || !ValueAnimator.areAnimatorsEnabled()) {
+            antiPeepFraction = target
+            updateAntiPeepVisuals(force = true)
+            return
+        }
+        antiPeepAnimator =
+            ValueAnimator.ofFloat(start, target).apply {
+                duration = ANTI_PEEP_ANIM_DURATION
+                interpolator = enterInterpolator
+                addUpdateListener {
+                    antiPeepFraction = it.animatedValue as Float
+                    updateAntiPeepVisuals(force = false)
+                }
+                addListener(
+                    object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            if (antiPeepAnimator === animation) antiPeepAnimator = null
+                            updateAntiPeepVisuals(force = true)
+                        }
+                    }
+                )
+                start()
+            }
+    }
+
+    private fun updateAntiPeepVisuals(force: Boolean) {
+        if (!::compact.isInitialized || !::expanded.isInitialized) return
+        invalidate()
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         viewTreeObserver.addOnComputeInternalInsetsListener(insetsListener)
         blur.onAttachedToWindow()
         touchIllumination.onAttachedToWindow()
+        antiPeepAttachedInitialized = false
+        AntiPeepController.addNotifListener(antiPeepListener)
         updateShake()
     }
 
     override fun onDetachedFromWindow() {
+        cancelAntiPeepAnimator()
+        AntiPeepController.removeNotifListener(antiPeepListener)
+        antiPeepAttachedInitialized = false
         stopShake()
         velocityTracker?.recycle()
         velocityTracker = null
@@ -1460,6 +1549,7 @@ class LiquidIslandView(context: Context, attrs: AttributeSet?) : FrameLayout(con
 
     private companion object {
         const val ENTER_DURATION = 680L
+        const val ANTI_PEEP_ANIM_DURATION = 220L
         const val EXIT_DURATION = 520L
         const val EXIT_FAST_DURATION = 300L
         const val MIN_DURATION = 120L

@@ -25,7 +25,7 @@ import com.android.systemui.qs.logging.QSLogger
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
-import com.android.systemui.util.settings.SettingObserver
+import com.android.systemui.qs.UserSettingObserver
 import com.android.systemui.util.settings.SystemSettings
 import javax.inject.Inject
 
@@ -41,8 +41,8 @@ constructor(
     statusBarStateController: StatusBarStateController,
     activityStarter: ActivityStarter,
     qsLogger: QSLogger,
-    systemSettings: SystemSettings,
-    userTracker: UserTracker,
+    private val systemSettings: SystemSettings,
+    private val userTracker: UserTracker,
 ) :
     QSTileImpl<BooleanState>(
         host,
@@ -64,7 +64,7 @@ constructor(
 
     private val setting =
         object :
-            SettingObserver(
+            UserSettingObserver(
                 systemSettings,
                 mHandler,
                 AntiPeepController.KEY_ENABLED,
@@ -96,7 +96,15 @@ constructor(
     }
 
     override fun handleClick(expandable: Expandable?) {
-        setting.value = if (setting.value == 0) 1 else 0
+        val next = if (setting.value == 0) 1 else 0
+        if (next == 1) {
+            systemSettings.putIntForUser(
+                AntiPeepController.KEY_NOTIF_ENABLED,
+                0,
+                userTracker.userId,
+            )
+        }
+        setting.value = next
     }
 
     override fun getLongClickIntent(): Intent? = null

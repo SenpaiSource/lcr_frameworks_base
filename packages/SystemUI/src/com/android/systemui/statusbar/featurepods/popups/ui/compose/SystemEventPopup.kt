@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.sp
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.ui.compose.Icon as StatusBarIcon
+import com.android.systemui.lunaris.NotifAntiPeepBox
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionModel
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
@@ -1269,7 +1270,7 @@ private fun IosNotificationPopup(
         }
     }
 
-    Column(
+    NotifAntiPeepBox(
         modifier =
             modifier
                 .widthIn(max = 420.dp)
@@ -1277,13 +1278,17 @@ private fun IosNotificationPopup(
                 .clickable(enabled = openAction != null && !replyExpanded) {
                     onDismiss()
                     openAction?.onClick?.invoke()
-                }
-                .padding(
-                    horizontal = if (compact) 14.dp else 18.dp,
-                    vertical = if (compact) 12.dp else 16.dp,
-                ),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+                },
     ) {
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(
+                        horizontal = if (compact) 14.dp else 18.dp,
+                        vertical = if (compact) 12.dp else 16.dp,
+                    ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1476,6 +1481,7 @@ private fun IosNotificationPopup(
                     )
                 }
             }
+        }
         }
     }
 }

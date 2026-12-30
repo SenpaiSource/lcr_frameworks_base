@@ -373,6 +373,7 @@
 
     <!-- Anti-Peeping QS tile -->
     <string name="quick_settings_anti_peep_label">Anti-Peeping</string>
+    <string name="quick_settings_anti_peep_notif_label">Notif Anti-Peep</string>
 
     <!-- Wifi Standard. -->
 

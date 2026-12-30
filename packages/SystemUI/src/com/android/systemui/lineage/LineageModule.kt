@@ -21,6 +21,7 @@ import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.model.TileCategory
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.tiles.AmbientDisplayTile
+import com.android.systemui.qs.tiles.AntiPeepNotifTile
 import com.android.systemui.qs.tiles.AntiPeepTile
 import com.android.systemui.qs.tiles.AODTile
 import com.android.systemui.qs.tiles.AutoBrightnessTile
@@ -73,6 +74,12 @@ interface LineageModule {
     @IntoMap
     @StringKey(AntiPeepTile.TILE_SPEC)
     fun bindAntiPeepTile(antiPeepTile: AntiPeepTile): QSTileImpl<*>
+
+    /** Inject AntiPeepNotifTile into tileMap in QSModule */
+    @Binds
+    @IntoMap
+    @StringKey(AntiPeepNotifTile.TILE_SPEC)
+    fun bindAntiPeepNotifTile(antiPeepNotifTile: AntiPeepNotifTile): QSTileImpl<*>
 
     /** Inject AODTile into tileMap in QSModule */
     @Binds
@@ -277,6 +284,21 @@ interface LineageModule {
                     QSTileUIConfig.Resource(
                         iconRes = R.drawable.ic_qs_anti_peep,
                         labelRes = R.string.quick_settings_anti_peep_label
+                    ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.PRIVACY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(AntiPeepNotifTile.TILE_SPEC)
+        fun provideAntiPeepNotifTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(AntiPeepNotifTile.TILE_SPEC),
+                uiConfig =
+                    QSTileUIConfig.Resource(
+                        iconRes = R.drawable.ic_qs_anti_peep_notif,
+                        labelRes = R.string.quick_settings_anti_peep_notif_label
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.PRIVACY,

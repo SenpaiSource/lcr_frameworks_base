@@ -38,6 +38,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Point;
 import android.graphics.Rect;
@@ -93,6 +94,7 @@ import com.android.internal.widget.CallLayout;
 import com.android.internal.widget.ConversationLayout;
 import com.android.internal.widget.MessagingLayout;
 import com.android.systemui.Flags;
+import com.android.systemui.lunaris.AntiPeepController;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.PluginListener;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
@@ -294,6 +296,34 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     private int mLockscreenStackIndex = -1;
     private float mLockscreenStackContentAlpha = 1f;
     private float mLockscreenStackRoundness;
+    private RenderEffect mTransientContentEffect;
+    private boolean mAntiPeepNotifEnabled;
+    private boolean mAntiPeepAttachedInitialized;
+    private int mAntiPeepStrength = AntiPeepController.DEFAULT_NOTIF_STRENGTH;
+    private float mAntiPeepFraction;
+    private int mAntiPeepScrimBaseAlpha;
+    private Animator mAntiPeepAnimator;
+    private final Paint mAntiPeepScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final AntiPeepController.NotifAntiPeepListener mAntiPeepListener =
+            (enabled, strength, scrimColor) -> {
+                mAntiPeepStrength = strength;
+                mAntiPeepScrimBaseAlpha = Color.alpha(scrimColor);
+                final float target = enabled ? 1f : 0f;
+                final boolean changedEnabled = mAntiPeepNotifEnabled != enabled;
+                mAntiPeepNotifEnabled = enabled;
+                if (!mAntiPeepAttachedInitialized) {
+                    mAntiPeepAttachedInitialized = true;
+                    cancelAntiPeepAnimator();
+                    mAntiPeepFraction = target;
+                    invalidate();
+                    return;
+                }
+                if (changedEnabled) {
+                    animateAntiPeepTo(target);
+                } else if (enabled) {
+                    invalidate();
+                }
+            };
 
     public static final AnimatableProperty LOCKSCREEN_STACK_CONTENT_ALPHA =
             AnimatableProperty.from("lockscreenStackContentAlpha",
@@ -1328,6 +1358,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         updateBaseRoundness();
         updateCosTileBackground();
         updateBackgroundEffects();
+        applyContentRenderEffect();
     }
 
     @Override
@@ -1939,13 +1970,85 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     }
 
     public void setTransientContentEffect(@Nullable RenderEffect effect) {
+        mTransientContentEffect = effect;
+        applyContentRenderEffect();
+    }
+
+    private boolean shouldApplyAntiPeepScrim() {
+        if (mExpandAnimationRunning) {
+            return false;
+        }
+        if (mIsSummaryWithChildren && mChildrenExpanded) {
+            return false;
+        }
+        if (isChildInGroup()
+                && (mNotificationParent == null || !mNotificationParent.areChildrenExpanded())) {
+            return false;
+        }
+        return true;
+    }
+
+    private void cancelAntiPeepAnimator() {
+        if (mAntiPeepAnimator != null) {
+            mAntiPeepAnimator.cancel();
+            mAntiPeepAnimator = null;
+        }
+    }
+
+    private void animateAntiPeepTo(float target) {
+        cancelAntiPeepAnimator();
+        final float start = mAntiPeepFraction;
+        if (Math.abs(target - start) < 0.005f || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            mAntiPeepFraction = target;
+            invalidate();
+            return;
+        }
+        android.animation.ValueAnimator animator =
+                android.animation.ValueAnimator.ofFloat(start, target);
+        animator.setDuration(220L);
+        animator.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
+        animator.addUpdateListener(anim -> {
+            mAntiPeepFraction = (float) anim.getAnimatedValue();
+            invalidate();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mAntiPeepAnimator == animation) {
+                    mAntiPeepAnimator = null;
+                }
+                invalidate();
+            }
+        });
+        mAntiPeepAnimator = animator;
+        animator.start();
+    }
+
+    private void applyContentRenderEffect() {
+        if (mLayouts == null) {
+            return;
+        }
         final NotificationContentView showing = getShowingLayout();
         for (NotificationContentView layout : mLayouts) {
-            layout.setRenderEffect(layout == showing ? effect : null);
+            if (layout == null) {
+                continue;
+            }
+            layout.setRenderEffect(layout == showing ? mTransientContentEffect : null);
         }
         if (mChildrenContainer != null) {
-            mChildrenContainer.setRenderEffect(effect);
+            mChildrenContainer.setRenderEffect(mTransientContentEffect);
         }
+    }
+
+    private void updateAntiPeepForSelfAndChildren() {
+        applyContentRenderEffect();
+        if (mChildrenContainer != null) {
+            for (ExpandableNotificationRow child : mChildrenContainer.getAttachedChildren()) {
+                child.applyContentRenderEffect();
+                child.invalidate();
+            }
+        }
+        invalidate();
     }
 
     @Override
@@ -3184,6 +3287,8 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         updateClipping();
         mBackgroundNormal.setExpandAnimationRunning(expandAnimationRunning);
         updateHeadsUpReplyBackgroundBounds();
+        applyContentRenderEffect();
+        invalidate();
     }
 
     private void setChildIsExpanding(boolean isExpanding) {
@@ -3834,6 +3939,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         mPrivateLayout.updateExpandButtons(isExpandable());
         updateShelfIconColor();
         mShowingPublicInitialized = true;
+        applyContentRenderEffect();
     }
 
     private void animateShowingPublic(long delay, long duration, boolean showingPublic) {
@@ -3940,6 +4046,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
         updateBackgroundForGroupState();
         updateClickAndFocus();
+        updateAntiPeepForSelfAndChildren();
     }
 
     public int getMaxExpandHeight() {
@@ -4793,6 +4900,26 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             canvas.clipOutPath(mStackClipOutPath);
         }
         super.dispatchDraw(canvas);
+        if (mAntiPeepFraction > 0.005f
+                && !areGutsExposed()
+                && shouldApplyAntiPeepScrim()) {
+            int baseAlpha = mAntiPeepNotifEnabled
+                    ? mAntiPeepScrimBaseAlpha
+                    : AntiPeepController.computeNotifScrimAlpha(mAntiPeepStrength);
+            float alphaFactor = mAntiPeepFraction * mLockscreenStackContentAlpha;
+            float outlineAlpha = getOutlineAlpha();
+            if (outlineAlpha >= 0f) {
+                alphaFactor *= outlineAlpha;
+            }
+            int scrimAlpha = Math.round(baseAlpha * alphaFactor);
+            if (scrimAlpha > 0) {
+                Path clipPath = getClipPath(/* ignoreTranslation= */ true);
+                if (clipPath != null && !clipPath.isEmpty()) {
+                    mAntiPeepScrimPaint.setColor(Color.argb(scrimAlpha, 0, 0, 0));
+                    canvas.drawPath(clipPath, mAntiPeepScrimPaint);
+                }
+            }
+        }
         canvas.restore();
     }
 
@@ -5131,6 +5258,16 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         updateBaseRoundness();
+        mAntiPeepAttachedInitialized = false;
+        AntiPeepController.addNotifListener(mAntiPeepListener);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelAntiPeepAnimator();
+        AntiPeepController.removeNotifListener(mAntiPeepListener);
+        mAntiPeepAttachedInitialized = false;
+        super.onDetachedFromWindow();
     }
 
     /** Set whether this notification may show a snooze action. */

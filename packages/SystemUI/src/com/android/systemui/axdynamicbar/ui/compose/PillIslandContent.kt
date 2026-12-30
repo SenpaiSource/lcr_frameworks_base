@@ -71,6 +71,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
+import com.android.systemui.lunaris.notifAntiPeepDim
+import com.android.systemui.lunaris.rememberNotifAntiPeepFraction
 import com.android.systemui.axdynamicbar.shared.*
 import androidx.compose.ui.graphics.graphicsLayer
 import com.android.systemui.res.R
@@ -1212,7 +1214,12 @@ internal fun PillEventText(
         is IslandEvent.Notification -> {
             val name = event.title
             if (name != null) {
-                MarqueeLabel(name, overrideColor ?: BlueAccent, modifier)
+                val (antiPeepFraction, antiPeepStrength) = rememberNotifAntiPeepFraction()
+                MarqueeLabel(
+                    name,
+                    overrideColor ?: BlueAccent,
+                    modifier.notifAntiPeepDim(antiPeepFraction, antiPeepStrength),
+                )
             } else {
                 NotifBellBadge(modifier, notifCount)
             }

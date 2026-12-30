@@ -31,6 +31,10 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.statusbar.policy.ConfigurationController
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.CopyOnWriteArraySet
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -55,6 +59,8 @@ constructor(
 
     private var attached = false
     private var enabled = false
+    private var notifEnabled = false
+    private var notifStrength = DEFAULT_NOTIF_STRENGTH
     private var opacity = DEFAULT_OPACITY
     private var topRatio = DEFAULT_TOP_RATIO
     private var bottomRatio = DEFAULT_BOTTOM_RATIO
@@ -98,11 +104,29 @@ constructor(
     private val observer =
         object : ContentObserver(mainHandler) {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
+                val prevNotifEnabled = notifEnabled
+                val prevNotifStrength = notifStrength
                 readSettings()
+                val enabledUri = Settings.System.getUriFor(KEY_ENABLED)
+                val notifUri = Settings.System.getUriFor(KEY_NOTIF_ENABLED)
+                if (enabled && notifEnabled) {
+                    if (uri == notifUri) {
+                        enabled = false
+                        saveInt(KEY_ENABLED, 0)
+                    } else {
+                        // Turning on full Anti-Peeping (or unknown bulk change) disables notification mode.
+                        notifEnabled = false
+                        saveInt(KEY_NOTIF_ENABLED, 0)
+                    }
+                }
                 if (enabled) {
                     if (!attached) show() else updateLayout()
                 } else {
                     hide()
+                }
+                if (prevNotifEnabled != notifEnabled || prevNotifStrength != notifStrength
+                        || uri == enabledUri || uri == notifUri || uri == null) {
+                    updateNotifState()
                 }
             }
         }
@@ -111,6 +135,8 @@ constructor(
         val resolver = context.contentResolver
         listOf(
             KEY_ENABLED,
+            KEY_NOTIF_ENABLED,
+            KEY_NOTIF_STRENGTH,
             KEY_OPACITY,
             KEY_TOP_RATIO,
             KEY_BOTTOM_RATIO,
@@ -126,6 +152,11 @@ constructor(
         }
         configurationController.addCallback(this)
         readSettings()
+        if (enabled && notifEnabled) {
+            notifEnabled = false
+            saveInt(KEY_NOTIF_ENABLED, 0)
+        }
+        updateNotifState()
         if (enabled) show()
     }
 
@@ -136,6 +167,18 @@ constructor(
     private fun readSettings() {
         val cr = context.contentResolver
         enabled = Settings.System.getIntForUser(cr, KEY_ENABLED, 0, UserHandle.USER_CURRENT) == 1
+        notifEnabled = Settings.System.getIntForUser(
+            cr,
+            KEY_NOTIF_ENABLED,
+            0,
+            UserHandle.USER_CURRENT,
+        ) == 1
+        notifStrength = Settings.System.getIntForUser(
+            cr,
+            KEY_NOTIF_STRENGTH,
+            DEFAULT_NOTIF_STRENGTH,
+            UserHandle.USER_CURRENT,
+        ).coerceIn(10, 95)
         opacity = Settings.System.getIntForUser(
             cr,
             KEY_OPACITY,
@@ -573,8 +616,39 @@ constructor(
         }
     }
 
+    private fun updateNotifState() {
+        val active = notifEnabled && !enabled
+        val scrim = if (active) {
+            Color.argb(computeNotifScrimAlpha(notifStrength), 0, 0, 0)
+        } else {
+            0
+        }
+        notifEnabledState = active
+        notifStrengthState = notifStrength
+        notifScrimColorState = scrim
+        _notifStateFlow.value = NotifAntiPeepState(active, notifStrength)
+        for (listener in notifListeners) {
+            listener.onNotifAntiPeepChanged(active, notifStrength, scrim)
+        }
+    }
+
+    data class NotifAntiPeepState(
+        val enabled: Boolean,
+        val strength: Int,
+    )
+
+    interface NotifAntiPeepListener {
+        fun onNotifAntiPeepChanged(
+            enabled: Boolean,
+            strength: Int,
+            scrimColor: Int,
+        )
+    }
+
     companion object {
         const val KEY_ENABLED = "anti_peep_enabled"
+        const val KEY_NOTIF_ENABLED = "anti_peep_notif_enabled"
+        const val KEY_NOTIF_STRENGTH = "anti_peep_notif_strength"
         const val KEY_OPACITY = "anti_peep_opacity"
         const val KEY_TOP_RATIO = "anti_peep_top_ratio"
         const val KEY_BOTTOM_RATIO = "anti_peep_bottom_ratio"
@@ -582,10 +656,40 @@ constructor(
         const val KEY_EXIT_Y_RATIO = "anti_peep_exit_y_ratio"
 
         const val DEFAULT_OPACITY = 75
+        const val DEFAULT_NOTIF_STRENGTH = 75
         const val DEFAULT_TOP_RATIO = 0.62f
         const val DEFAULT_BOTTOM_RATIO = 0.80f
         const val DEFAULT_EXIT_X_RATIO = 0.84f
         const val DEFAULT_EXIT_Y_RATIO = 0.12f
         private const val MIN_GAP_RATIO = 0.10f
+
+        @Volatile private var notifEnabledState = false
+        @Volatile private var notifStrengthState = DEFAULT_NOTIF_STRENGTH
+        @Volatile private var notifScrimColorState = 0
+        private val notifListeners = CopyOnWriteArraySet<NotifAntiPeepListener>()
+        private val _notifStateFlow =
+            MutableStateFlow(NotifAntiPeepState(enabled = false, strength = DEFAULT_NOTIF_STRENGTH))
+
+        @JvmStatic
+        val notifStateFlow: StateFlow<NotifAntiPeepState> = _notifStateFlow.asStateFlow()
+
+        @JvmStatic
+        fun computeNotifScrimAlpha(strength: Int): Int =
+            ((strength.coerceIn(10, 95) / 100f) * 220f).roundToInt().coerceIn(20, 210)
+
+        @JvmStatic
+        fun addNotifListener(listener: NotifAntiPeepListener) {
+            notifListeners.add(listener)
+            listener.onNotifAntiPeepChanged(
+                notifEnabledState,
+                notifStrengthState,
+                notifScrimColorState,
+            )
+        }
+
+        @JvmStatic
+        fun removeNotifListener(listener: NotifAntiPeepListener) {
+            notifListeners.remove(listener)
+        }
     }
 }

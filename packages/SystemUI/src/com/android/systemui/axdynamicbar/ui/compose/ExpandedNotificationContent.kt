@@ -79,6 +79,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.axdynamicbar.shared.IslandActions
 import com.android.systemui.axdynamicbar.shared.*
+import com.android.systemui.lunaris.NotifAntiPeepBox
+import com.android.systemui.lunaris.notifAntiPeepDim
+import com.android.systemui.lunaris.rememberNotifAntiPeepFraction
 import com.android.systemui.res.R
 
 @Composable
@@ -104,14 +107,19 @@ internal fun NotificationExpanded(
             (event.sbn.notification.bigContentView != null ||
                 event.sbn.notification.contentView != null)
 
-    Column(
-        modifier = Modifier.fillMaxWidth().clickable {
-            try { event.sbn.notification?.contentIntent?.sendWithBal(context) }
-            catch (_: Exception) {}
-            interactor.collapseIsland()
-        },
-        verticalArrangement = Arrangement.spacedBy(SpaceMd),
+    NotifAntiPeepBox(
+        modifier =
+            Modifier.fillMaxWidth().clickable {
+                try { event.sbn.notification?.contentIntent?.sendWithBal(context) }
+                catch (_: Exception) {}
+                interactor.collapseIsland()
+            },
+        shape = ShapeLg,
     ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(SpaceMd),
+        ) {
         // Plain header row rather than a tinted panel nested inside the frosted card.
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -243,6 +251,7 @@ internal fun NotificationExpanded(
             )
         }
     }
+}
 }
 
 @Composable
@@ -499,6 +508,7 @@ internal fun NotificationGroupCard(
                 )
                 if (!isExpanded) {
                     val latest = notifications.first()
+                    val (antiPeepFraction, antiPeepStrength) = rememberNotifAntiPeepFraction()
                     Text(
                         buildString {
                             latest.senderName?.let { append("$it: ") }
@@ -508,6 +518,8 @@ internal fun NotificationGroupCard(
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier =
+                            Modifier.notifAntiPeepDim(antiPeepFraction, antiPeepStrength),
                     )
                 }
             }
@@ -572,14 +584,18 @@ private fun GroupedNotificationRow(
     var childExpanded by remember { mutableStateOf(false) }
 
     MagneticSwipeToDismiss(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ShapeSm)
-                .background(DarkCard.copy(alpha = AlphaGlass))
-                .padding(SpaceLg),
-            verticalArrangement = Arrangement.spacedBy(SpaceMd),
+        NotifAntiPeepBox(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(ShapeSm)
+                    .background(DarkCard.copy(alpha = AlphaGlass)),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(SpaceLg),
+                verticalArrangement = Arrangement.spacedBy(SpaceMd),
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -685,6 +701,7 @@ private fun GroupedNotificationRow(
                 }
             }
         }
+        }
     }
 }
 
@@ -710,7 +727,13 @@ internal fun RowScope.CompactNotificationRow(event: IslandEvent.Notification) {
             )
         }
     Spacer(Modifier.width(SpaceLg))
-    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SpaceXxs)) {
+    val (antiPeepFraction, antiPeepStrength) = rememberNotifAntiPeepFraction()
+    Column(
+        modifier =
+            Modifier.weight(1f)
+                .notifAntiPeepDim(antiPeepFraction, antiPeepStrength),
+        verticalArrangement = Arrangement.spacedBy(SpaceXxs),
+    ) {
         Text(
             event.title ?: event.appName.ifEmpty { event.sbn.packageName.substringAfterLast('.') },
             color = OnCardText,
