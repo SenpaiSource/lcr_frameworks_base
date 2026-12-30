@@ -132,6 +132,7 @@ import com.android.systemui.statusbar.notification.headsup.HeadsUpUtil;
 import com.android.systemui.statusbar.notification.row.ActivatableNotificationView;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
 import com.android.systemui.statusbar.notification.row.ExpandableView;
+import com.android.systemui.statusbar.notification.row.NotificationSpotLightCoordinator;
 import com.android.systemui.statusbar.notification.row.StackScrollerDecorView;
 import com.android.systemui.statusbar.notification.shared.NmContextualDisplay;
 import com.android.systemui.statusbar.notification.shared.NotificationHeadsUpCycling;
@@ -210,6 +211,7 @@ public class NotificationStackScrollLayout
     private boolean mKeyguardBypassEnabled;
 
     private final ExpandHelper mExpandHelper;
+    private final NotificationSpotLightCoordinator mSpotLightCoordinator;
     private NotificationSwipeHelper mSwipeHelper;
     private int mCurrentStackHeight = Integer.MAX_VALUE;
     private boolean mHighPriorityBeforeSpeedBump;
@@ -821,6 +823,7 @@ public class NotificationStackScrollLayout
         mHeadsUpAnimator = new HeadsUpAnimator(context, /* systemBarUtilsProxy= */ null);
         mStackScrollAlgorithm =  new StackScrollAlgorithm(context, this, mHeadsUpAnimator);
         mStateAnimator = new StackStateAnimator(context, this, mHeadsUpAnimator);
+        mSpotLightCoordinator = new NotificationSpotLightCoordinator(this);
         setOutlineProvider(mOutlineProvider);
 
         // We could set this whenever we 'requestChildUpdate' much like the viewTreeObserver, but
@@ -4554,6 +4557,7 @@ public class NotificationStackScrollLayout
         }
         final boolean handled;
         try {
+            mSpotLightCoordinator.onDispatchTouchEvent(dispatchedEvent);
             // Finish the gesture in both the scene framework and the child touch handlers.
             handled = dispatchTouchEventToSceneAndChildren(dispatchedEvent);
         } finally {

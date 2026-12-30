@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.settingslib.notification.modes.ZenMode
 import com.android.systemui.common.ui.compose.Icon
+import com.android.systemui.common.ui.elasticity.alaiPressScale
+import com.android.systemui.common.ui.elasticity.rememberAlaiElasticityEnabled
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
@@ -195,9 +197,14 @@ private fun LunarisModeButton(
     val interactionSource = remember(mode.id) { MutableInteractionSource() }
     val view = LocalView.current
     val hapticEnabled = LocalAxTileHaptic.current
+    val elasticityEnabled = rememberAlaiElasticityEnabled()
     Box(
         modifier =
-            modifier.lunarisTilePressAnimation(interactionSource, enabled)
+            modifier
+                .then(
+                    if (elasticityEnabled) Modifier.alaiPressScale(enabled = enabled)
+                    else Modifier.lunarisTilePressAnimation(interactionSource, enabled)
+                )
                 .clip(shape)
                 .then(backgroundModifier)
                 .borderOnFocus(MaterialTheme.colorScheme.secondary, shape.topEnd)

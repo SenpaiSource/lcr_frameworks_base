@@ -129,6 +129,7 @@ internal fun AndroidMediaSeekBar(
                             MotionEvent.ACTION_DOWN -> {
                                 start = position
                                 delta = Offset.Zero
+                                view.parent?.requestDisallowInterceptTouchEvent(true)
                             }
                             MotionEvent.ACTION_MOVE -> delta = position - start
                             MotionEvent.ACTION_UP -> {

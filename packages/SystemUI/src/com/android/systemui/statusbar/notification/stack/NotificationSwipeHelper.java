@@ -70,6 +70,10 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
     private boolean mIsExpanded;
     private boolean mPulsing;
     private final NotificationRoundnessManager mNotificationRoundnessManager;
+    private final int[] mTempLocation = new int[2];
+    private static final float SPOTLIGHT_BOTTOM_ZONE_DP = 20f;
+    private static final float SPOTLIGHT_MIN_ROW_HEIGHT_DP = 48f;
+    private static final float SPOTLIGHT_MAX_ZONE_FRACTION = 0.25f;
 
     NotificationSwipeHelper(
             Resources resources,
@@ -287,6 +291,27 @@ class NotificationSwipeHelper extends SwipeHelper implements NotificationSwipeAc
             snapClosed(animView, velocity);
             menuRow.onSnapClosed();
         }
+    }
+
+    @Override
+    protected boolean shouldSuppressSwipeForTouch(View view, MotionEvent ev) {
+        if (!(view instanceof ExpandableNotificationRow row)) {
+            return false;
+        }
+        if (getTranslation(row) != 0f || getExposedMenuView() == row || row.areGutsExposed()) {
+            return false;
+        }
+        float density = row.getResources().getDisplayMetrics().density;
+        int actualHeight = row.getActualHeight();
+        if (actualHeight < Math.round(SPOTLIGHT_MIN_ROW_HEIGHT_DP * density)) {
+            return false;
+        }
+        row.getLocationOnScreen(mTempLocation);
+        float localY = ev.getRawY() - mTempLocation[1];
+        float zoneHeight = Math.min(
+                SPOTLIGHT_BOTTOM_ZONE_DP * density,
+                actualHeight * SPOTLIGHT_MAX_ZONE_FRACTION);
+        return localY >= (actualHeight - zoneHeight) && localY <= actualHeight;
     }
 
     @Override

@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.Expandable as ExpandableContainer
 import com.android.compose.animation.rememberExpandableController
 import com.android.systemui.common.ui.compose.PagerDots
+import com.android.systemui.common.ui.elasticity.alaiPressScale
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.media.remedia.domain.model.MediaSessionModel
@@ -569,6 +570,7 @@ private fun AxMediaCard(
                             surface != AxMediaSurface.LOCKSCREEN &&
                             !gutsVisible,
                 )
+                .alaiPressScale()
                 .combinedClickable(
                     enabled = interactive && (session != null || lastMediaPackage != null),
                     onClick = {

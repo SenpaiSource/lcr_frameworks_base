@@ -87,7 +87,11 @@ internal fun rememberAxBlurState(): AxBlurCustomization.State {
 @Composable
 internal fun rememberAxBlurRim(): AxBlurCustomization.Rim {
     val state = rememberAxBlurState()
-    return if (state.radiusEnabled && state.radiusDp > 0f) state.rim else AxBlurCustomization.Rim.NONE
+    return if (!state.windowBlursDisabled && state.radiusEnabled && state.radiusDp > 0f) {
+        state.rim
+    } else {
+        AxBlurCustomization.Rim.NONE
+    }
 }
 
 @Composable
@@ -130,7 +134,6 @@ internal fun Modifier.lunarisQsRim(
         if (LocalBlurEnabled.current) {
             this.touchPointIllumination(
                 shape = shape,
-                enabled = true,
                 squishiness = squishiness,
             )
         } else {

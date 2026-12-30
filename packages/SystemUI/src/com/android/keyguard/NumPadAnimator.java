@@ -23,7 +23,6 @@ import static com.android.systemui.bouncer.shared.constants.KeyguardBouncerConst
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
-import android.animation.AnimatorSet;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.annotation.Nullable;
@@ -32,6 +31,7 @@ import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Looper;
 import android.view.ContextThemeWrapper;
 import android.view.View;
 import android.widget.TextView;
@@ -39,6 +39,7 @@ import android.widget.TextView;
 import androidx.annotation.StyleRes;
 
 import com.android.app.animation.Interpolators;
+import com.android.internal.graphics.ColorUtils;
 import com.android.systemui.Flags;
 import com.android.systemui.bouncer.shared.constants.PinBouncerConstants.Color;
 import com.android.systemui.bouncer.ui.BouncerColors;
@@ -47,13 +48,14 @@ import com.android.systemui.bouncer.ui.BouncerColors;
  * Provides background color and radius animations for key pad buttons.
  */
 class NumPadAnimator {
-    private static final long PRESS_COLOR_DURATION_MS = 45L;
-    private static final long RELEASE_COLOR_HOLD_MS = 24L;
-    private static final long RELEASE_COLOR_DURATION_MS = 260L;
+    private static final long PRESS_COLOR_DURATION_MS = 160L;
+    private static final long MIN_PRESS_COLOR_DURATION_MS = 40L;
+    private static final long RELEASE_COLOR_HOLD_MS = 0L;
+    private static final long RELEASE_COLOR_DURATION_MS = 240L;
 
     private final ArgbEvaluator mArgbEvaluator = new ArgbEvaluator();
-    private AnimatorSet mExpandAnimatorSet;
-    private AnimatorSet mContractAnimatorSet;
+    private ValueAnimator mPressAnimator;
+    private float mPressProgress;
     private ValueAnimator mEnableAnimator;
     private ValueAnimator mDisableAnimator;
     private GradientDrawable mBackground;
@@ -97,9 +99,7 @@ class NumPadAnimator {
 
     public void expand() {
         mIsExpanded = true;
-        mExpandAnimatorSet.cancel();
-        mContractAnimatorSet.cancel();
-        mExpandAnimatorSet.start();
+        animatePressProgressTo(1f, PRESS_COLOR_DURATION_MS, 0L, Interpolators.FAST_OUT_SLOW_IN);
     }
 
     public void contract() {
@@ -107,32 +107,58 @@ class NumPadAnimator {
             return;
         }
         mIsExpanded = false;
-        mExpandAnimatorSet.cancel();
-        mContractAnimatorSet.cancel();
-        mContractAnimatorSet.start();
+        long delay = mPressProgress > 0.9f ? RELEASE_COLOR_HOLD_MS : 0L;
+        animatePressProgressTo(0f, RELEASE_COLOR_DURATION_MS, delay,
+                Interpolators.STANDARD_DECELERATE);
     }
 
     public void reset() {
         cancelAnimators();
-        mBackground.setColor(mNormalBackgroundColor);
-        if (mHeight > 0) {
-            mBackground.setCornerRadius(mStartRadius);
+        mPressProgress = 0f;
+        applyPressProgress(0f);
+    }
+
+    private void animatePressProgressTo(
+            float target,
+            long fullDurationMs,
+            long startDelayMs,
+            android.animation.TimeInterpolator interpolator) {
+        if (mPressAnimator != null) {
+            mPressAnimator.cancel();
         }
+        float start = mPressProgress;
+        float delta = Math.abs(target - start);
+        if (delta < 0.001f || !ValueAnimator.areAnimatorsEnabled()) {
+            mPressProgress = target;
+            applyPressProgress(target);
+            return;
+        }
+        long duration = Math.max(MIN_PRESS_COLOR_DURATION_MS, Math.round(fullDurationMs * delta));
+        mPressAnimator.setFloatValues(start, target);
+        mPressAnimator.setDuration(duration);
+        mPressAnimator.setStartDelay(startDelayMs);
+        mPressAnimator.setInterpolator(interpolator);
+        mPressAnimator.start();
+    }
+
+    private void applyPressProgress(float progress) {
+        int bgColor = (int) mArgbEvaluator.evaluate(
+                progress, mNormalBackgroundColor, mPressedBackgroundColor);
+        int textColor = (int) mArgbEvaluator.evaluate(
+                progress, mTextColorPrimary, mTextColorPressed);
+        mBackground.setColor(bgColor);
         if (mDigitTextView != null) {
-            mDigitTextView.setTextColor(mTextColorPrimary);
+            mDigitTextView.setTextColor(textColor);
         }
         if (mImageButton != null) {
-            mImageButton.setTint(mTextColorPrimary);
+            mImageButton.setTint(textColor);
         }
     }
 
     private void cancelAnimators() {
         mIsExpanded = false;
-        if (mExpandAnimatorSet != null) {
-            mExpandAnimatorSet.cancel();
-        }
-        if (mContractAnimatorSet != null) {
-            mContractAnimatorSet.cancel();
+        if (mPressAnimator != null && Looper.myLooper() != null && mPressAnimator.isRunning()) {
+            mPressAnimator.cancel();
         }
     }
 
@@ -213,62 +239,30 @@ class NumPadAnimator {
                             : BouncerColors.pinActionBg(context);
         }
 
-        mPressedBackgroundColor = context.getColor(Color.bgPressed);
-        mTextColorPressed = context.getColor(Color.digitPressed);
-
-        mBackground.setColor(mNormalBackgroundColor);
+        int rawPressed = context.getColor(Color.bgPressed);
         mTextColorPrimary = context.getColor(isNumPadKey ? Color.digit : Color.action);
+        int normalAlpha = android.graphics.Color.alpha(mNormalBackgroundColor);
+        if (normalAlpha < 230) {
+            int blended = ColorUtils.blendARGB(mNormalBackgroundColor, rawPressed, 0.34f);
+            int pressedAlpha = Math.min(255, Math.max(normalAlpha + 48, 124));
+            mPressedBackgroundColor = ColorUtils.setAlphaComponent(blended, pressedAlpha);
+            mTextColorPressed = mTextColorPrimary;
+        } else {
+            mPressedBackgroundColor = rawPressed;
+            mTextColorPressed = context.getColor(Color.digitPressed);
+        }
+
+        mPressProgress = 0f;
+        mBackground.setColor(mNormalBackgroundColor);
         createAnimators();
     }
 
     private void createAnimators() {
-        ValueAnimator expandBackgroundColorAnimator = ValueAnimator.ofObject(mArgbEvaluator,
-                mNormalBackgroundColor, mPressedBackgroundColor);
-        expandBackgroundColorAnimator.setDuration(PRESS_COLOR_DURATION_MS);
-        expandBackgroundColorAnimator.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
-        expandBackgroundColorAnimator.addUpdateListener(
-                animator -> mBackground.setColor((int) animator.getAnimatedValue()));
-
-        ValueAnimator expandTextColorAnimator =
-                ValueAnimator.ofObject(mArgbEvaluator, mTextColorPrimary, mTextColorPressed);
-        expandTextColorAnimator.setInterpolator(Interpolators.FAST_OUT_SLOW_IN);
-        expandTextColorAnimator.setDuration(PRESS_COLOR_DURATION_MS);
-        expandTextColorAnimator.addUpdateListener(valueAnimator -> {
-            if (mDigitTextView != null) {
-                mDigitTextView.setTextColor((int) valueAnimator.getAnimatedValue());
-            }
-            if (mImageButton != null) {
-                mImageButton.setTint((int) valueAnimator.getAnimatedValue());
-            }
+        mPressAnimator = new ValueAnimator();
+        mPressAnimator.addUpdateListener(animator -> {
+            mPressProgress = (float) animator.getAnimatedValue();
+            applyPressProgress(mPressProgress);
         });
-
-        mExpandAnimatorSet = new AnimatorSet();
-        mExpandAnimatorSet.playTogether(expandBackgroundColorAnimator, expandTextColorAnimator);
-
-        ValueAnimator contractBackgroundColorAnimator = ValueAnimator.ofObject(mArgbEvaluator,
-                mPressedBackgroundColor, mNormalBackgroundColor);
-        contractBackgroundColorAnimator.setInterpolator(Interpolators.STANDARD_DECELERATE);
-        contractBackgroundColorAnimator.setStartDelay(RELEASE_COLOR_HOLD_MS);
-        contractBackgroundColorAnimator.setDuration(RELEASE_COLOR_DURATION_MS);
-        contractBackgroundColorAnimator.addUpdateListener(
-                animator -> mBackground.setColor((int) animator.getAnimatedValue()));
-
-        ValueAnimator contractTextColorAnimator =
-                ValueAnimator.ofObject(mArgbEvaluator, mTextColorPressed, mTextColorPrimary);
-        contractTextColorAnimator.setInterpolator(Interpolators.STANDARD_DECELERATE);
-        contractTextColorAnimator.setStartDelay(RELEASE_COLOR_HOLD_MS);
-        contractTextColorAnimator.setDuration(RELEASE_COLOR_DURATION_MS);
-        contractTextColorAnimator.addUpdateListener(valueAnimator -> {
-            if (mDigitTextView != null) {
-                mDigitTextView.setTextColor((int) valueAnimator.getAnimatedValue());
-            }
-            if (mImageButton != null) {
-                mImageButton.setTint((int) valueAnimator.getAnimatedValue());
-            }
-        });
-
-        mContractAnimatorSet = new AnimatorSet();
-        mContractAnimatorSet.playTogether(contractBackgroundColorAnimator, contractTextColorAnimator);
 
         mEnableAnimator = ValueAnimator.ofFloat(0f, 1f);
         mEnableAnimator.setInterpolator(Interpolators.STANDARD_DECELERATE);

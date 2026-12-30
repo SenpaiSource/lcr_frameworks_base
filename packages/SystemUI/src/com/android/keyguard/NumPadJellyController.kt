@@ -23,6 +23,9 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import com.android.app.animation.Interpolators
 import com.android.internal.graphics.ColorUtils
+import com.android.internal.graphics.drawable.AxBlurCustomization
+import com.android.systemui.common.ui.elasticity.AlaiElasticity
+import com.android.systemui.common.ui.touchlight.isSystemBlurActive
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -58,6 +61,15 @@ class NumPadJellyController @JvmOverloads constructor(
 
     private var glowAlpha = 0f
     private var glowTarget = 0f
+    private val blurCustomization = AxBlurCustomization.getInstance(view.context)
+    private var blurActive = isSystemBlurActive(view.context)
+    private var blurAttached = false
+    private val blurListener = Runnable {
+        blurActive = isSystemBlurActive(view.context)
+        if (!blurActive) {
+            clearGlow()
+        }
+    }
     private val glowAnimator =
         ValueAnimator().apply {
             addUpdateListener { anim ->
@@ -76,6 +88,9 @@ class NumPadJellyController @JvmOverloads constructor(
     private var downRawY = 0f
     private var lastDragProgress = 0f
     private var lastAxisBias = 0f
+    private var fullDragActive = false
+    private var dragElevationActive = false
+    private var pressVisualActive = false
 
     private var spotX = 0f
     private var spotY = 0f
@@ -122,6 +137,21 @@ class NumPadJellyController @JvmOverloads constructor(
             if (rotationSpring?.spring?.finalPosition == 0f) rotationHolder.value = 0f
             applyTransform()
         }
+    }
+
+    fun onAttachedToWindow() {
+        if (blurAttached) return
+        blurAttached = true
+        blurActive = isSystemBlurActive(view.context)
+        blurCustomization.addListener(blurListener)
+    }
+
+    fun onDetachedFromWindow() {
+        if (blurAttached) {
+            blurCustomization.removeListener(blurListener)
+            blurAttached = false
+        }
+        reset()
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -176,7 +206,12 @@ class NumPadJellyController @JvmOverloads constructor(
     }
 
     fun onTouchEvent(event: MotionEvent) {
-        if (!enabled) return
+        if (!enabled || !AlaiElasticity.isEnabled(view.context)) {
+            if (isPressed || isAnySpringRunning || dragElevationActive) {
+                reset()
+            }
+            return
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> onActionDown(event)
             MotionEvent.ACTION_MOVE -> onActionMove(event)
@@ -200,7 +235,7 @@ class NumPadJellyController @JvmOverloads constructor(
     }
 
     fun onHoverEvent(event: MotionEvent) {
-        if (!enabled) return
+        if (!enabled || !AlaiElasticity.isEnabled(view.context)) return
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER,
             MotionEvent.ACTION_HOVER_MOVE -> onHoverMove(event.x, event.y)
@@ -209,7 +244,7 @@ class NumPadJellyController @JvmOverloads constructor(
     }
 
     fun drawOverlay(canvas: Canvas) {
-        if (!enabled || glowAlpha <= 0.001f) return
+        if (!enabled || !blurActive || glowAlpha <= 0.001f) return
         val w = view.width
         val h = view.height
         if (w <= 0 || h <= 0) return
@@ -241,8 +276,10 @@ class NumPadJellyController @JvmOverloads constructor(
         shaderMatrix.postTranslate(cx, cy)
         fShader.setLocalMatrix(shaderMatrix)
 
+        val scaleComp = 1f / max(1f, max(scaleXHolder.value, scaleYHolder.value))
         fillPaint.shader = fShader
-        fillPaint.alpha = (glowAlpha * maxFillAlpha * 255f).roundToInt().coerceIn(0, 255)
+        fillPaint.alpha =
+            (glowAlpha * maxFillAlpha * scaleComp * 255f).roundToInt().coerceIn(0, 255)
         canvas.drawRoundRect(pillRect, cornerRadius, cornerRadius, fillPaint)
 
         val halfStroke = rimStrokePx * 0.5f
@@ -259,7 +296,8 @@ class NumPadJellyController @JvmOverloads constructor(
             rShader.setLocalMatrix(shaderMatrix)
 
             rimPaint.shader = rShader
-            rimPaint.alpha = (glowAlpha * maxRimAlpha * 255f).roundToInt().coerceIn(0, 255)
+            rimPaint.alpha =
+                (glowAlpha * maxRimAlpha * scaleComp * 255f).roundToInt().coerceIn(0, 255)
             val rimCornerRadius = (cornerRadius - halfStroke).coerceAtLeast(0f)
             canvas.drawRoundRect(rimRect, rimCornerRadius, rimCornerRadius, rimPaint)
         }
@@ -281,6 +319,9 @@ class NumPadJellyController @JvmOverloads constructor(
         isPressed = false
         isHovered = false
         pointerInside = false
+        fullDragActive = false
+        pressVisualActive = false
+        clearDragElevation()
         activePointerId = MotionEvent.INVALID_POINTER_ID
         lastDragProgress = 0f
         lastAxisBias = 0f
@@ -317,6 +358,15 @@ class NumPadJellyController @JvmOverloads constructor(
         spotInitialized = true
         lastDragProgress = 0f
         lastAxisBias = 0f
+        fullDragActive = false
+        pressVisualActive = true
+        clearDragElevation()
+
+        var parent = view.parent
+        while (parent != null) {
+            parent.requestDisallowInterceptTouchEvent(true)
+            parent = parent.parent
+        }
 
         if (!canAnimate()) return
         ensureParentAllowsOverflow()
@@ -328,13 +378,14 @@ class NumPadJellyController @JvmOverloads constructor(
         val ty = translationYSpring ?: return
         val rot = rotationSpring ?: return
 
+        // COS 17 PasswordDial enlarge-on-press spring (bounce = 0f, response = 0.20s).
         sx.spring.apply {
-            stiffness = PRESS_SCALE_STIFFNESS
-            dampingRatio = PRESS_SCALE_DAMPING
+            stiffness = AlaiElasticity.ENLARGE_PRESS_STIFFNESS
+            dampingRatio = AlaiElasticity.ENLARGE_PRESS_DAMPING_RATIO
         }
         sy.spring.apply {
-            stiffness = PRESS_SCALE_STIFFNESS
-            dampingRatio = PRESS_SCALE_DAMPING
+            stiffness = AlaiElasticity.ENLARGE_PRESS_STIFFNESS
+            dampingRatio = AlaiElasticity.ENLARGE_PRESS_DAMPING_RATIO
         }
         tx.spring.apply {
             stiffness = PRESS_TRANSLATION_STIFFNESS
@@ -349,8 +400,8 @@ class NumPadJellyController @JvmOverloads constructor(
             dampingRatio = PRESS_ROTATION_DAMPING
         }
 
-        sx.animateToFinalPosition(PRESSED_SCALE)
-        sy.animateToFinalPosition(PRESSED_SCALE)
+        sx.animateToFinalPosition(AlaiElasticity.PIN_ENLARGE_SCALE)
+        sy.animateToFinalPosition(AlaiElasticity.PIN_ENLARGE_SCALE)
         if (translationXHolder.value != 0f || tx.isRunning) tx.animateToFinalPosition(0f)
         if (translationYHolder.value != 0f || ty.isRunning) ty.animateToFinalPosition(0f)
         if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
@@ -370,15 +421,31 @@ class NumPadJellyController @JvmOverloads constructor(
         val wasInside = pointerInside
         pointerInside = inside
 
-        if (inside && view.width > 0 && view.height > 0) {
+        val dx = event.getRawX(pointerIndex) - downRawX
+        val dy = event.getRawY(pointerIndex) - downRawY
+        val dist = hypot(dx, dy)
+
+        if (!fullDragActive && dist > touchSlop) {
+            fullDragActive = true
+            if (!dragElevationActive) {
+                view.translationZ = 8f * density
+                dragElevationActive = true
+            }
+            var parent = view.parent
+            while (parent != null) {
+                parent.requestDisallowInterceptTouchEvent(true)
+                parent = parent.parent
+            }
+        }
+
+        // Keep press highlight/visual active for the entire DOWN..UP/CANCEL gesture
+        // matching COS 17 PasswordDialKeyMaterialHelper.dispatchTouchEvent.
+        if (view.width > 0 && view.height > 0) {
             spotX = x.coerceIn(0f, view.width.toFloat())
             spotY = y.coerceIn(0f, view.height.toFloat())
             spotInitialized = true
         }
-
-        if (inside != wasInside) {
-            pressVisualListener?.onPressVisualChanged(inside)
-        }
+        pressVisualActive = true
 
         if (!canAnimate()) return
         ensureSprings()
@@ -389,105 +456,81 @@ class NumPadJellyController @JvmOverloads constructor(
         val ty = translationYSpring ?: return
         val rot = rotationSpring ?: return
 
-        if (inside) {
-            if (!wasInside) {
-                animateGlowTo(1f, PRESS_GLOW_IN_MS, startDelay = 0L)
-            }
-            val dx = event.getRawX(pointerIndex) - downRawX
-            val dy = event.getRawY(pointerIndex) - downRawY
-            val dist = hypot(dx, dy)
+        if (glowTarget < 1f) {
+            animateGlowTo(1f, PRESS_GLOW_IN_MS, startDelay = 0L)
+        }
 
-            tx.spring.apply {
-                stiffness = DRAG_TRANSLATION_STIFFNESS
-                dampingRatio = DRAG_TRANSLATION_DAMPING
-            }
-            ty.spring.apply {
-                stiffness = DRAG_TRANSLATION_STIFFNESS
-                dampingRatio = DRAG_TRANSLATION_DAMPING
-            }
-            sx.spring.apply {
-                stiffness = DRAG_SCALE_STIFFNESS
-                dampingRatio = DRAG_SCALE_DAMPING
-            }
-            sy.spring.apply {
-                stiffness = DRAG_SCALE_STIFFNESS
-                dampingRatio = DRAG_SCALE_DAMPING
-            }
-            rot.spring.apply {
-                stiffness = DRAG_ROTATION_STIFFNESS
-                dampingRatio = DRAG_ROTATION_DAMPING
-            }
+        tx.spring.apply {
+            stiffness = AlaiElasticity.DRAG_STIFFNESS
+            dampingRatio = AlaiElasticity.DRAG_DAMPING_RATIO
+        }
+        ty.spring.apply {
+            stiffness = AlaiElasticity.DRAG_STIFFNESS
+            dampingRatio = AlaiElasticity.DRAG_DAMPING_RATIO
+        }
+        sx.spring.apply {
+            stiffness = AlaiElasticity.DRAG_STIFFNESS
+            dampingRatio = AlaiElasticity.DRAG_DAMPING_RATIO
+        }
+        sy.spring.apply {
+            stiffness = AlaiElasticity.DRAG_STIFFNESS
+            dampingRatio = AlaiElasticity.DRAG_DAMPING_RATIO
+        }
+        rot.spring.apply {
+            stiffness = DRAG_ROTATION_STIFFNESS
+            dampingRatio = DRAG_ROTATION_DAMPING
+        }
 
-            if (dist > 0.5f && maxDragPullPx > 0f) {
-                val normDx = dx / dist
-                val normDy = dy / dist
-                val dampedDist =
-                    maxDragPullPx *
-                        tanh((dist / (maxDragPullPx * RUBBER_BAND_FACTOR)).toDouble()).toFloat()
-                val progress = (dampedDist / maxDragPullPx).coerceIn(0f, 1f)
-                val axisBias = (normDx * normDx) - (normDy * normDy)
+        val maxStretchPx = AlaiElasticity.MAX_STRETCH_DISTANCE_DP * density
+        if (dist > AlaiElasticity.DEAD_ZONE_DP * density && maxStretchPx > 0f) {
+            val targetTx =
+                AlaiElasticity.rubberBand(dx, AlaiElasticity.PIN_RUBBER_CURVE_RATIO, maxStretchPx)
+            val targetTy =
+                AlaiElasticity.rubberBand(dy, AlaiElasticity.PIN_RUBBER_CURVE_RATIO, maxStretchPx)
+            val (deformX, deformY) =
+                AlaiElasticity.computeDeformScale(
+                    dx,
+                    dy,
+                    view.width.toFloat(),
+                    view.height.toFloat(),
+                    density,
+                )
+            val progress = (hypot(targetTx, targetTy) / maxStretchPx).coerceIn(0f, 1f)
+            val normDx = dx / dist
+            val normDy = dy / dist
+            lastDragProgress = progress
+            lastAxisBias = (normDx * normDx) - (normDy * normDy)
 
-                lastDragProgress = progress
-                lastAxisBias = axisBias
+            // COS 17 TouchMotionCollector combines press enlarge and deform scale additively.
+            val targetScaleX = (AlaiElasticity.PIN_ENLARGE_SCALE + (deformX - 1f)).coerceIn(0.84f, 1.34f)
+            val targetScaleY = (AlaiElasticity.PIN_ENLARGE_SCALE + (deformY - 1f)).coerceIn(0.84f, 1.34f)
 
-                val baseScale = PRESSED_SCALE + progress * DRAG_PLUMP_GROWTH
-                val stretchDelta = progress * MAX_DRAG_JELLY_STRETCH
-                val targetScaleX =
-                    (baseScale + axisBias * stretchDelta).coerceIn(MIN_DRAG_SCALE, MAX_DRAG_SCALE)
-                val targetScaleY =
-                    (baseScale - axisBias * stretchDelta).coerceIn(MIN_DRAG_SCALE, MAX_DRAG_SCALE)
-                val targetRotation =
-                    (normDx * MAX_DRAG_TILT_DEGREES * progress)
-                        .coerceIn(-MAX_DRAG_TILT_DEGREES, MAX_DRAG_TILT_DEGREES)
-
-                tx.animateToFinalPosition(normDx * dampedDist)
-                ty.animateToFinalPosition(normDy * dampedDist)
-                sx.animateToFinalPosition(targetScaleX)
-                sy.animateToFinalPosition(targetScaleY)
-                rot.animateToFinalPosition(targetRotation)
-            } else if (!wasInside) {
-                if (translationXHolder.value != 0f || tx.isRunning) tx.animateToFinalPosition(0f)
-                if (translationYHolder.value != 0f || ty.isRunning) ty.animateToFinalPosition(0f)
-                sx.animateToFinalPosition(PRESSED_SCALE)
-                sy.animateToFinalPosition(PRESSED_SCALE)
-                if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
-            }
-            view.invalidate()
-        } else if (wasInside) {
-            lastDragProgress = 0f
-            lastAxisBias = 0f
-
-            sx.spring.apply {
-                stiffness = CANCEL_SCALE_STIFFNESS
-                dampingRatio = CANCEL_SCALE_DAMPING
-            }
-            sy.spring.apply {
-                stiffness = CANCEL_SCALE_STIFFNESS
-                dampingRatio = CANCEL_SCALE_DAMPING
-            }
-            tx.spring.apply {
-                stiffness = CANCEL_TRANSLATION_STIFFNESS
-                dampingRatio = CANCEL_TRANSLATION_DAMPING
-            }
-            ty.spring.apply {
-                stiffness = CANCEL_TRANSLATION_STIFFNESS
-                dampingRatio = CANCEL_TRANSLATION_DAMPING
-            }
-            rot.spring.apply {
-                stiffness = CANCEL_ROTATION_STIFFNESS
-                dampingRatio = CANCEL_ROTATION_DAMPING
-            }
-
-            sx.animateToFinalPosition(1f)
-            sy.animateToFinalPosition(1f)
+            tx.animateToFinalPosition(targetTx)
+            ty.animateToFinalPosition(targetTy)
+            sx.animateToFinalPosition(targetScaleX)
+            sy.animateToFinalPosition(targetScaleY)
+            if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
+        } else if (!wasInside) {
             if (translationXHolder.value != 0f || tx.isRunning) tx.animateToFinalPosition(0f)
             if (translationYHolder.value != 0f || ty.isRunning) ty.animateToFinalPosition(0f)
+            sx.animateToFinalPosition(AlaiElasticity.PIN_ENLARGE_SCALE)
+            sy.animateToFinalPosition(AlaiElasticity.PIN_ENLARGE_SCALE)
             if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
-            animateGlowTo(0f, CANCEL_GLOW_OUT_MS, startDelay = 0L)
+        }
+        view.invalidate()
+    }
+
+    private fun clearDragElevation() {
+        if (dragElevationActive) {
+            view.translationZ = 0f
+            dragElevationActive = false
         }
     }
 
     private fun onActionUp(event: MotionEvent, pointerIndex: Int) {
+        fullDragActive = false
+        pressVisualActive = false
+        clearDragElevation()
         val x = event.getX(pointerIndex)
         val y = event.getY(pointerIndex)
         val inside = isPointInView(x, y, touchSlop)
@@ -500,6 +543,9 @@ class NumPadJellyController @JvmOverloads constructor(
     }
 
     private fun onActionCancel() {
+        fullDragActive = false
+        pressVisualActive = false
+        clearDragElevation()
         activePointerId = MotionEvent.INVALID_POINTER_ID
         isPressed = false
         pointerInside = false
@@ -627,97 +673,57 @@ class NumPadJellyController @JvmOverloads constructor(
         val restScale = if (isHovered) HOVER_SCALE else 1f
         val restGlow = if (isHovered) HOVER_GLOW_ALPHA else 0f
 
-        if (clicked) {
-            val directionalImpulse = lastDragProgress * RELEASE_DIRECTIONAL_IMPULSE
+        sx.spring.apply {
+            stiffness = AlaiElasticity.ENLARGE_RELEASE_STIFFNESS
+            dampingRatio = AlaiElasticity.ENLARGE_RELEASE_DAMPING_RATIO
+        }
+        sy.spring.apply {
+            stiffness = AlaiElasticity.ENLARGE_RELEASE_STIFFNESS
+            dampingRatio = AlaiElasticity.ENLARGE_RELEASE_DAMPING_RATIO
+        }
+        tx.spring.apply {
+            stiffness = AlaiElasticity.RELEASE_STIFFNESS
+            dampingRatio = AlaiElasticity.RELEASE_DAMPING_RATIO
+        }
+        ty.spring.apply {
+            stiffness = AlaiElasticity.RELEASE_STIFFNESS
+            dampingRatio = AlaiElasticity.RELEASE_DAMPING_RATIO
+        }
+        rot.spring.apply {
+            stiffness = CANCEL_ROTATION_STIFFNESS
+            dampingRatio = CANCEL_ROTATION_DAMPING
+        }
 
-            sx.cancel()
-            sy.cancel()
-            tx.cancel()
-            ty.cancel()
-            rot.cancel()
+        lastDragProgress = 0f
+        lastAxisBias = 0f
 
-            sx.spring.apply {
-                stiffness = CLICK_RELEASE_SCALE_X_STIFFNESS
-                dampingRatio = CLICK_RELEASE_SCALE_X_DAMPING
-            }
-            sy.spring.apply {
-                stiffness = CLICK_RELEASE_SCALE_Y_STIFFNESS
-                dampingRatio = CLICK_RELEASE_SCALE_Y_DAMPING
-            }
-            tx.spring.apply {
-                stiffness = CLICK_RELEASE_TRANSLATION_STIFFNESS
-                dampingRatio = CLICK_RELEASE_TRANSLATION_DAMPING
-            }
-            ty.spring.apply {
-                stiffness = CLICK_RELEASE_TRANSLATION_STIFFNESS
-                dampingRatio = CLICK_RELEASE_TRANSLATION_DAMPING
-            }
-            rot.spring.apply {
-                stiffness = CLICK_RELEASE_ROTATION_STIFFNESS
-                dampingRatio = CLICK_RELEASE_ROTATION_DAMPING
-            }
+        animateGlowTo(restGlow, if (clicked) CLICK_GLOW_OUT_MS else CANCEL_GLOW_OUT_MS, startDelay = 0L)
 
-            sx.setStartValue(scaleXHolder.value)
-            sy.setStartValue(scaleYHolder.value)
-            tx.setStartValue(translationXHolder.value)
-            ty.setStartValue(translationYHolder.value)
-            rot.setStartValue(rotationHolder.value)
+        if (scaleXHolder.value != restScale || sx.isRunning) sx.animateToFinalPosition(restScale)
+        if (scaleYHolder.value != restScale || sy.isRunning) sy.animateToFinalPosition(restScale)
+        if (translationXHolder.value != 0f || tx.isRunning) tx.animateToFinalPosition(0f)
+        if (translationYHolder.value != 0f || ty.isRunning) ty.animateToFinalPosition(0f)
+        if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
+    }
 
-            sx.setStartVelocity(CLICK_RELEASE_SCALE_X_VELOCITY - lastAxisBias * directionalImpulse)
-            sy.setStartVelocity(CLICK_RELEASE_SCALE_Y_VELOCITY + lastAxisBias * directionalImpulse)
-            val needsVerticalPop = lastDragProgress < 0.15f
-            if (needsVerticalPop) {
-                ty.setStartVelocity(clickPopVelocityPx)
-            }
-
-            glowAlpha = max(glowAlpha, MIN_CLICK_FLASH_GLOW)
+    private fun clearGlow() {
+        val hadGlow = glowAnimator.isRunning || glowAlpha != 0f || glowTarget != 0f
+        glowAnimator.cancel()
+        glowTarget = 0f
+        glowAlpha = 0f
+        if (hadGlow) {
             view.invalidate()
-            animateGlowTo(restGlow, CLICK_GLOW_OUT_MS, startDelay = CLICK_GLOW_HOLD_MS)
-
-            lastDragProgress = 0f
-            lastAxisBias = 0f
-
-            sx.animateToFinalPosition(restScale)
-            sy.animateToFinalPosition(restScale)
-            if (translationXHolder.value != 0f) tx.animateToFinalPosition(0f)
-            if (needsVerticalPop || translationYHolder.value != 0f) ty.animateToFinalPosition(0f)
-            if (rotationHolder.value != 0f) rot.animateToFinalPosition(0f)
-        } else {
-            sx.spring.apply {
-                stiffness = CANCEL_SCALE_STIFFNESS
-                dampingRatio = CANCEL_SCALE_DAMPING
-            }
-            sy.spring.apply {
-                stiffness = CANCEL_SCALE_STIFFNESS
-                dampingRatio = CANCEL_SCALE_DAMPING
-            }
-            tx.spring.apply {
-                stiffness = CANCEL_TRANSLATION_STIFFNESS
-                dampingRatio = CANCEL_TRANSLATION_DAMPING
-            }
-            ty.spring.apply {
-                stiffness = CANCEL_TRANSLATION_STIFFNESS
-                dampingRatio = CANCEL_TRANSLATION_DAMPING
-            }
-            rot.spring.apply {
-                stiffness = CANCEL_ROTATION_STIFFNESS
-                dampingRatio = CANCEL_ROTATION_DAMPING
-            }
-
-            lastDragProgress = 0f
-            lastAxisBias = 0f
-
-            animateGlowTo(restGlow, CANCEL_GLOW_OUT_MS, startDelay = 0L)
-
-            if (scaleXHolder.value != restScale || sx.isRunning) sx.animateToFinalPosition(restScale)
-            if (scaleYHolder.value != restScale || sy.isRunning) sy.animateToFinalPosition(restScale)
-            if (translationXHolder.value != 0f || tx.isRunning) tx.animateToFinalPosition(0f)
-            if (translationYHolder.value != 0f || ty.isRunning) ty.animateToFinalPosition(0f)
-            if (rotationHolder.value != 0f || rot.isRunning) rot.animateToFinalPosition(0f)
         }
     }
 
     private fun animateGlowTo(target: Float, durationMs: Long, startDelay: Long) {
+        if (!blurAttached) {
+            blurActive = isSystemBlurActive(view.context)
+        }
+        if (!blurActive) {
+            clearGlow()
+            return
+        }
         if (!ValueAnimator.areAnimatorsEnabled()) {
             glowAnimator.cancel()
             glowTarget = target
@@ -882,6 +888,8 @@ class NumPadJellyController @JvmOverloads constructor(
         private val FILL_GRADIENT_STOPS = floatArrayOf(0f, 0.58f, 1f)
         private val RIM_GRADIENT_STOPS = floatArrayOf(0f, 0.62f, 1f)
 
+        private const val ALAI_PIN_ENLARGE_SCALE = 1.12f
+        private const val ALAI_PIN_RUBBER_CURVE_RATIO = 0.22f
         private const val PRESSED_SCALE = 0.90f
         private const val PRESS_SCALE_STIFFNESS = 780f
         private const val PRESS_SCALE_DAMPING = 0.68f
@@ -938,19 +946,19 @@ class NumPadJellyController @JvmOverloads constructor(
 
         private const val HOVER_GLOW_ALPHA = 0.72f
         private const val MIN_CLICK_FLASH_GLOW = 0.85f
-        private const val DARK_SURFACE_FILL_ALPHA = 0.24f
-        private const val DARK_SURFACE_RIM_ALPHA = 0.44f
-        private const val LIGHT_SURFACE_FILL_ALPHA = 0.28f
-        private const val LIGHT_SURFACE_RIM_ALPHA = 0.46f
+        private const val DARK_SURFACE_FILL_ALPHA = 0.14f
+        private const val DARK_SURFACE_RIM_ALPHA = 0.34f
+        private const val LIGHT_SURFACE_FILL_ALPHA = 0.16f
+        private const val LIGHT_SURFACE_RIM_ALPHA = 0.36f
 
         private const val RIM_STROKE_DP = 1.25f
         private const val SPOTLIGHT_RADIUS_RATIO = 0.88f
         private const val RIM_RADIUS_RATIO = 0.95f
 
-        private const val PRESS_GLOW_IN_MS = 50L
-        private const val CLICK_GLOW_HOLD_MS = 24L
-        private const val CLICK_GLOW_OUT_MS = 260L
-        private const val CANCEL_GLOW_OUT_MS = 180L
+        private const val PRESS_GLOW_IN_MS = 160L
+        private const val CLICK_GLOW_HOLD_MS = 0L
+        private const val CLICK_GLOW_OUT_MS = 240L
+        private const val CANCEL_GLOW_OUT_MS = 200L
         private const val HOVER_GLOW_IN_MS = 120L
         private const val HOVER_GLOW_OUT_MS = 190L
     }

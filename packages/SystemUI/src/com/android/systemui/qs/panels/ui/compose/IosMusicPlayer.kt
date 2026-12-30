@@ -93,6 +93,7 @@ import com.android.settingslib.media.MediaOutputConstants
 
 import com.android.systemui.ActivityIntentHelper
 import com.android.systemui.Dependency
+import com.android.systemui.common.ui.elasticity.alaiPressScale
 import com.android.systemui.media.dialog.MediaOutputDialogReceiver
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.composefragment.LocalQsPanelVisible
@@ -311,7 +312,9 @@ private fun IosMusicPlayerContent(
             // ---- Top row: album art thumbnail + track info + output picker ----
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.combinedClickable(
+                modifier = Modifier
+                    .alaiPressScale()
+                    .combinedClickable(
                     enabled = hasMedia,
                     onClick = { showExpandedPopup = true },
                     onLongClick = ::launchSessionApp,

@@ -100,6 +100,7 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
     private float mTranslation = 0;
 
     private boolean mMenuRowIntercepting;
+    private boolean mSuppressSwipeForCurrentTouch;
     private final long mLongPressTimeout;
     private boolean mLongPressSent;
     private final float[] mDownLocation = new float[2];
@@ -317,6 +318,14 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
         mHandler.removeCallbacks(mPerformLongPress);
     }
 
+    /**
+     * Returns true if horizontal swipe-to-dismiss should be suppressed for the touch starting
+     * at {@code ev} on {@code view} (e.g. bottom SpotLight glide strip on notification cards).
+     */
+    protected boolean shouldSuppressSwipeForTouch(View view, MotionEvent ev) {
+        return false;
+    }
+
     @Override
     public boolean onInterceptTouchEvent(final MotionEvent ev) {
         if (mTouchedView instanceof ExpandableNotificationRow) {
@@ -333,12 +342,14 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
                 mIsSwiping = false;
                 mSnappingChild = false;
                 mLongPressSent = false;
+                mSuppressSwipeForCurrentTouch = false;
                 mCallback.onLongPressSent(null);
                 mVelocityTracker.clear();
                 cancelLongPress();
                 mTouchedView = mCallback.getChildAtPosition(ev);
 
                 if (mTouchedView != null) {
+                    mSuppressSwipeForCurrentTouch = shouldSuppressSwipeForTouch(mTouchedView, ev);
                     cancelSnapbackAnimation(mTouchedView);
                     onDownUpdate(mTouchedView, ev);
                     mCanCurrViewBeDimissed = mCallback.canChildBeDismissed(mTouchedView);
@@ -366,17 +377,21 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
                             : mPagingTouchSlop;
                     if (Math.abs(delta) > pagingTouchSlop
                             && Math.abs(delta) > Math.abs(deltaPerpendicular)) {
-                        if (mTouchedView instanceof ExpandableNotificationRow row) {
-                            mTouchedView = mCallback.getSwipeTarget(row);
+                        if (mSuppressSwipeForCurrentTouch) {
+                            cancelLongPress();
+                        } else {
+                            if (mTouchedView instanceof ExpandableNotificationRow row) {
+                                mTouchedView = mCallback.getSwipeTarget(row);
+                            }
+                            if (mCallback.canChildBeDragged(mTouchedView)) {
+                                mIsSwiping = true;
+                                mCallback.setMagneticAndRoundableTargets(mTouchedView);
+                                mCallback.onBeginDrag(mTouchedView);
+                                mInitialTouchPos = getPos(ev);
+                                mTranslation = getTranslation(mTouchedView);
+                            }
+                            cancelLongPress();
                         }
-                        if (mCallback.canChildBeDragged(mTouchedView)) {
-                            mIsSwiping = true;
-                            mCallback.setMagneticAndRoundableTargets(mTouchedView);
-                            mCallback.onBeginDrag(mTouchedView);
-                            mInitialTouchPos = getPos(ev);
-                            mTranslation = getTranslation(mTouchedView);
-                        }
-                        cancelLongPress();
                     } else if (ev.getClassification() == MotionEvent.CLASSIFICATION_DEEP_PRESS
                                     && mHandler.hasCallbacks(mPerformLongPress)) {
                         // Accelerate the long press signal.
@@ -390,6 +405,7 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
             case MotionEvent.ACTION_CANCEL:
                 final boolean captured = (mIsSwiping || mLongPressSent || mMenuRowIntercepting);
                 mLongPressSent = false;
+                mSuppressSwipeForCurrentTouch = false;
                 mCallback.onLongPressSent(null);
                 mMenuRowIntercepting = false;
                 resetSwipeState();
@@ -688,6 +704,13 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        if (mSuppressSwipeForCurrentTouch) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                    || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                mSuppressSwipeForCurrentTouch = false;
+            }
+            return false;
+        }
         if (!mIsSwiping && !mMenuRowIntercepting && !mLongPressSent) {
             View childAtPosition = mCallback.getChildAtPosition(ev);
             if (childAtPosition != null) {
@@ -695,7 +718,7 @@ public class SwipeHelper implements Gefingerpoken, Dumpable {
                 // even if nobody else wants the touch event.
                 mTouchedView = childAtPosition;
                 onInterceptTouchEvent(ev);
-                return true;
+                return !mSuppressSwipeForCurrentTouch;
             } else {
                 // We are not doing anything, make sure the long press callback
                 // is not still ticking like a bomb waiting to go off.

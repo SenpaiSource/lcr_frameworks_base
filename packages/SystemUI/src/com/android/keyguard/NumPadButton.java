@@ -144,6 +144,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        mJellyController.onAttachedToWindow();
         mTouchIllumination.onAttachedToWindow();
     }
 
@@ -180,7 +181,7 @@ public class NumPadButton extends AlphaOptimizedImageButton
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        mJellyController.reset();
+        mJellyController.onDetachedFromWindow();
         mTouchIllumination.onDetachedFromWindow();
         if (mAnimator != null) {
             mAnimator.reset();

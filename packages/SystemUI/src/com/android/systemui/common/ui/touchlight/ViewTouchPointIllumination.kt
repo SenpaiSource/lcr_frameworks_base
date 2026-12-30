@@ -33,15 +33,17 @@ class ViewTouchPointIllumination(
     private val customization = AxBlurCustomization.getInstance(hostView.context)
     private val blurListener = Runnable {
         blurActive = isSystemBlurActive(hostView.context)
-        if (!blurActive && (progress > 0f || isPressed)) {
+        if (!blurActive && (pointerDown || progress > 0f || isPressed)) {
             reset()
         }
     }
 
     private var blurActive: Boolean = false
     private var attached: Boolean = false
+    private var pointerDown: Boolean = false
     private var isPressed: Boolean = false
     private var isExtinguishing: Boolean = false
+    private var intensityScale: Float = 1f
 
     private var progress: Float = 0f
     private var progressVelocity: Float = 0f
@@ -57,9 +59,16 @@ class ViewTouchPointIllumination(
     private val clipPath = Path()
     private val boundsRect = RectF()
 
+    fun setIntensityScale(scale: Float) {
+        intensityScale = scale.coerceIn(0f, 2f)
+    }
+
+    fun isActive(): Boolean = blurActive && (pointerDown || isPressed || progress > 0.001f)
+
     fun onAttachedToWindow() {
         if (attached) return
         attached = true
+        blurActive = isSystemBlurActive(hostView.context)
         customization.addListener(blurListener)
     }
 
@@ -72,6 +81,7 @@ class ViewTouchPointIllumination(
     }
 
     fun reset() {
+        pointerDown = false
         isPressed = false
         isExtinguishing = false
         progress = 0f
@@ -82,13 +92,104 @@ class ViewTouchPointIllumination(
         hostView.invalidate()
     }
 
+    fun cancel() {
+        pointerDown = false
+        if (isPressed) {
+            isPressed = false
+            isExtinguishing = true
+            lastFrameMs = SystemClock.uptimeMillis()
+            hostView.postInvalidateOnAnimation()
+        }
+    }
+
+    fun onLocalTouchEvent(
+        actionMasked: Int,
+        x: Float,
+        y: Float,
+        boundsWidth: Float,
+        boundsHeight: Float,
+    ) {
+        if (!attached) {
+            blurActive = isSystemBlurActive(hostView.context)
+        }
+        if (!blurActive) return
+        when (actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                pointerDown = true
+                isPressed = true
+                isExtinguishing = false
+                lightX = x
+                lightY = y
+                targetX = x
+                targetY = y
+                lightXVelocity = 0f
+                lightYVelocity = 0f
+                lastFrameMs = SystemClock.uptimeMillis()
+                hostView.postInvalidateOnAnimation()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!pointerDown) return
+                val inside = x >= 0f && y >= 0f && x <= boundsWidth && y <= boundsHeight
+                if (!inside) {
+                    if (isPressed) {
+                        isPressed = false
+                        isExtinguishing = true
+                        lastFrameMs = SystemClock.uptimeMillis()
+                        hostView.postInvalidateOnAnimation()
+                    }
+                    return
+                }
+                if (!isPressed) {
+                    isPressed = true
+                    isExtinguishing = false
+                    lastFrameMs = SystemClock.uptimeMillis()
+                }
+                targetX = x
+                targetY = y
+                hostView.postInvalidateOnAnimation()
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                val wasDown = pointerDown
+                pointerDown = false
+                if (wasDown && x >= 0f && y >= 0f && x <= boundsWidth && y <= boundsHeight) {
+                    targetX = x
+                    targetY = y
+                }
+                if (isPressed) {
+                    isPressed = false
+                    isExtinguishing = true
+                    lastFrameMs = SystemClock.uptimeMillis()
+                    hostView.postInvalidateOnAnimation()
+                }
+            }
+        }
+    }
+
     fun onTouchEvent(event: MotionEvent) {
+        onTouchEvent(event, 0f, 0f, hostView.width.toFloat(), hostView.height.toFloat())
+    }
+
+    /**
+     * Tracks touch inside explicit bounds matching COS 17 rg1.java:175-187 — smoothly extinguishes
+     * when the pointer slides out of bounds and re-ignites if it re-enters while still held.
+     */
+    fun onTouchEvent(
+        event: MotionEvent,
+        boundsLeft: Float,
+        boundsTop: Float,
+        boundsRight: Float,
+        boundsBottom: Float,
+    ) {
         if (!attached) {
             blurActive = isSystemBlurActive(hostView.context)
         }
         if (!blurActive) return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                pointerDown = true
                 isPressed = true
                 isExtinguishing = false
                 lightX = event.x
@@ -101,14 +202,38 @@ class ViewTouchPointIllumination(
                 hostView.postInvalidateOnAnimation()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (isPressed) {
-                    targetX = event.x
-                    targetY = event.y
-                    hostView.postInvalidateOnAnimation()
+                if (!pointerDown) return
+                val hasBounds = boundsRight > boundsLeft && boundsBottom > boundsTop
+                val inside =
+                    !hasBounds ||
+                        (event.x >= boundsLeft && event.x <= boundsRight &&
+                            event.y >= boundsTop && event.y <= boundsBottom)
+                if (!inside) {
+                    if (isPressed) {
+                        isPressed = false
+                        isExtinguishing = true
+                        lastFrameMs = SystemClock.uptimeMillis()
+                        hostView.postInvalidateOnAnimation()
+                    }
+                    return
                 }
+                if (!isPressed) {
+                    isPressed = true
+                    isExtinguishing = false
+                    lastFrameMs = SystemClock.uptimeMillis()
+                }
+                val historySize = event.historySize
+                for (i in 0 until historySize) {
+                    targetX = event.getHistoricalX(i)
+                    targetY = event.getHistoricalY(i)
+                }
+                targetX = event.x
+                targetY = event.y
+                hostView.postInvalidateOnAnimation()
             }
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_CANCEL -> {
+                pointerDown = false
                 if (isPressed) {
                     isPressed = false
                     isExtinguishing = true
@@ -205,7 +330,8 @@ class ViewTouchPointIllumination(
     ) {
         val params = preset.resolve(isDarkTheme(hostView.context))
         val intensity =
-            params.startIntensity + (params.endIntensity - params.startIntensity) * progress
+            (params.startIntensity + (params.endIntensity - params.startIntensity) * progress) *
+                intensityScale
         var radius = params.startRadius + (params.endRadius - params.startRadius) * progress
         if (isExtinguishing) {
             radius += (1.0f - progress) * (params.endRadius * 2.0f)
@@ -272,7 +398,7 @@ class ViewTouchPointIllumination(
     }
 
     companion object {
-        // Alai SpotLight spring omegas: omega = 2 * pi / response
+        // COS 17 COUISpotLightEffect spring omegas aligned with Compose TouchPointIllumination
         private const val GLOW_APPEAR_OMEGA = (2.0 * PI / 0.15).toFloat()
         private const val GLOW_EXTINGUISH_OMEGA = (2.0 * PI / 0.40).toFloat()
         private const val FOLLOW_OMEGA = (2.0 * PI / 0.12).toFloat()

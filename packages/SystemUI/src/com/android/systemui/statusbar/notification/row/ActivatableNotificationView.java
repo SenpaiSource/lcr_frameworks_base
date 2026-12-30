@@ -29,7 +29,9 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Path;
 import android.graphics.Point;
+import android.graphics.Rect;
 import android.util.AttributeSet;
 import android.util.IndentingPrintWriter;
 import android.util.MathUtils;
@@ -46,6 +48,8 @@ import com.android.internal.jank.InteractionJankMonitor.Configuration;
 import com.android.systemui.Flags;
 import com.android.systemui.Gefingerpoken;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.common.ui.touchlight.SpotLightPreset;
+import com.android.systemui.common.ui.touchlight.ViewTouchPointIllumination;
 import com.android.systemui.res.R;
 import com.android.systemui.shade.TouchLogger;
 import com.android.systemui.statusbar.NotificationShelf;
@@ -104,6 +108,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     private Interpolator mCurrentAppearInterpolator;
     protected NotificationBackgroundView mBackgroundNormal;
+    private final ViewTouchPointIllumination mSpotLight;
+    private final Rect mSpotLightBounds = new Rect();
+    private final float[] mSpotLightRadii = new float[8];
     private float mAnimationTranslationY;
     private boolean mDrawingAppearAnimation;
     private ValueAnimator mAppearAnimator;
@@ -160,6 +167,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         super(context, attrs);
         setClipChildren(false);
         setClipToPadding(false);
+        mSpotLight = new ViewTouchPointIllumination(this, SpotLightPreset.NOTIFICATION_CARD);
         updateColors();
     }
 
@@ -944,6 +952,33 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
             canvas.translate(0, mAppearAnimationTranslation);
         }
         super.dispatchDraw(canvas);
+        if (mBackgroundNormal != null
+                && mBackgroundNormal.getVisibility() == VISIBLE
+                && mSpotLight.isActive()
+                && mBackgroundNormal.fillSpotLightBoundsAndRadii(
+                        mSpotLightBounds, mSpotLightRadii)) {
+            Path cutout = mBackgroundNormal.getDismissCutoutPathForSpotLight();
+            if (cutout != null) {
+                int save = canvas.save();
+                canvas.clipPath(cutout);
+                mSpotLight.draw(
+                        canvas,
+                        mSpotLightBounds.left,
+                        mSpotLightBounds.top,
+                        mSpotLightBounds.right,
+                        mSpotLightBounds.bottom,
+                        mSpotLightRadii);
+                canvas.restoreToCount(save);
+            } else {
+                mSpotLight.draw(
+                        canvas,
+                        mSpotLightBounds.left,
+                        mSpotLightBounds.top,
+                        mSpotLightBounds.right,
+                        mSpotLightBounds.bottom,
+                        mSpotLightRadii);
+            }
+        }
         if (mDrawingAppearAnimation) {
             canvas.restore();
         }
@@ -1013,6 +1048,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
             return;
         }
         mOnKeyguard = onKeyguard;
+        mSpotLight.setIntensityScale(mOnKeyguard ? 0.72f : 1.0f);
         mBackgroundNormal.setOnKeyguard(mOnKeyguard);
         updateCosTileBackground();
         updateBackgroundEffects();
@@ -1032,6 +1068,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        mSpotLight.setIntensityScale(mOnKeyguard ? 0.72f : 1.0f);
+        mSpotLight.onAttachedToWindow();
         NotificationRowSettingsCache settings = NotificationRowSettingsCache.get(mContext);
         settings.addListener(mSettingsListener);
         if (mCosTileBackgroundEnabled != settings.isCosTileBackgroundEnabled()
@@ -1043,6 +1081,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     @Override
     protected void onDetachedFromWindow() {
+        mSpotLight.onDetachedFromWindow();
         super.onDetachedFromWindow();
 
         NotificationRowSettingsCache.get(mContext).removeListener(mSettingsListener);
@@ -1055,11 +1094,16 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         }
     }
 
+    public void onSpotLightTouchEvent(int actionMasked, float localX, float localY) {
+        mSpotLight.onLocalTouchEvent(actionMasked, localX, localY, getWidth(), getActualHeight());
+    }
+
+    public void cancelSpotLight() {
+        mSpotLight.cancel();
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (mBackgroundNormal != null) {
-            mBackgroundNormal.onTouchEventForIllumination(ev);
-        }
         return TouchLogger.logDispatchTouch(
                 getClass().getSimpleName(), ev, super.dispatchTouchEvent(ev));
     }

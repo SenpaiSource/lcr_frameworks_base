@@ -161,6 +161,8 @@ enum class SpotLightPreset {
     TRANSLUCENT_MEDIUM,
     /** Large notification cards (TYPE_TRANSLUCENT_LARGE_1) */
     TRANSLUCENT_LARGE,
+    /** Shade/keyguard notification cards (COS 17 TYPE_TRANSPARENT_MEDIUM_1 light-wrapped) */
+    NOTIFICATION_CARD,
     /** Status bar / Now Bar capsule pills (TYPE_CAPSULE_2) */
     CAPSULE,
     /** Lockscreen PIN keypad circular buttons (TYPE_CIRCLE_1) */
@@ -172,6 +174,7 @@ enum class SpotLightPreset {
             TRANSLUCENT_SMALL -> if (isDark) SMALL_DARK else SMALL_LIGHT
             TRANSLUCENT_MEDIUM -> if (isDark) MEDIUM_DARK else MEDIUM_LIGHT
             TRANSLUCENT_LARGE -> if (isDark) LARGE_DARK else LARGE_LIGHT
+            NOTIFICATION_CARD -> if (isDark) NOTIFICATION_CARD_DARK else NOTIFICATION_CARD_LIGHT
             CAPSULE -> if (isDark) CAPSULE_DARK else CAPSULE_LIGHT
             CIRCLE -> CIRCLE_BOTH
         }
@@ -181,8 +184,10 @@ enum class SpotLightPreset {
         private val SMALL_LIGHT = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.4f, 100.0f, 500.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
         private val MEDIUM_DARK = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.3f, 100.0f, 500.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
         private val MEDIUM_LIGHT = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.4f, 100.0f, 500.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
-        private val LARGE_DARK = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.1f, 100.0f, 800.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
+        private val LARGE_DARK = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.25f, 100.0f, 800.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
         private val LARGE_LIGHT = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.6f, 100.0f, 800.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
+        private val NOTIFICATION_CARD_DARK = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.65f, 100.0f, 500.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
+        private val NOTIFICATION_CARD_LIGHT = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 0.70f, 100.0f, 500.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.08f)
         private val CAPSULE_DARK = SpotLightParams(AndroidBlendMode.PLUS, 0.0f, 0.15f, 100.0f, 500.0f, 200.0f, 0.4f, 0.4f, 0.0f, 0.1f)
         private val CAPSULE_LIGHT = SpotLightParams(AndroidBlendMode.OVERLAY, 0.0f, 1.0f, 100.0f, 500.0f, 200.0f, 0.4f, 0.4f, 1.0f, 0.3f)
         private val CIRCLE_BOTH = SpotLightParams(AndroidBlendMode.PLUS, 0.0f, 0.2f, 100.0f, 600.0f, 200.0f, 0.1f, 0.5f, 0.0f, 0.0f)
@@ -213,7 +218,7 @@ internal fun isDarkTheme(context: Context): Boolean =
 fun rememberSystemBlurActive(): Boolean {
     val context = LocalContext.current
     val customization = remember(context) { AxBlurCustomization.getInstance(context) }
-    var active by remember(customization) { mutableStateOf(false) }
+    var active by remember(customization, context) { mutableStateOf(isSystemBlurActive(context)) }
     DisposableEffect(customization, context) {
         val listener = Runnable { active = isSystemBlurActive(context) }
         customization.addListener(listener)
@@ -249,16 +254,26 @@ fun Modifier.touchPointIllumination(
 
     return this
         .pointerInput(state) {
+            val touchSlop = viewConfiguration.touchSlop
             awaitPointerEventScope {
                 var activePointerId = -1L
+                var downPos = Offset.Zero
+                var cancelledUntilUp = false
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val changes = event.changes
+                        if (cancelledUntilUp) {
+                            if (changes.none { it.pressed }) {
+                                cancelledUntilUp = false
+                            }
+                            continue
+                        }
                         if (activePointerId == -1L) {
                             val down = changes.firstOrNull { it.pressed }
                             if (down != null) {
                                 activePointerId = down.id.value
+                                downPos = down.position
                                 state.onDown(down.position, scope)
                             }
                         } else {
@@ -268,6 +283,23 @@ fun Modifier.touchPointIllumination(
                                 state.onUp(scope)
                             } else {
                                 state.onMove(tracked.position, scope)
+                                val mainEvent = awaitPointerEvent(PointerEventPass.Main)
+                                val mainTracked =
+                                    mainEvent.changes.firstOrNull { it.id.value == activePointerId }
+                                val dx = tracked.position.x - downPos.x
+                                val dy = tracked.position.y - downPos.y
+                                val parentHijacked =
+                                    mainTracked == null ||
+                                        !mainTracked.pressed ||
+                                        (mainTracked.isConsumed &&
+                                            kotlin.math.hypot(dx, dy) > touchSlop)
+                                if (parentHijacked) {
+                                    activePointerId = -1L
+                                    if (mainEvent.changes.any { it.pressed }) {
+                                        cancelledUntilUp = true
+                                    }
+                                    state.onUp(scope)
+                                }
                             }
                         }
                     }

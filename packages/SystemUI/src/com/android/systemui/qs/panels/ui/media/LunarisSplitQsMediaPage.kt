@@ -97,6 +97,7 @@ import com.android.systemui.common.shared.model.Icon as IconModel
 import com.android.systemui.common.shared.model.asImageBitmap
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.PagerDots
+import com.android.systemui.common.ui.elasticity.alaiPressScale
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.media.dialog.MediaOutputDialogReceiver
@@ -276,6 +277,7 @@ private fun SplitQsMediaCard(
         Box(
             modifier =
                 Modifier.fillMaxSize()
+                    .alaiPressScale()
                     .lunarisQsRim(rim, shape)
                     .lunarisQsCosTileBorder(
                         shape = shape,

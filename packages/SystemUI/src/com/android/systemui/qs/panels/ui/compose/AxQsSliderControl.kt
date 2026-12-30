@@ -131,6 +131,7 @@ import com.android.systemui.brightness.domain.model.GammaBrightness
 import com.android.systemui.brightness.ui.viewmodel.BrightnessSliderViewModel
 import com.android.systemui.brightness.ui.viewmodel.Drag
 import com.android.systemui.common.ui.compose.Icon as SystemUiIcon
+import com.android.systemui.common.ui.elasticity.alaiSliderOverscroll
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.haptics.slider.SeekableSliderTrackerConfig
 import com.android.systemui.haptics.slider.SliderHapticFeedbackConfig
@@ -387,11 +388,17 @@ internal fun AxQsSlider(
         if (tileBgGradient.enabled) tileBgGradient.contentColor
         else MaterialTheme.colorScheme.onSurface
     val sliderModifier =
-        modifier.lunarisSliderLongPress(
-            vertical = vertical,
-            sliderStyle = sliderStyle,
-            onLongPress = onLongPress.takeIf { enabled },
-        )
+        modifier
+            .alaiSliderOverscroll(
+                value = value,
+                valueRange = valueRange,
+                vertical = vertical,
+            )
+            .lunarisSliderLongPress(
+                vertical = vertical,
+                sliderStyle = sliderStyle,
+                onLongPress = onLongPress.takeIf { enabled },
+            )
     val sliderScale = sliderHeight / AxSliderTrackHeight
     val fraction = axQsSliderPercentage(value, valueRange) / 100f
     val fluidAnimation = LocalFluidSliderAnimation.current

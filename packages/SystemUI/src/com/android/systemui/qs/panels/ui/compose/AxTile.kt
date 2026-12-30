@@ -81,6 +81,8 @@ import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.mechanics.compose.modifier.verticalFadeContentReveal
 import com.android.mechanics.compose.modifier.verticalTactileSurfaceReveal
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.common.ui.elasticity.alaiPressScale
+import com.android.systemui.common.ui.elasticity.rememberAlaiElasticityEnabled
 import com.android.systemui.qs.composefragment.mist.LocalBlurEnabled
 import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.qs.panels.shared.model.AxQsSpan
@@ -179,6 +181,7 @@ fun ContentScope.AxTile(
             )
         val view = LocalView.current
         val hapticEnabled = LocalAxTileHaptic.current
+        val elasticityEnabled = rememberAlaiElasticityEnabled()
 
         val rim =
             lunarisQsRim(uiState.visualState != STATE_UNAVAILABLE && inactiveBackgroundColor == null)
@@ -297,10 +300,16 @@ fun ContentScope.AxTile(
                 modifier
                     .then(surfaceRevealModifier)
                     .fillMaxWidth()
-                    .lunarisTilePressAnimation(
-                        interactionSource = pressInteractionSource,
-                        secondaryInteractionSource = toggleInteractionSource,
-                        enabled = isClickable,
+                    .then(
+                        if (elasticityEnabled) {
+                            Modifier.alaiPressScale(enabled = true)
+                        } else {
+                            Modifier.lunarisTilePressAnimation(
+                                interactionSource = pressInteractionSource,
+                                secondaryInteractionSource = toggleInteractionSource,
+                                enabled = isClickable,
+                            )
+                        }
                     )
                     .thenIf(currentBounceableInfo != null) {
                         Modifier.bounceable(
