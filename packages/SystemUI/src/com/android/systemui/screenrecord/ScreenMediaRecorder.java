@@ -259,21 +259,31 @@ public class ScreenMediaRecorder {
                 targetHeight, refreshRate);
         int resRatio = mLowQuality ? LOW_VIDEO_FRAME_RATE_TO_RESOLUTION_RATIO
                 : VIDEO_FRAME_RATE_TO_RESOLUTION_RATIO;
-        int vidBitRate = (int) (videoParameters.bitrate(resRatio) * mBitrateMultiplier);
+        int vidBitRate = (int) Math.min(
+                (long) ((double) videoParameters.bitrate(resRatio) * mBitrateMultiplier),
+                Integer.MAX_VALUE);
         long maxFilesize = mFileSizeBytes > 0 ? mFileSizeBytes
                 : (mLongerDuration ? MAX_FILESIZE_BYTES_LONGER : MAX_FILESIZE_BYTES);
         if (!mHEVC) {
+            int defaultLevel = mLowQuality ? MediaCodecInfo.CodecProfileLevel.AVCLevel32
+                    : getAvcProfileLevelCodeByName(mAvcProfileLevel);
+            int profile = MediaCodecInfo.CodecProfileLevel.AVCProfileMain;
+            int level = selectAvcLevel(
+                    videoParameters.mWidth, videoParameters.mHeight,
+                    videoParameters.mRefreshRate, vidBitRate,
+                    defaultLevel, profile, videoParameters.mProfileLevels);
             mMediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
-            mMediaRecorder.setVideoEncodingProfileLevel(
-                    MediaCodecInfo.CodecProfileLevel.AVCProfileMain,
-                    mLowQuality ? MediaCodecInfo.CodecProfileLevel.AVCLevel32
-                            : getAvcProfileLevelCodeByName(mAvcProfileLevel));
+            mMediaRecorder.setVideoEncodingProfileLevel(profile, level);
         } else {
+            int defaultLevel = mLowQuality ? MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel31
+                    : MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel41;
+            int profile = MediaCodecInfo.CodecProfileLevel.HEVCProfileMain;
+            int level = selectHevcHighTierLevel(
+                    videoParameters.mWidth, videoParameters.mHeight,
+                    videoParameters.mRefreshRate, vidBitRate,
+                    defaultLevel, profile, videoParameters.mProfileLevels);
             mMediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.HEVC);
-            mMediaRecorder.setVideoEncodingProfileLevel(
-                    MediaCodecInfo.CodecProfileLevel.HEVCProfileMain,
-                    mLowQuality ? MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel31
-                            : MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel41);
+            mMediaRecorder.setVideoEncodingProfileLevel(profile, level);
         }
         mMediaRecorder.setVideoSize(videoParameters.mWidth, videoParameters.mHeight);
         mMediaRecorder.setVideoFrameRate(videoParameters.mRefreshRate);
@@ -341,6 +351,131 @@ public class ScreenMediaRecorder {
         }
     }
 
+    private int selectAvcLevel(int width, int height, int frameRate, int bitRate,
+            int defaultLevel, int profile, MediaCodecInfo.CodecProfileLevel[] profileLevels) {
+        long fs = (long) ((width + 15) / 16) * ((height + 15) / 16);
+        long mbps = fs * frameRate;
+        int[] levels = {
+                MediaCodecInfo.CodecProfileLevel.AVCLevel3,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel31,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel32,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel4,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel41,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel42,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel5,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel51,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel52,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel6,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel61,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel62,
+        };
+        long[] maxFs = {
+                1620, 3600, 5120, 8192, 8192, 8704,
+                22080, 36864, 36864, 139264, 139264, 139264,
+        };
+        long[] maxMbps = {
+                40500, 108000, 216000, 245760, 245760, 522240,
+                589824, 983040, 2073600, 4177920, 8355840, 16711680,
+        };
+        long[] maxBr = {
+                10_000_000L, 14_000_000L, 20_000_000L, 20_000_000L,
+                50_000_000L, 50_000_000L, 135_000_000L, 240_000_000L,
+                240_000_000L, 240_000_000L, 480_000_000L, 800_000_000L,
+        };
+        return selectSupportedLevel(
+                levels, maxFs, maxMbps, maxBr, fs, mbps, bitRate,
+                defaultLevel, profile, /* tierMask= */ 0, profileLevels);
+    }
+
+    private static final int HEVC_HIGH_TIER_LEVELS =
+            MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel1
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel2
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel21
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel3
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel31
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel4
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel41
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel5
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel51
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel52
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel6
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel61
+                    | MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel62;
+
+    private int selectHevcHighTierLevel(int width, int height, int frameRate, int bitRate,
+            int defaultLevel, int profile, MediaCodecInfo.CodecProfileLevel[] profileLevels) {
+        long fs = (long) width * height;
+        long sampleRate = fs * frameRate;
+        int[] levels = {
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel31,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel4,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel41,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel5,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel51,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel52,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel6,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel61,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel62,
+        };
+        long[] maxFs = {
+                983040L, 2228224L, 2228224L,
+                8912896L, 8912896L, 8912896L,
+                35651584L, 35651584L, 35651584L,
+        };
+        long[] maxSampleRate = {
+                33_177_600L, 66_846_720L, 133_693_440L,
+                267_386_880L, 534_773_760L, 1_069_547_520L,
+                1_069_547_520L, 2_139_095_040L, 4_278_190_080L,
+        };
+        long[] maxBr = {
+                10_000_000L, 30_000_000L, 50_000_000L,
+                100_000_000L, 160_000_000L, 240_000_000L,
+                240_000_000L, 480_000_000L, 800_000_000L,
+        };
+        return selectSupportedLevel(
+                levels, maxFs, maxSampleRate, maxBr, fs, sampleRate, bitRate,
+                defaultLevel, profile, HEVC_HIGH_TIER_LEVELS, profileLevels);
+    }
+
+    private static int selectSupportedLevel(int[] levels, long[] maxFs, long[] maxRate,
+            long[] maxBr, long fs, long rate, int bitRate, int defaultLevel, int profile,
+            int tierMask, MediaCodecInfo.CodecProfileLevel[] profileLevels) {
+        boolean foundProfile = false;
+        int maxSupported = 0;
+        if (profileLevels != null) {
+            for (MediaCodecInfo.CodecProfileLevel pl : profileLevels) {
+                if (pl.profile != profile) {
+                    continue;
+                }
+                foundProfile = true;
+                if (tierMask != 0 && (pl.level & tierMask) == 0) {
+                    continue;
+                }
+                if (pl.level > maxSupported) {
+                    maxSupported = pl.level;
+                }
+            }
+        }
+        int selected = defaultLevel;
+        if (foundProfile && maxSupported == 0) {
+            return selected;
+        }
+        for (int i = 0; i < levels.length; i++) {
+            int candidate = levels[i];
+            if (candidate < defaultLevel) {
+                continue;
+            }
+            if (maxSupported > 0 && candidate > maxSupported) {
+                break;
+            }
+            selected = candidate;
+            if (fs <= maxFs[i] && rate <= maxRate[i] && bitRate <= maxBr[i]) {
+                return candidate;
+            }
+        }
+        return selected;
+    }
+
     /**
      * Find the highest supported screen resolution and refresh rate for the given dimensions on
      * this device, up to actual size and given rate.
@@ -361,9 +496,10 @@ public class ScreenMediaRecorder {
         // implicitly decoder supports this size and
         // ensure recordings will be playable on device
         MediaCodec encoder = MediaCodec.createEncoderByType(videoType);
-        MediaCodecInfo.VideoCapabilities vc = encoder.getCodecInfo().getCapabilitiesForType(
-                        videoType)
-                .getVideoCapabilities();
+        MediaCodecInfo.CodecCapabilities codecCapabilities =
+                encoder.getCodecInfo().getCapabilitiesForType(videoType);
+        MediaCodecInfo.VideoCapabilities vc = codecCapabilities.getVideoCapabilities();
+        MediaCodecInfo.CodecProfileLevel[] profileLevels = codecCapabilities.profileLevels;
         encoder.release();
 
         // Check if we can support screen size as-is
@@ -384,6 +520,7 @@ public class ScreenMediaRecorder {
             // Desired size is supported, now get the rate
             VideoParameters parameters = adjustSizeForFrameRate(
                     vc,
+                    profileLevels,
                     screenWidth,
                     screenHeight,
                     screenWidthAligned,
@@ -408,13 +545,15 @@ public class ScreenMediaRecorder {
 
         // Find max supported rate for size
         VideoParameters parameters = adjustSizeForFrameRate(
-                vc, screenWidth, screenHeight, scaledWidth, scaledHeight, refreshRate);
+                vc, profileLevels, screenWidth, screenHeight, scaledWidth, scaledHeight,
+                refreshRate);
         Log.d(TAG, "Resized by " + scale + " to parameters: " + parameters);
         return parameters;
     }
 
     private VideoParameters adjustSizeForFrameRate(
             MediaCodecInfo.VideoCapabilities videoCapabilities,
+            MediaCodecInfo.CodecProfileLevel[] profileLevels,
             int screenWidth,
             int screenHeight,
             int maxWidth,
@@ -425,7 +564,8 @@ public class ScreenMediaRecorder {
             return new VideoParameters(
                     /* mWidth= */ maxWidth,
                     /* mHeight= */ maxHeight,
-                    /* mRefreshRate= */ Math.min(maxRate, frameRate));
+                    /* mRefreshRate= */ Math.min(maxRate, frameRate),
+                    /* mProfileLevels= */ profileLevels);
         }
 
         int widthAlignment = videoCapabilities.getWidthAlignment();
@@ -449,13 +589,15 @@ public class ScreenMediaRecorder {
                 return new VideoParameters(
                         /* mWidth= */ width,
                         /* mHeight= */ height,
-                        /* mRefreshRate= */ frameRate);
+                        /* mRefreshRate= */ frameRate,
+                        /* mProfileLevels= */ profileLevels);
             }
         }
         return new VideoParameters(
                 /* mWidth= */ maxWidth,
                 /* mHeight= */ maxHeight,
-                /* mRefreshRate= */ maxRate);
+                /* mRefreshRate= */ Math.min(maxRate, frameRate),
+                /* mProfileLevels= */ profileLevels);
     }
 
     /**
@@ -623,10 +765,7 @@ public class ScreenMediaRecorder {
      */
     private int getSupportedFrameRateFor(MediaCodecInfo.VideoCapabilities vc, int width,
             int height) {
-        int maxRate = vc.getSupportedFrameRatesFor(width,
-                height).getUpper().intValue() / 2;
-        // hard cap refresh rate at VIDEO_FRAME_RATE anyway
-        return Math.min(maxRate, VIDEO_FRAME_RATE);
+        return vc.getSupportedFrameRatesFor(width, height).getUpper().intValue();
     }
 
     private static final class MediaProjectionCallback extends MediaProjection.Callback {
@@ -764,14 +903,19 @@ public class ScreenMediaRecorder {
         }
     }
 
-    private record VideoParameters(int mWidth, int mHeight, int mRefreshRate) {
+    private record VideoParameters(
+            int mWidth,
+            int mHeight,
+            int mRefreshRate,
+            MediaCodecInfo.CodecProfileLevel[] mProfileLevels) {
 
         int bitrate() {
             return bitrate(VIDEO_FRAME_RATE_TO_RESOLUTION_RATIO);
         }
 
         int bitrate(int resRatio) {
-            return mWidth * mHeight * mRefreshRate / VIDEO_FRAME_RATE * resRatio;
+            long rate = (long) mWidth * mHeight * mRefreshRate / VIDEO_FRAME_RATE * resRatio;
+            return (int) Math.min(rate, Integer.MAX_VALUE);
         }
     }
 }
