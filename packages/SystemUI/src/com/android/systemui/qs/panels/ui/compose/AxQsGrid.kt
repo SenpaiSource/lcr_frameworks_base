@@ -367,22 +367,6 @@ internal fun <T> positionAxQsGridItems(
         it.item.copy(position = AxQsGridPosition(it.column, it.row))
     }
 
-internal fun <T> axQsCollapsedControlRows(
-    positionedItems: List<AxQsGridItem<T>>,
-    requestedRows: Int,
-): Int {
-    val totalRows = positionedItems.maxOfOrNull { (it.position?.row ?: 0) + it.span.rows } ?: 0
-    var rows = requestedRows.coerceIn(0, totalRows)
-    do {
-        val previousRows = rows
-        positionedItems.forEach { item ->
-            val start = item.position?.row ?: 0
-            if (start < rows) rows = maxOf(rows, start + item.span.rows)
-        }
-    } while (rows != previousRows)
-    return rows
-}
-
 fun <T> canFitAxQsGridItems(
     items: List<AxQsGridItem<T>>,
     columns: Int,

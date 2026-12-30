@@ -257,12 +257,10 @@ internal fun ContentScope.AxQsMixedGrid(
                 } else {
                     fitAxQsGridItems<AxQsGridValue>(controlItems, controlColumns, rows.controls)
                 }
-            val collapsedControlRows =
-                if (sharedLayout) axQsCollapsedControlRows(fittedControlItems, axQsViewModel.sharedQqsRows)
-                else 0
             val controlRowCount = axQsGridRowCount(fittedControlItems, controlColumns, rows.controls)
+            val collapsedControlRows = if (sharedLayout) controlRowCount else 0
             val collapsedTileRows =
-                if (sharedLayout) (axQsViewModel.sharedQqsRows - controlRowCount).coerceIn(0, rows.tiles)
+                if (sharedLayout) axQsViewModel.sharedQqsRows.coerceIn(0, rows.tiles)
                 else 0
             AxQsMixedGridContent(
                 fittedControlItems = fittedControlItems,
@@ -290,11 +288,8 @@ internal fun ContentScope.AxQsMixedGrid(
         else {
             fittedControlItems.filter {
                 (it.position?.row ?: 0) + it.span.rows <= collapsedControlRows
-            } + tileItems.take(collapsedTileRows * tileColumns)
+            } + if (collapsedTileRows > 0) tileItems else emptyList()
         }
-    }
-    val collapsedTileIds = remember(grid, tileColumns) {
-        tileItems.take(collapsedTileRows * tileColumns).map { it.id }.toSet()
     }
     val visibleTiles = remember(listeningItems) {
         listeningItems
@@ -438,7 +433,7 @@ internal fun ContentScope.AxQsMixedGrid(
     val buildTileContent: (Dp?) -> (@Composable (AxQsGridItem<AxQsGridValue>) -> Unit) = { iconSize ->
         { item ->
             val itemVisible =
-                contentVisible && (expandedItemsVisible || item.id in collapsedTileIds)
+                contentVisible && (expandedItemsVisible || collapsedTileRows > 0)
             when (val value = item.value) {
                 is AxQsGridValue.Stack,
                 is AxQsGridValue.Folder -> Unit
