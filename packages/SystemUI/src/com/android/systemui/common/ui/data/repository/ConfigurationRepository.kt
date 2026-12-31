@@ -20,7 +20,6 @@ import android.content.res.Configuration
 import android.view.Display
 import android.view.DisplayInfo
 import androidx.annotation.DimenRes
-import com.android.systemui.common.coroutine.ChannelExt.trySendWithFailureLogging
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Main
@@ -77,19 +76,15 @@ constructor(
         val callback =
             object : ConfigurationController.ConfigurationListener {
                 override fun onUiModeChanged() {
-                    sendUpdate("ConfigurationRepository#onUiModeChanged")
+                    trySend(Unit)
                 }
 
                 override fun onThemeChanged() {
-                    sendUpdate("ConfigurationRepository#onThemeChanged")
+                    trySend(Unit)
                 }
 
                 override fun onConfigChanged(newConfig: Configuration) {
-                    sendUpdate("ConfigurationRepository#onConfigChanged")
-                }
-
-                fun sendUpdate(reason: String) {
-                    trySendWithFailureLogging(Unit, reason)
+                    trySend(Unit)
                 }
             }
         configurationController.addCallback(callback)
@@ -100,7 +95,7 @@ constructor(
         val callback =
             object : ConfigurationController.ConfigurationListener {
                 override fun onConfigChanged(newConfig: Configuration) {
-                    trySendWithFailureLogging(Unit, "ConfigurationRepository#onConfigChanged")
+                    trySend(Unit)
                 }
             }
         configurationController.addCallback(callback)

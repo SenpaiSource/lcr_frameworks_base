@@ -39,6 +39,7 @@ import android.view.ViewTreeObserver
 import android.view.animation.PathInterpolator
 import android.widget.Space
 import android.widget.TextView
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class DynamicIslandIconState(
@@ -280,6 +281,8 @@ class DynamicIslandIconFader(
                 fade.animateTo(target)
             } else if (covered) {
                 val initialAlpha = view.transitionAlpha
+                var hasBlurEffect = false
+                var lastBlurRadius = 0f
                 fades[view] =
                     Fade {
                             view.transitionAlpha = initialAlpha * it
@@ -287,15 +290,23 @@ class DynamicIslandIconFader(
                                 MAX_BLUR_RADIUS_DP *
                                     view.resources.displayMetrics.density *
                                     (1f - it)
-                            view.setRenderEffect(
-                                if (reducedMotion || it <= 0f || radius < 0.5f) null
-                                else
+                            if (reducedMotion || it <= 0f || radius < 0.5f) {
+                                if (hasBlurEffect) {
+                                    view.setRenderEffect(null)
+                                    hasBlurEffect = false
+                                    lastBlurRadius = 0f
+                                }
+                            } else if (!hasBlurEffect || abs(radius - lastBlurRadius) >= 0.35f) {
+                                view.setRenderEffect(
                                     RenderEffect.createBlurEffect(
                                         radius,
                                         radius,
                                         Shader.TileMode.DECAL,
                                     )
-                            )
+                                )
+                                hasBlurEffect = true
+                                lastBlurRadius = radius
+                            }
                         }
                         .also { it.animateTo(target) }
             }

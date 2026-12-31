@@ -181,8 +181,19 @@ constructor(
     private val systemIconsHoverContainer: View =
         header.requireViewById(R.id.hover_system_icons_container)
 
+    private data class InsetConstraintKey(
+        val isRtl: Boolean,
+        val cutoutLeft: Int,
+        val cutoutRight: Int,
+        val topPadding: Int,
+        val padStart: Int,
+        val padEnd: Int,
+        val centerCutoutOffset: Int?,
+    )
+
     private var cutout: DisplayCutout? = null
     private var lastInsets: WindowInsets? = null
+    private var lastInsetConstraintKey: InsetConstraintKey? = null
     private var nextAlarmIntent: PendingIntent? = null
 
     private val showBatteryEstimate = MutableStateFlow(false)
@@ -607,35 +618,49 @@ constructor(
         val cutoutRight = sbInsets.right
         val hasCornerCutout: Boolean = insetsProvider.currentRotationHasCornerCutout()
         updateQQSPaddings()
-        // Set these guides as the left/right limits for content that lives in the top row, using
-        // cutoutLeft and cutoutRight
-        var changes =
-            combinedShadeHeadersConstraintManager.edgesGuidelinesConstraints(
-                if (view.isLayoutRtl) cutoutRight else cutoutLeft,
-                header.paddingStart,
-                if (view.isLayoutRtl) cutoutLeft else cutoutRight,
-                header.paddingEnd,
-            )
-
-        if (cutout != null) {
-            val topCutout = cutout.boundingRectTop
-            if (topCutout.isEmpty || hasCornerCutout) {
-                changes += combinedShadeHeadersConstraintManager.emptyCutoutConstraints()
+        val isRtl = view.isLayoutRtl
+        val topPadding = sbInsets.top.coerceAtLeast(0)
+        val centerCutoutOffset =
+            if (cutout != null && !cutout.boundingRectTop.isEmpty && !hasCornerCutout) {
+                (view.width - view.paddingLeft - view.paddingRight - cutout.boundingRectTop.width()) / 2
             } else {
-                changes +=
-                    combinedShadeHeadersConstraintManager.centerCutoutConstraints(
-                        view.isLayoutRtl,
-                        (view.width - view.paddingLeft - view.paddingRight - topCutout.width()) / 2,
-                    )
+                null
             }
-        } else {
-            changes += combinedShadeHeadersConstraintManager.emptyCutoutConstraints()
+        val constraintKey =
+            InsetConstraintKey(
+                isRtl = isRtl,
+                cutoutLeft = cutoutLeft,
+                cutoutRight = cutoutRight,
+                topPadding = topPadding,
+                padStart = header.paddingStart,
+                padEnd = header.paddingEnd,
+                centerCutoutOffset = centerCutoutOffset,
+            )
+        if (constraintKey != lastInsetConstraintKey) {
+            lastInsetConstraintKey = constraintKey
+            // Set these guides as the left/right limits for content that lives in the top row,
+            // using cutoutLeft and cutoutRight
+            var changes =
+                combinedShadeHeadersConstraintManager.edgesGuidelinesConstraints(
+                    if (isRtl) cutoutRight else cutoutLeft,
+                    header.paddingStart,
+                    if (isRtl) cutoutLeft else cutoutRight,
+                    header.paddingEnd,
+                )
+            changes +=
+                if (centerCutoutOffset != null) {
+                    combinedShadeHeadersConstraintManager.centerCutoutConstraints(
+                        isRtl,
+                        centerCutoutOffset,
+                    )
+                } else {
+                    combinedShadeHeadersConstraintManager.emptyCutoutConstraints()
+                }
+            (date as VariableDateView).freezeSwitching = true
+            view.setPadding(view.paddingLeft, topPadding, view.paddingRight, view.paddingBottom)
+            view.post { (date as VariableDateView).freezeSwitching = false }
+            view.updateAllConstraints(changes)
         }
-
-        (date as VariableDateView).freezeSwitching = true
-        view.setPadding(view.paddingLeft, sbInsets.top.coerceAtLeast(0), view.paddingRight, view.paddingBottom)
-        view.post { (date as VariableDateView).freezeSwitching = false }
-        view.updateAllConstraints(changes)
         updateBatteryMode()
     }
 

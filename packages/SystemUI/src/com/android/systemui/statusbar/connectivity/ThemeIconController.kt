@@ -30,6 +30,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
+import android.util.LruCache
 import android.widget.ImageView
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.res.R
@@ -144,11 +145,15 @@ object ThemeIconController {
     @Volatile private var appContextRef: Context? = null
     @Volatile private var lastTilesRef: Collection<com.android.systemui.plugins.qs.QSTile>? = null
 
+    private const val MAX_QS_BITMAP_CACHE = 64
+    private const val MAX_SIGNAL_BITMAP_CACHE = 32
+    private const val MAX_WIFI_BITMAP_CACHE = 32
+
     private val pkgResourcesCache = ConcurrentHashMap<String, Resources>()
     private val resEntryNameCache = ConcurrentHashMap<Int, String>()
-    private val qsBitmapCache = ConcurrentHashMap<Int, Bitmap>()
-    private val signalBitmapCache = ConcurrentHashMap<Int, Bitmap>()
-    private val wifiBitmapCache = ConcurrentHashMap<Int, Bitmap>()
+    private val qsBitmapCache = LruCache<Int, Bitmap>(MAX_QS_BITMAP_CACHE)
+    private val signalBitmapCache = LruCache<Int, Bitmap>(MAX_SIGNAL_BITMAP_CACHE)
+    private val wifiBitmapCache = LruCache<Int, Bitmap>(MAX_WIFI_BITMAP_CACHE)
     private val missingQsResIds = ConcurrentHashMap.newKeySet<Int>()
     private val missingSignalKeys = ConcurrentHashMap.newKeySet<Int>()
     private val missingWifiLevels = ConcurrentHashMap.newKeySet<Int>()
@@ -333,9 +338,9 @@ object ThemeIconController {
             lastTilesRef = tiles
         }
         pkgResourcesCache.clear()
-        qsBitmapCache.clear()
-        signalBitmapCache.clear()
-        wifiBitmapCache.clear()
+        qsBitmapCache.evictAll()
+        signalBitmapCache.evictAll()
+        wifiBitmapCache.evictAll()
         missingQsResIds.clear()
         missingSignalKeys.clear()
         missingWifiLevels.clear()
@@ -363,7 +368,7 @@ object ThemeIconController {
 
         val cacheKey = (level shl 4) or (numLevels and 0x0f)
         if (missingSignalKeys.contains(cacheKey)) return null
-        signalBitmapCache[cacheKey]?.let {
+        signalBitmapCache.get(cacheKey)?.let {
             if (!it.isRecycled) return BitmapDrawable(context.resources, it)
         }
 
@@ -380,7 +385,7 @@ object ThemeIconController {
             return null
         }
         val bmp = scaleDrawableToBitmap(d, getSignalIconSize(context))
-        signalBitmapCache[cacheKey] = bmp
+        signalBitmapCache.put(cacheKey, bmp)
         return BitmapDrawable(context.resources, bmp)
     }
 
@@ -395,7 +400,7 @@ object ThemeIconController {
 
         val cacheKey = 0x1000 or (level shl 4) or (numLevels and 0x0f)
         if (missingSignalKeys.contains(cacheKey)) return null
-        signalBitmapCache[cacheKey]?.let {
+        signalBitmapCache.get(cacheKey)?.let {
             if (!it.isRecycled) return BitmapDrawable(context.resources, it)
         }
 
@@ -412,7 +417,7 @@ object ThemeIconController {
             return null
         }
         val bmp = renderQsIconBitmap(d)
-        signalBitmapCache[cacheKey] = bmp
+        signalBitmapCache.put(cacheKey, bmp)
         return BitmapDrawable(context.resources, bmp)
     }
 
@@ -433,7 +438,7 @@ object ThemeIconController {
         val level = mapWifiResIdToLevel(context, resId)
         if (level < 0) return null
         if (missingWifiLevels.contains(level)) return null
-        wifiBitmapCache[level]?.let {
+        wifiBitmapCache.get(level)?.let {
             if (!it.isRecycled) return BitmapDrawable(context.resources, it)
         }
 
@@ -447,7 +452,7 @@ object ThemeIconController {
             return null
         }
         val bmp = scaleDrawableToBitmap(d, getWifiIconSize(context))
-        wifiBitmapCache[level] = bmp
+        wifiBitmapCache.put(level, bmp)
         return BitmapDrawable(context.resources, bmp)
     }
 
@@ -462,7 +467,7 @@ object ThemeIconController {
             return null
         }
         if (missingQsResIds.contains(resId)) return null
-        qsBitmapCache[resId]?.let {
+        qsBitmapCache.get(resId)?.let {
             if (!it.isRecycled) return BitmapDrawable(context.resources, it)
         }
 
@@ -483,7 +488,7 @@ object ThemeIconController {
                 return null
             }
             val bmp = renderQsIconBitmap(raw)
-            qsBitmapCache[resId] = bmp
+            qsBitmapCache.put(resId, bmp)
             return BitmapDrawable(context.resources, bmp)
         }
 
@@ -516,7 +521,7 @@ object ThemeIconController {
                 return null
             }
             val bmp = renderQsIconBitmap(raw)
-            qsBitmapCache[resId] = bmp
+            qsBitmapCache.put(resId, bmp)
             return BitmapDrawable(context.resources, bmp)
         }
 
@@ -533,7 +538,7 @@ object ThemeIconController {
             return null
         }
         val bmp = renderQsIconBitmap(raw)
-        qsBitmapCache[resId] = bmp
+        qsBitmapCache.put(resId, bmp)
         return BitmapDrawable(context.resources, bmp)
     }
 
