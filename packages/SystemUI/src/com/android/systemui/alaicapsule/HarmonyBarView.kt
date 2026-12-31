@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.content.Context
 import android.graphics.Canvas
@@ -15,7 +15,7 @@ import kotlin.math.min
 class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
 
     /** 0 on the camera, 1 afloat beside the capsule; and the picture on the drop, which comes last. */
-    private val drop = Spring(0f, 0.22f, 0f).also { springs += it }
+    private val drop = Spring(0f, 0.24f, 0.18f).also { springs += it }
     private val picture = Spring(0f, 0.3f, 0f).also { springs += it }
     private var second: LiveItem? = null
 
@@ -62,15 +62,15 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
     override fun rest() {
         second = items.getOrNull(1) ?: second
         val afloat = if (both && !expanded) 1f else 0f
-        drop.to(afloat, 0.3f, 0f)
+        drop.to(afloat, 0.3f, 0.18f)
         picture.to(afloat)
         super.rest()
         val p = place ?: return
         val item = shown
         if (item == null || items.isEmpty() || expanded || small || p.bottom) return
         // Together, so that the right end does not leave the camera on the way.
-        centerX.to(capsuleX(p), 0.36f, 0f)
-        width.to(content.capsuleWidth(item, p), 0.36f, 0f)
+        centerX.to(capsuleX(p), 0.36f, 0.12f)
+        width.to(content.capsuleWidth(item, p), 0.36f, 0.14f)
         publish()
     }
 
@@ -112,10 +112,10 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
     private fun part(p: BarPlace) {
         val item = shown ?: return
         second = items.getOrNull(1)
-        centerX.to(capsuleX(p), 0.28f, 0f)
-        width.to(content.capsuleWidth(item, p), 0.28f, 0f)
-        height.to(content.capsuleHeight(p), 0.24f, 0f)
-        drop.to(if (both) 1f else 0f, 0.26f, 0f)
+        centerX.to(capsuleX(p), 0.28f, 0.12f)
+        width.to(content.capsuleWidth(item, p), 0.28f, 0.14f)
+        height.to(content.capsuleHeight(p), 0.24f, 0.10f)
+        drop.to(if (both) 1f else 0f, 0.28f, 0.20f)
     }
 
     override fun change(to: LiveItem) {
@@ -135,13 +135,14 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         val p = place ?: return
         if (p.bottom || items.isEmpty() || expanded) return super.expand()
         expanded = true
+        leaving = false
         reduced = false
         coming?.let { shown = it }
         coming = null
         sheets.clear()
         val wait = if (body.value > 0.5f) 0.365f else 0.02f
         // The lower a card belongs, the faster it falls.
-        stack().forEachIndexed { i, item -> sheets += Sheet(item).apply { open(wait); size.to(1f, 0.36f - 0.035f * i, 0f) } }
+        stack().forEachIndexed { i, item -> sheets += Sheet(item).apply { open(wait); size.to(1f, 0.36f - 0.035f * i, 0.12f) } }
         arrange(snap = true)
         tiny.to(0f, 0.2f)
         hint.to(0f)
@@ -160,6 +161,7 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         val p = place
         if (!expanded || p == null || p.bottom || shown?.kind == Kind.PANEL) return super.collapse()
         expanded = false
+        notifyAutoPopupDismissed()
         sheets.filter { !it.closing }.forEachIndexed { i, sheet -> sheet.close(0f); sheet.size.to(0f, 0.33f + 0.03f * i, 0f) }
         drop.snap(0f)
         picture.snap(0f)
@@ -279,8 +281,18 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         shape.addSmoothRect(box, round)
         fill.shader = null
         fill.color = GLASS.withAlpha(material(((s - 0.5f) / 0.45f).coerceIn(0f, 1f)) * fade)
+        val customMediaBg = sheet.item.media != null && p.mediaBackground != MEDIA_BG_DEFAULT
         // The mass underneath is this card as long as it is small.
-        if (s > SOLID || fade < 0.99f) canvas.drawPath(shape, fill)
+        if (s > SOLID || fade < 0.99f) {
+            if (customMediaBg) {
+                canvas.save()
+                canvas.clipPath(shape)
+                drawMediaBackground(canvas, sheet, box, fade)
+                canvas.restore()
+            } else {
+                canvas.drawPath(shape, fill)
+            }
+        }
         val clear = ((s - 0.22f) / 0.55f).coerceIn(0f, 1f)
         if (clear > 0.01f) {
             canvas.save()
@@ -291,7 +303,7 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
             sheet.content.drawCard(canvas, sheet.item, cardWidth(p), sheet.tall.value, fade * clear)
             canvas.restore()
         }
-        return if (expanded && !sheet.closing && s > 0.985f && fade > 0.98f) Pane(RectF(box), round) else null
+        return if (!customMediaBg && expanded && !sheet.closing && s > 0.985f && fade > 0.98f) Pane(RectF(box), round) else null
     }
 
     // endregion

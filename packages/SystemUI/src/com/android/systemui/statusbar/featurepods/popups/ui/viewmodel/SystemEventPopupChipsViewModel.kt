@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.UserHandle
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.islandevents.data.source.AppTrackingIslandManager
@@ -13,6 +15,7 @@ import com.android.systemui.islandevents.data.source.ConnectivityIslandManager
 import com.android.systemui.islandevents.data.source.NotificationIslandManager
 import com.android.systemui.islandevents.data.source.SmartspaceIslandManager
 import com.android.systemui.islandevents.data.source.SystemIslandManager
+import com.android.systemui.islandevents.domain.NotificationAlertPolicy
 import com.android.systemui.islandevents.model.IslandEvent
 import com.android.systemui.islandevents.model.RecordingState
 import com.android.systemui.lifecycle.ExclusiveActivatable
@@ -26,6 +29,7 @@ import com.android.systemui.statusbar.featurepods.popups.shared.SystemEventFeatu
 import com.android.systemui.statusbar.featurepods.popups.shared.SystemEventFeature.*
 import com.android.systemui.statusbar.featurepods.popups.ui.model.ChargingDetailModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
+import com.android.systemui.statusbar.notification.interruption.PeekMuteNotificationsSuppressor
 import com.android.systemui.statusbar.policy.domain.interactor.ZenModeInteractor
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -180,8 +184,25 @@ constructor(
 
         notifications.onNotificationPosted = { event ->
             val previous = notifications.notificationEvents.value.firstOrNull { it.id == event.id }
+            val muted =
+                Settings.System.getIntForUser(
+                    context.contentResolver,
+                    PeekMuteNotificationsSuppressor.MUTE_NOTIFICATIONS_SETTING,
+                    0,
+                    userTracker.userId,
+                ) != 0
+            val suppressedByMute =
+                muted &&
+                    NotificationAlertPolicy.shouldSuppress(
+                        event = event,
+                        enabled = true,
+                        zenMode = Settings.Global.ZEN_MODE_OFF,
+                        ringerMode = AudioManager.RINGER_MODE_NORMAL,
+                        muted = true,
+                    )
             if (
                 NOTIFICATIONS in enabledFeatures.value &&
+                    !suppressedByMute &&
                     NotificationIslandManager.isPresentedAsAlert(event.sbn)
             ) {
                 val update =
@@ -192,9 +213,9 @@ constructor(
                     } else event
                 notifications.coalesceNotification(update)
             }
-            if (event.progress < 0 && !event.isProgressIndeterminate) {
+            if (!suppressedByMute && event.progress < 0 && !event.isProgressIndeterminate) {
                 expire(event, 8_000L) { notifications.dismissNotification(event) }
-            } else {
+            } else if (!suppressedByMute) {
                 launch { expiryJobs.remove(event.id)?.cancel() }
             }
         }

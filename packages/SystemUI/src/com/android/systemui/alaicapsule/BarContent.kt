@@ -1,5 +1,6 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
+import com.android.systemui.res.R
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -24,6 +25,7 @@ import android.text.TextUtils
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -70,6 +72,50 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
 
     /** Set while drawing when something in the picture moves by itself. */
     protected var alive = false
+    protected var equalizerEnabled = true
+    protected var rotateArtwork = true
+    private var artAngle = 0f
+    private var artLastMs = 0L
+    private var artOf: String? = null
+
+    fun applyPlace(p: BarPlace) {
+        equalizerEnabled = p.equalizer
+        rotateArtwork = p.rotateArtwork
+        if (!rotateArtwork) {
+            artAngle = 0f
+            artLastMs = 0L
+        }
+    }
+
+    fun keepAlive() {
+        alive = true
+    }
+
+    protected fun mediaArtRotation(item: LiveItem): Float {
+        val media = item.media
+        if (!rotateArtwork || media == null || item.art?.cover == null) {
+            artAngle = 0f
+            artLastMs = 0L
+            return 0f
+        }
+        if (artOf != item.id) {
+            artOf = item.id
+            artAngle = 0f
+            artLastMs = 0L
+        }
+        if (media.playing) {
+            val now = SystemClock.uptimeMillis()
+            if (artLastMs != 0L) {
+                val dt = (now - artLastMs).coerceIn(0L, 100L) / 1000f
+                artAngle = (artAngle + dt * 18f) % 360f
+            }
+            artLastMs = now
+            alive = true
+        } else {
+            artLastMs = 0L
+        }
+        return artAngle
+    }
 
     fun touchSeek(down: Boolean) = seekHeight.to(if (down) 1f else 0f)
 
@@ -112,19 +158,21 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
 
     open fun capsuleWidth(item: LiveItem, p: BarPlace): Float {
         // The pill fits between the two lock screen shortcuts.
-        if (p.bottom) return (min(176 * dp, p.screenWidth - 2 * 88 * dp) + p.extraWidth).coerceIn(150 * dp, p.screenWidth - 24 * dp)
+        if (p.bottom) return (min(176 * dp, p.screenWidth - 2 * 88 * dp) + p.extraWidth).clampWidth(150 * dp, p.screenWidth - 24 * dp)
         val lead = 25 * dp
         val trail = trailWidth(item, 13 * dp) + 10.4f * dp
         val hole = BarView.cameraInCapsule(p)?.width() ?: (22 * dp)
-        return ((max(lead, trail) + hole / 2 + 4 * dp) * 2 + p.extraWidth).coerceIn(106 * dp, widest(p, 0.62f))
+        return ((max(lead, trail) + hole / 2 + 4 * dp) * 2 + p.extraWidth).clampWidth(106 * dp, widest(p, 0.62f))
     }
 
     open fun drawCapsule(c: Canvas, item: LiveItem, p: BarPlace, r: RectF, alpha: Float) {
         val h = r.height()
         val lead = 20 * dp
         val inset = (h - lead) / 2
-        box.set(r.left + inset, r.centerY() - lead / 2, r.left + inset + lead, r.centerY() + lead / 2)
-        lead(c, item, box, alpha, round = item.media != null)
+        if (!item.hideLead) {
+            box.set(r.left + inset, r.centerY() - lead / 2, r.left + inset + lead, r.centerY() + lead / 2)
+            lead(c, item, box, alpha, round = item.media != null, rotationDeg = if (item.media != null) mediaArtRotation(item) else 0f)
+        }
         trail(c, item, r.right - 10.4f * dp, r.centerY(), 13 * dp, alpha)
     }
 
@@ -140,10 +188,12 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     /** A ring that tells how far along the activity is, around the camera or around its symbol. */
     open fun drawRing(c: Canvas, item: LiveItem, r: RectF, camera: RectF?, alpha: Float) {
         val outer = r.height() / 2 - 2.2f * dp
+        if (outer <= 0f) return
         if (r.width() > r.height() * 1.15f) {
             // All the way round the capsule, beginning at the top.
             val whole = Path().apply { val x = r.centerX(); moveTo(x, r.top + 2.2f * dp); lineTo(r.right - r.height() / 2, r.top + 2.2f * dp); arcTo(r.right - 2.2f * dp - 2 * outer, r.top + 2.2f * dp, r.right - 2.2f * dp, r.bottom - 2.2f * dp, -90f, 180f, false); lineTo(r.left + r.height() / 2, r.bottom - 2.2f * dp); arcTo(r.left + 2.2f * dp, r.top + 2.2f * dp, r.left + 2.2f * dp + 2 * outer, r.bottom - 2.2f * dp, 90f, 180f, false); close() }
             val measure = PathMeasure(whole, false)
+            if (measure.length <= 0f) return
             val part = Path().also { measure.getSegment(0f, measure.length * (item.share() ?: 1f).coerceIn(0f, 1f), it, true) }
             paint.shader = null
             paint.style = Paint.Style.STROKE
@@ -192,10 +242,11 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     }
 
     /** The cover, the app's icon, or a symbol in the colour of the activity. */
-    protected open fun lead(c: Canvas, item: LiveItem, r: RectF, alpha: Float, round: Boolean) {
+    protected open fun lead(c: Canvas, item: LiveItem, r: RectF, alpha: Float, round: Boolean, rotationDeg: Float = 0f) {
+        if (item.hideLead) return
         val picture = item.art?.cover ?: item.icon
         when {
-            picture != null -> picture(c, picture, r, if (round) r.width() / 2 else r.width() * 0.24f, alpha)
+            picture != null -> picture(c, picture, r, if (round) r.width() / 2 else r.width() * 0.24f, alpha, rotationDeg)
             item.mark != null -> {
                 image.colorFilter = PorterDuffColorFilter(item.accent, PorterDuff.Mode.SRC_IN)
                 picture(c, item.mark, r, 0f, alpha)
@@ -249,9 +300,9 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
 
         val running = clock != null && clock.paused == null
         if (running) alive = true
-        val since = if (running) clock!!.sinceTick() else 0L
+        val since = if (running && clock != null) clock.sinceTick() else 0L
         if (waiting >= 0) waiting = if (waiting != Long.MAX_VALUE && since < waiting) -1 else since
-        val turn = if (running && waiting < 0) since / 1000f * 360 * (if (clock!!.countDown) -1 else 1) else 0f
+        val turn = if (running && clock != null && waiting < 0) since / 1000f * 360 * (if (clock.countDown) -1 else 1) else 0f
         c.save()
         c.rotate(turn, x, cy)
         paint.color = needle.withAlpha(alpha)
@@ -272,6 +323,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     protected fun steady(value: String) = text.measureText(value.replace(DIGIT, "0"))
 
     protected fun trailWidth(item: LiveItem, size: Float): Float = when {
+        item.hideTrail -> 0f
         item.media != null -> ((WAVE.size - 1) * WAVE_PITCH + WAVE_BAR) * dp
         trailText(item).isNotEmpty() -> { style(size, bold); steady(trailText(item)).coerceAtMost(96 * dp) }
         item.progress != null -> size * 1.25f
@@ -286,6 +338,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     }
 
     protected fun trail(c: Canvas, item: LiveItem, right: Float, cy: Float, size: Float, alpha: Float) {
+        if (item.hideTrail) return
         val label = trailText(item)
         when {
             item.media != null -> waveform(c, item.media, right, cy, alpha)
@@ -329,6 +382,17 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
 
     /** Six solid bars; whatever is loud at the moment stands out among them. */
     protected fun waveform(c: Canvas, media: Media, right: Float, cy: Float, alpha: Float) {
+        if (!equalizerEnabled) {
+            wave.snap(if (media.playing) 1f else 0f)
+            val bar = WAVE_BAR * dp
+            plain(WHITE, alpha)
+            WAVE.forEachIndexed { i, share ->
+                val h = lerp(4f, 4f + 7.4f * share * 0.55f, if (media.playing) 1f else 0f) * dp
+                val x = right - bar - (WAVE.size - 1 - i) * WAVE_PITCH * dp
+                c.drawRoundRect(x, cy - h / 2, x + bar, cy + h / 2, bar / 2, bar / 2, paint)
+            }
+            return
+        }
         wave.to(if (media.playing) 1f else 0f)
         if (media.playing) alive = true
         val time = SystemClock.uptimeMillis() / 1000.0
@@ -352,7 +416,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     /** A bar that follows the finger. [live] hears every move; without it only the end counts. */
     class Drag(private val area: RectF, val live: ((Float) -> Unit)? = null) {
         fun contains(x: Float, y: Float) = area.contains(x, y)
-        fun at(x: Float) = ((x - area.left) / area.width()).coerceIn(0f, 1f)
+        fun at(x: Float) = if (area.width() <= 0f) 0f else ((x - area.left) / area.width()).coerceIn(0f, 1f)
     }
 
     fun actionAt(x: Float, y: Float) = spots.lastOrNull { it.area.contains(x, y) }?.run
@@ -368,7 +432,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     open fun cardHeight(item: LiveItem, w: Float): Float = dp * when {
         item.media != null -> 143f
         item.kind == Kind.PANEL -> 156f + (if (item.slider != null) 48 else 0) + if (item.apps.isNotEmpty()) 62 else 0
-        else -> 86f + (extraLines(item, w) * 18) + (if (item.progress != null) 30 else 0) + if (hasRow(item)) 48 else 0
+        else -> 86f + (extraLines(item, w) * 18) + (if (item.progress != null) 30 else 0) + (if (item.slider != null) 42 else 0) + if (hasRow(item)) 48 else 0
     }
 
     open fun drawCard(c: Canvas, item: LiveItem, w: Float, h: Float, alpha: Float) {
@@ -446,8 +510,9 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
         line(c, item.title, pad, 40 * dp, 26 * dp, WHITE, alpha, w * 0.6f, bold)
         line(c, item.text, pad, 58 * dp, 13 * dp, WHITE, alpha * 0.58f, w * 0.7f)
 
-        val step = (w - 2 * 14 * dp) / item.actions.size
-        item.actions.forEachIndexed { i, action ->
+        if (item.actions.isNotEmpty()) {
+            val step = (w - 2 * 14 * dp) / item.actions.size
+            item.actions.forEachIndexed { i, action ->
             val x = 14 * dp + step * (i + 0.5f)
             val y = 98 * dp
             disc(c, x, y, 21 * dp, WHITE, (if (action.active) 1f else 0.16f) * alpha)
@@ -459,7 +524,8 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
                 centered(c, action.label.substringBefore(' '), x, y + 6 * dp, 17 * dp, alpha, 40 * dp)
                 centered(c, action.label.substringAfter(' '), x, 136 * dp, 11 * dp, alpha * 0.7f, step - 4 * dp)
             }
-            spots += Spot(RectF(x - step / 2, 74 * dp, x + step / 2, 148 * dp), action.run)
+                spots += Spot(RectF(x - step / 2, 74 * dp, x + step / 2, 148 * dp), action.run)
+            }
         }
 
         var y = 152 * dp
@@ -500,6 +566,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     protected fun wrap(item: LiveItem, w: Float): StaticLayout? {
         if (item.kind != Kind.MESSAGE || item.text.isBlank()) return null
         val room = (w - 66 * dp - 50 * dp).toInt()
+        if (room <= 0) return null
         val old = wrapped
         if (old != null && wrappedText == item.text && old.width == room) return old
         val ink = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textSize = 14 * dp; color = WHITE; typeface = normal }
@@ -588,6 +655,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
         }
 
         if (item.progress != null) stages(c, item, pad, w - pad, 92 * dp, alpha)
+        item.slider?.let { slider -> controlSlider(c, slider, pad, w - pad, (if (item.progress != null) 122 else 92) * dp, item.accent, alpha) }
 
         if (hasRow(item)) {
             val row = labels(item)
@@ -597,6 +665,24 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
                 box.set(pad + i * (bw + gap), h - 50 * dp, pad + i * (bw + gap) + bw, h - 14 * dp)
                 button(c, action, box, alpha)
             }
+        }
+    }
+
+    protected fun controlSlider(c: Canvas, slider: Slider, left: Float, right: Float, cy: Float, accent: Int, alpha: Float, trackColor: Int = WHITE) {
+        if (right <= left) return
+        val at = (scrub ?: slider.value).coerceIn(0f, 1f)
+        val halfH = 11 * dp
+        box.set(left, cy - halfH, right, cy + halfH)
+        drags += Drag(RectF(box), slider.set)
+        plain(trackColor, 0.16f * alpha)
+        c.drawRoundRect(box, halfH, halfH, paint)
+        val fillRight = lerp(left + halfH * 2, right, at).coerceIn(left, right)
+        if (fillRight > left + 1f) {
+            c.save()
+            c.clipRect(left, box.top, fillRight, box.bottom)
+            plain(accent, 0.94f * alpha)
+            c.drawRoundRect(box, halfH, halfH, paint)
+            c.restore()
         }
     }
 
@@ -621,9 +707,9 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
             val h = max(3 * dp, (4 + i * 4.2f) * dp * swing)
             c.drawRoundRect(left + i * 7 * dp, cy - h / 2, left + i * 7 * dp + 3 * dp, cy + h / 2, 1.5f * dp, 1.5f * dp, paint)
         }
-        plain(NotificationReader.CALL_RED, alpha)
+        plain(LiveItem.CALL_RED, alpha)
         c.drawRoundRect(left + 35 * dp, cy - 14 * dp, left + 38 * dp, cy + 14 * dp, 1.5f * dp, 1.5f * dp, paint)
-        disc(c, left + 44.5f * dp, cy, 1.6f * dp, NotificationReader.CALL_RED, alpha * 0.7f)
+        disc(c, left + 44.5f * dp, cy, 1.6f * dp, LiveItem.CALL_RED, alpha * 0.7f)
         disc(c, left + 51.5f * dp, cy, 1.6f * dp, WHITE, alpha * 0.4f)
     }
 
@@ -645,7 +731,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
 
     /** Progress of a delivery or a download: a bar between two ring stops, lit up to where it is. */
     protected fun stages(c: Canvas, item: LiveItem, left: Float, right: Float, y: Float, alpha: Float) {
-        val share = item.progress!!
+        val share = item.progress ?: return
         if (share == LiveItem.BUSY) return shuttle(c, item, left, right, y, alpha)
         val at = lerp(left, right, share.coerceIn(0f, 1f))
         val thick = 6 * dp
@@ -664,7 +750,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
         }
         cone(c, max(at, left + 14 * dp), y, left, item.accent, 0.7f * alpha)
         item.tracker?.let {
-            val x = at.coerceIn(left + 14 * dp, right - 14 * dp)
+            val x = at.clampWidth(left + 14 * dp, right - 14 * dp)
             box.set(x - 14 * dp, y - 14 * dp, x + 14 * dp, y + 14 * dp)
             picture(c, it, box, 0f, alpha)
         }
@@ -786,10 +872,14 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
         paint.style = Paint.Style.FILL
     }
 
-    protected fun picture(c: Canvas, bitmap: Bitmap, r: RectF, radius: Float, alpha: Float) {
-        val k = max(r.width() / bitmap.width, r.height() / bitmap.height)
+    protected fun picture(c: Canvas, bitmap: Bitmap, r: RectF, radius: Float, alpha: Float, rotationDeg: Float = 0f) {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0 || r.width() <= 0f || r.height() <= 0f) return
+        val k =
+            if (rotationDeg != 0f) hypot(r.width(), r.height()) / min(bitmap.width, bitmap.height)
+            else max(r.width() / bitmap.width, r.height() / bitmap.height)
         matrix.setScale(k, k)
         matrix.postTranslate(r.centerX() - bitmap.width * k / 2, r.centerY() - bitmap.height * k / 2)
+        if (rotationDeg != 0f) matrix.postRotate(rotationDeg, r.centerX(), r.centerY())
         image.shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(matrix) }
         image.alpha = (alpha * 255).toInt()
         c.drawRoundRect(r, radius, radius, image)
@@ -797,7 +887,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
 
     protected fun glyph(c: Canvas, id: Int, x: Float, y: Float, size: Float, color: Int, alpha: Float) {
         if (id == 0) return
-        val d = glyphs.getOrPut(id) { context.getDrawable(id)!!.mutate() }
+        val d = glyphs[id] ?: context.getDrawable(id)?.mutate()?.also { glyphs[id] = it } ?: return
         d.setTint(color)
         d.alpha = (alpha * 255).toInt()
         d.setBounds((x - size / 2).toInt(), (y - size / 2).toInt(), (x + size / 2).toInt(), (y + size / 2).toInt())
@@ -860,7 +950,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
         laps[value] = Lap(since, now)
         val time = (now - since) / 1000f % (seconds + 1.5f)
         val shift = max(0f, time - 1.5f) * 30 * dp
-        val edge = 10 * dp / room
+        val edge = (10 * dp / room).coerceIn(0.001f, 0.49f)
         val start = if (shift == 0f) WHITE else 0x00FFFFFF
         text.shader = LinearGradient(x, 0f, x + room, 0f, intArrayOf(start, WHITE, WHITE, 0x00FFFFFF), floatArrayOf(0f, edge, 1 - edge, 1f), Shader.TileMode.CLAMP)
         text.color = OPAQUE

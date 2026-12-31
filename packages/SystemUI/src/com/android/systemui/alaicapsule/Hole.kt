@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.graphics.RectF
 import android.view.DisplayCutout
@@ -17,8 +17,8 @@ fun cameraOf(cutout: DisplayCutout?, density: Float): RectF? {
 
 fun trueHole(box: RectF, outline: RectF?, density: Float): RectF {
     // An outline of several holes, or of a whole edge, does not lie inside this box.
-    val exact = outline != null && !outline.isEmpty && RectF(box).apply { inset(-2f, -2f) }.contains(outline)
-    val hole = RectF(if (exact) outline!! else box)
+    val safeOutline = outline?.takeIf { !it.isEmpty && RectF(box).apply { inset(-2f, -2f) }.contains(it) }
+    val hole = RectF(safeOutline ?: box)
     if (hole.top <= 1 && hole.height() > hole.width() * 1.2f) hole.top = hole.bottom - hole.width()
     // No camera is as large as this: there is still a margin around it.
     val side = min(hole.width(), hole.height())

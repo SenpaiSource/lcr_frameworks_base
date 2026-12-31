@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -14,23 +14,43 @@ class Art private constructor(val cover: Bitmap, val backdrop: Bitmap, val accen
         private const val SIZE = 40
         private val cache = WeakHashMap<Bitmap, Art>()
 
-        fun of(source: Bitmap): Art = cache.getOrPut(source) {
-            // Hardware bitmaps cannot be read back pixel by pixel.
-            val readable = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-            val longest = max(readable.width, readable.height)
-            val cover = if (longest > 640) {
-                val k = 640f / longest
-                Bitmap.createScaledBitmap(readable, max(1, (readable.width * k).toInt()), max(1, (readable.height * k).toInt()), true)
-            } else readable
+        fun of(source: Bitmap): Art? {
+            if (source.isRecycled || source.width <= 0 || source.height <= 0) return null
+            synchronized(cache) {
+                cache[source]?.let { cached ->
+                    if (!cached.cover.isRecycled && !cached.backdrop.isRecycled) return cached
+                }
+            }
+            val built = runCatching {
+                // Hardware bitmaps cannot be read back pixel by pixel.
+                val readable =
+                    if (source.config == Bitmap.Config.HARDWARE) {
+                        source.copy(Bitmap.Config.ARGB_8888, false) ?: return@runCatching null
+                    } else {
+                        source
+                    }
+                if (readable.isRecycled || readable.width <= 0 || readable.height <= 0) {
+                    return@runCatching null
+                }
+                val longest = max(readable.width, readable.height)
+                val cover = if (longest > 640) {
+                    val k = 640f / longest
+                    Bitmap.createScaledBitmap(readable, max(1, (readable.width * k).toInt()), max(1, (readable.height * k).toInt()), true)
+                } else readable
 
-            val small = Bitmap.createScaledBitmap(cover, SIZE, SIZE, true).copy(Bitmap.Config.ARGB_8888, true)
-            val pixels = IntArray(SIZE * SIZE)
-            small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-            val accent = pickAccent(pixels)
-            var blurred = pixels
-            repeat(3) { blurred = blur(blurred, 5) }
-            small.setPixels(blurred, 0, SIZE, 0, 0, SIZE, SIZE)
-            Art(cover, small, accent)
+                val scaled = Bitmap.createScaledBitmap(cover, SIZE, SIZE, true)
+                val small = scaled.copy(Bitmap.Config.ARGB_8888, true) ?: return@runCatching null
+                if (scaled !== cover && scaled !== small && !scaled.isRecycled) scaled.recycle()
+                val pixels = IntArray(SIZE * SIZE)
+                small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+                val accent = pickAccent(pixels)
+                var blurred = pixels
+                repeat(3) { blurred = blur(blurred, 5) }
+                small.setPixels(blurred, 0, SIZE, 0, 0, SIZE, SIZE)
+                Art(cover, small, accent)
+            }.getOrNull() ?: return null
+            synchronized(cache) { cache[source] = built }
+            return built
         }
 
         /** Average of the pixels weighted by saturation, lifted until it reads on a dark card. */

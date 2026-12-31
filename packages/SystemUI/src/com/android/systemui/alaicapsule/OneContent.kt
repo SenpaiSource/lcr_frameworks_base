@@ -1,5 +1,6 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
+import com.android.systemui.res.R
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -43,16 +44,19 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
     override fun capsuleWidth(item: LiveItem, p: BarPlace): Float {
         if (p.bottom) return super.capsuleWidth(item, p)
         val trail = if (item.media != null) TITLE * dp else trailWidth(item, TEXT * dp)
-        return ((max(leadWidth(item) + 8 * dp, trail + (7.5f + END) * dp) + holeHalf(p)) * 2 + p.extraWidth).coerceIn(104 * dp, widest(p, 0.62f))
+        return ((max(leadWidth(item) + 8 * dp, trail + (7.5f + END) * dp) + holeHalf(p)) * 2 + p.extraWidth).clampWidth(104 * dp, widest(p, 0.62f))
     }
 
     /** Symbol and text belong to the ends of [r], wherever these are while the capsule moves. */
     override fun drawCapsule(c: Canvas, item: LiveItem, p: BarPlace, r: RectF, alpha: Float) {
         if (alpha <= 0.01f) return
         val half = (if (item.media != null && item.art != null) 12.7f else 12.2f) * dp
-        box.set(r.left + 2 * dp, r.centerY() - half, r.left + 2 * dp + leadWidth(item), r.centerY() + half)
-        tile(c, item, RectF(box), 11 * dp, alpha, rim = true)
+        if (!item.hideLead) {
+            box.set(r.left + 2 * dp, r.centerY() - half, r.left + 2 * dp + leadWidth(item), r.centerY() + half)
+            tile(c, item, RectF(box), 11 * dp, alpha, rim = true, rotationDeg = if (item.media != null) mediaArtRotation(item) else 0f)
+        }
         if (item.media == null) return trail(c, item, r.right - END * dp, r.centerY(), TEXT * dp, alpha)
+        if (item.hideTrail) return
         val room = (capsuleWidth(item, p) / 2 - holeHalf(p) - (7.5f + END) * dp).coerceAtLeast(TITLE * dp)
         ticker(c, null, item.title, r.right - END * dp - room, r.centerY() + TEXT * 0.36f * dp, TEXT * dp, alpha, room)
     }
@@ -60,9 +64,9 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
     override fun trailColor(item: LiveItem) = if (item.kind == Kind.STATUS || item.kind == Kind.CALL) lighten(item.accent, 0.2f) else WHITE
 
     /** The picture of an activity on a rounded square; symbols are white on grey. */
-    private fun tile(c: Canvas, item: LiveItem, r: RectF, radius: Float, alpha: Float, rim: Boolean = false) {
+    private fun tile(c: Canvas, item: LiveItem, r: RectF, radius: Float, alpha: Float, rim: Boolean = false, rotationDeg: Float = 0f) {
         val picture = item.art?.cover ?: item.icon
-        if (picture != null) return picture(c, picture, r, radius, alpha)
+        if (picture != null) return picture(c, picture, r, radius, alpha, rotationDeg)
         // Clocks and what the system itself reports are grey.
         val grey = !item.recorder && (item.kind == Kind.TIMER || item.kind == Kind.SYSTEM)
         val color = if (grey) GREY else item.accent
@@ -108,6 +112,7 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
      * moment the whole line begins to pass by.
      */
     private fun ticker(c: Canvas, badge: Bitmap?, whole: String, x: Float, baseline: Float, size: Float, alpha: Float, room: Float) {
+        if (room <= 0f) return
         val value = whole
         style(size, bold)
         text.letterSpacing = -0.011f
@@ -142,7 +147,7 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
         if (shift > 0f) write(x - shift + lap)
         text.letterSpacing = 0f
         // Both ends fade within a letter.
-        val edge = 5 * dp / room
+        val edge = (5 * dp / room).coerceIn(0.001f, 0.49f)
         fade.shader = LinearGradient(x, 0f, x + room, 0f, intArrayOf(if (shift == 0f) OPAQUE else 0, OPAQUE, OPAQUE, 0), floatArrayOf(0f, edge, 1 - edge, 1f), Shader.TileMode.CLAMP)
         c.drawRect(x - dp, baseline - size * 1.3f, x + room, baseline + size * 0.5f, fade)
         c.restore()
@@ -158,7 +163,7 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
     override fun cardHeight(item: LiveItem, w: Float): Float = when {
         item.kind == Kind.PANEL -> super.cardHeight(item, w)
         item.media != null -> 140 * dp
-        else -> (if (rowOf(item)) 105 else 69) * dp + (if ((item.progress ?: -1f) >= 0) 19 * dp else 0f) + extraLines(item, w) * 18 * dp
+        else -> (if (rowOf(item)) 105 else 69) * dp + (if ((item.progress ?: -1f) >= 0) 19 * dp else 0f) + (if (item.slider != null) 38 * dp else 0f) + extraLines(item, w) * 18 * dp
     }
 
     /** Paper for most; for music the cover on black, sinking into it where the buttons are. */
@@ -171,7 +176,7 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
         }
         plain(NIGHT, alpha)
         c.drawRect(r, paint)
-        if (cover == null) return
+        if (cover == null || cover.isRecycled || cover.width <= 0 || cover.height <= 0 || r.width() <= 0f || r.height() <= 0f) return
         val k = max(r.width() / cover.width, r.height() / cover.height)
         place.setScale(k, k)
         place.postTranslate(r.centerX() - cover.width * k / 2, r.centerY() - cover.height * k / 2)
@@ -362,16 +367,20 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
         }
         val base = h - (if (rowOf(item)) 38 else 4) * dp
         item.progress?.takeIf { it >= 0 }?.let { share ->
-            val y = base - 11 * dp
-            plain(words, 0.14f * alpha)
-            c.drawRoundRect(left, y - 2.1f * dp, w - 24 * dp, y + 2.1f * dp, 2.1f * dp, 2.1f * dp, paint)
-            plain(item.accent, alpha)
-            c.drawRoundRect(left, y - 2.1f * dp, max(left + 5 * dp, lerp(left, w - 24 * dp, share)), y + 2.1f * dp, 2.1f * dp, 2.1f * dp, paint)
+            if (w - 24 * dp > left) {
+                val y = base - 11 * dp
+                plain(words, 0.14f * alpha)
+                c.drawRoundRect(left, y - 2.1f * dp, w - 24 * dp, y + 2.1f * dp, 2.1f * dp, 2.1f * dp, paint)
+                plain(item.accent, alpha)
+                c.drawRoundRect(left, y - 2.1f * dp, max(left + 5 * dp, lerp(left, w - 24 * dp, share)), y + 2.1f * dp, 2.1f * dp, 2.1f * dp, paint)
+            }
         }
+        item.slider?.let { slider -> controlSlider(c, slider, left, w - 24 * dp, base - 20 * dp, item.accent, alpha, words) }
         if (!rowOf(item)) return
         // Plain words for buttons, a hairline between them.
         val row = item.actions.take(3)
         val side = 9.4f * dp
+        if (row.isEmpty()) return
         val step = (w - 2 * side) / row.size
         row.forEachIndexed { i, action ->
             val x = side + step * (i + 0.5f)
@@ -379,7 +388,7 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
             style(13.4f * dp, fonts.medium)
             text.letterSpacing = 0.018f
             val tw = min(text.measureText(action.label), step - 12 * dp)
-            val color = if (item.kind == Kind.CALL || action.color == NotificationReader.CALL_RED) action.color.takeIf { it != 0 } ?: words else words
+            val color = if (item.kind == Kind.CALL || action.color == LiveItem.CALL_RED) action.color.takeIf { it != 0 } ?: words else words
             say(c, action.label, x - tw / 2, y, 13.4f * dp, fonts.medium, color, alpha, tw + dp, 0.018f)
             if (i > 0) {
                 plain(words, 0.08f * alpha)

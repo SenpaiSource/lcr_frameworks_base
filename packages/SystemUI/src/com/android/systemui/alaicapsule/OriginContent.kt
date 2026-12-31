@@ -1,5 +1,6 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
+import com.android.systemui.res.R
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.RadialGradient
@@ -22,14 +23,16 @@ class OriginContent(context: Context, dp: Float) : BarContent(context, dp, Style
         if (p.bottom) return super.capsuleWidth(item, p)
         val trail = trailWidth(item, 13.5f * dp) + 12 * dp
         val hole = BarView.cameraInCapsule(p)?.width() ?: (22 * dp)
-        return ((max(29 * dp, trail) + hole / 2 + 6 * dp) * 2 + p.extraWidth).coerceIn(116 * dp, widest(p, 0.58f))
+        return ((max(29 * dp, trail) + hole / 2 + 6 * dp) * 2 + p.extraWidth).clampWidth(116 * dp, widest(p, 0.58f))
     }
 
     override fun drawCapsule(c: Canvas, item: LiveItem, p: BarPlace, r: RectF, alpha: Float) {
         val side = 18.5f * dp
         val inset = (r.height() - side) / 2 + 3 * dp
-        box.set(r.left + inset, r.centerY() - side / 2, r.left + inset + side, r.centerY() + side / 2)
-        tile(c, item, box, 5 * dp, alpha)
+        if (!item.hideLead) {
+            box.set(r.left + inset, r.centerY() - side / 2, r.left + inset + side, r.centerY() + side / 2)
+            tile(c, item, box, 5 * dp, alpha, rotationDeg = if (item.media != null) mediaArtRotation(item) else 0f)
+        }
         trail(c, item, r.right - 12 * dp, r.centerY(), 13.5f * dp, alpha)
     }
 
@@ -41,9 +44,9 @@ class OriginContent(context: Context, dp: Float) : BarContent(context, dp, Style
     }
 
     /** Pictures as they are; symbols in their colour on a darker square of the same. */
-    private fun tile(c: Canvas, item: LiveItem, r: RectF, radius: Float, alpha: Float) {
+    private fun tile(c: Canvas, item: LiveItem, r: RectF, radius: Float, alpha: Float, rotationDeg: Float = 0f) {
         val picture = item.art?.cover ?: item.icon
-        if (picture != null) return picture(c, picture, r, radius, alpha)
+        if (picture != null) return picture(c, picture, r, radius, alpha, rotationDeg)
         val color = tint(item)
         plain(color, 0.2f * alpha)
         c.drawRoundRect(r, radius, radius, paint)
@@ -65,7 +68,7 @@ class OriginContent(context: Context, dp: Float) : BarContent(context, dp, Style
     override fun cardHeight(item: LiveItem, w: Float): Float = when {
         item.kind == Kind.PANEL -> super.cardHeight(item, w) + 22 * dp
         item.media != null -> 151 * dp
-        else -> 85 * dp + extraLines(item, w) * 18 * dp + (if (item.progress != null) 24 * dp else 0f) + if (words(item).isNotEmpty()) 48 * dp else 0f
+        else -> 85 * dp + extraLines(item, w) * 18 * dp + (if (item.progress != null) 24 * dp else 0f) + (if (item.slider != null) 38 * dp else 0f) + if (words(item).isNotEmpty()) 48 * dp else 0f
     }
 
     /** Two slow lights below the lower edge. */
@@ -150,7 +153,7 @@ class OriginContent(context: Context, dp: Float) : BarContent(context, dp, Style
         rounds(item).forEachIndexed { i, action ->
             val x = right - 21 * dp
             val color = when {
-                item.kind == Kind.CALL || action.color == NotificationReader.CALL_RED || action.color == WHITE -> action.color
+                item.kind == Kind.CALL || action.color == LiveItem.CALL_RED || action.color == WHITE -> action.color
                 i == 0 && !item.recorder -> tint(item)
                 else -> 0xFFDCDCE6.toInt()
             }.let { if (it == 0) 0xFFDCDCE6.toInt() else it }
@@ -191,6 +194,7 @@ class OriginContent(context: Context, dp: Float) : BarContent(context, dp, Style
             }
         }
         if (item.progress != null) stages(c, item, 22 * dp, w - 22 * dp, 90 * dp, alpha)
+        item.slider?.let { slider -> controlSlider(c, slider, 22 * dp, w - 22 * dp, (if (item.progress != null) 118 else 92) * dp, tint(item), alpha) }
         val row = words(item)
         if (row.isEmpty()) return
         val gap = 8 * dp

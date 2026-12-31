@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.graphics.Path
 import android.graphics.RectF
@@ -14,7 +14,8 @@ import kotlin.math.tan
  * capsule leaves no room for that, so there it is a plain half circle.
  */
 fun Path.addSmoothRect(box: RectF, radius: Float) {
-    val r = min(radius, min(box.width(), box.height()) / 2).coerceAtLeast(0.01f)
+    if (box.width() <= 0f || box.height() <= 0f) return
+    val r = min(radius.coerceAtLeast(0f), min(box.width(), box.height()) / 2).coerceAtLeast(0.01f)
     // How far along each side the corner begins.
     val reach = min(r * (1 + SMOOTHNESS), min(box.width(), box.height()) / 2)
     val turn = (reach / r - 1) * PI.toFloat() / 4

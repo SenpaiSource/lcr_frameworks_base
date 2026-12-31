@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.app.PendingIntent
 import android.graphics.Bitmap
@@ -125,6 +125,9 @@ data class LiveItem(
     val ttlMs: Long = 0,
     /** What may be seen of a message while the phone is locked: which app it comes from, or nothing at all. */
     val covered: LiveItem? = null,
+    val haptics: Boolean = true,
+    val hideLead: Boolean = false,
+    val hideTrail: Boolean = false,
 ) {
     /** How far along it is, for the ring of the reduced bar. */
     fun share(): Float? = when {
@@ -136,6 +139,7 @@ data class LiveItem(
 
     companion object {
         const val BUSY = -1f
+        const val CALL_RED = 0xFFF4392F.toInt()
     }
 }
 
@@ -180,14 +184,14 @@ class LiveCenter(
     fun next(first: String) {
         val entry = entries[first] ?: return
         if (entry.item.kind.transient) return remove(first)
-        entry.turn = entries.values.maxOf { it.turn } + 1
+        entry.turn = (entries.values.maxOfOrNull { it.turn } ?: 0) + 1
         onChange?.invoke()
     }
 
     /** Swipe to the previous activity: [last] comes to the front, over [first]. */
     fun previous(last: String, first: String) {
         val entry = entries[last] ?: return
-        entry.turn = entries.values.minOf { it.turn } - 1
+        entry.turn = (entries.values.minOfOrNull { it.turn } ?: 0) - 1
         if (entries[first]?.item?.kind?.transient == true) remove(first) else onChange?.invoke()
     }
 

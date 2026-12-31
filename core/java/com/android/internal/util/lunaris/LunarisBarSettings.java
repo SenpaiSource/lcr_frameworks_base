@@ -238,6 +238,17 @@ public final class LunarisBarSettings {
     public boolean isHapticsEnabled() { return true; }
     public boolean isCompanionEnabled() { return enabled("companion", true); }
     public boolean isAlwaysVisible() { return false; }
+    public int getCapsuleStyle() { return integer("capsule_style", 0, 0, 4); }
+    public String getEyeShape() { return text("eye_shape", "auto"); }
+    public int getEyeWideAdj() { return integer("eye_wide_adj", 0, -20, 40); }
+    public int getEyeHighAdj() { return integer("eye_high_adj", 0, -20, 40); }
+    public int getExtraWidth() { return integer("extra_width", 0, -60, 120); }
+    public boolean isTapOpensApp() { return enabled("tap_opens_app", false); }
+    public boolean isAutoOpen() { return enabled("auto_open", false); }
+    public boolean isIosIdle() { return enabled("ios_idle", true); }
+    public int getOneCards() { return integer("one_cards", 0, 0, 2); }
+    public boolean isOneGrey() { return enabled("one_grey", false); }
+    public boolean isOriginGlow() { return enabled("origin_glow", true); }
     public int getMediaBackground() { return integer("media_background", 2, 0, 4); }
     public int getArtworkShape() { return integer("artwork_shape", 4, 0, 31); }
     public int getPlayerIcon() { return integer("player_icon", 0, 0, 2); }

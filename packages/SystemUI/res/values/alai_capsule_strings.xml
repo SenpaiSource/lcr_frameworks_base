@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 Alai CLO
+     SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="alai_capsule_title">Alai Capsule</string>
+    <string name="style_color" translatable="false">ColorOS 17</string>
+    <string name="style_color_text">Small arcs at the sides, one tap opens all cards.</string>
+    <string name="gestures_color">Swipe left or right to switch activities. Tap to open cards, hold to open the app. Swipe toward the edge to shrink to a ring.</string>
+    <string name="style_one" translatable="false">One UI 9.5</string>
+    <string name="style_one_text">Capsules push each other away and cards flip vertically.</string>
+    <string name="gestures_one">Swipe left or right to switch capsules. Tap to open the card, then swipe up or down for the next one.</string>
+    <string name="style_origin" translatable="false">OriginOS 7</string>
+    <string name="style_origin_text">Second activity becomes a drop and cards glow around the camera.</string>
+    <string name="gestures_origin">Tap the capsule or drop to open its card. Swipe left or right to switch, hold to open the app.</string>
+    <string name="style_harmony" translatable="false">HarmonyOS</string>
+    <string name="style_harmony_text">Cards emerge from the camera with smoked glass surfaces.</string>
+    <string name="gestures_harmony">Tap to open cards, tap outside or swipe up to dismiss. Swipe left or right to switch activities.</string>
+    <string name="style_ios" translatable="false">iOS</string>
+    <string name="style_ios_text">Island stays centered, swells under touch and springs open.</string>
+    <string name="gestures_ios">Tap or hold according to your style setting. Swipe left or right to switch activities.</string>
+    <string name="this_phone">This phone</string>
+    <string name="eye_auto">Automatic</string>
+    <string name="eye_dot">Dot</string>
+    <string name="eye_hole">Hole</string>
+    <string name="eye_large">Large hole</string>
+    <string name="eye_huge">Huge hole</string>
+    <string name="eye_pill">Double</string>
+    <string name="eye_long">Long</string>
+    <string name="eye_left">Left hole</string>
+    <string name="eye_right">Right hole</string>
+    <string name="eye_left_pill">Double left</string>
+    <string name="eye_right_pill">Double right</string>
+    <string name="eye_drop">Drop</string>
+    <string name="eye_wide_drop">Wide drop</string>
+    <string name="eye_tall">Tall notch</string>
+    <string name="eye_notch">Notch</string>
+    <string name="eye_wide">Wide notch</string>
+    <string name="eye_none">Not visible</string>
+    <string name="alai_capsule_reply_hint">Write a reply</string>
+    <string name="alai_capsule_send">Send</string>
+    <string name="alai_capsule_cancel">Cancel</string>
+    <string name="alai_capsule_covered">Content hidden</string>
+    <string name="alai_capsule_notification_count">%1$d notifications</string>
+    <string name="alai_capsule_screen_record_starting">Starting in %1$ds</string>
+    <string name="alai_capsule_screen_record_active">Screen recording</string>
+    <string name="alai_capsule_screen_record_stop">Stop</string>
+    <string name="alai_capsule_flashlight">Flashlight</string>
+    <string name="alai_capsule_flashlight_off">Turn off</string>
+    <string name="alai_capsule_steps">%1$d steps</string>
+    <string name="alai_capsule_camera_mic">Camera and microphone</string>
+    <string name="alai_capsule_screen_sharing">Screen sharing</string>
+    <string name="alai_capsule_recent_apps">Recent apps</string>
+</resources>

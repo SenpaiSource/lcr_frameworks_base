@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import kotlin.math.PI
 import kotlin.math.abs

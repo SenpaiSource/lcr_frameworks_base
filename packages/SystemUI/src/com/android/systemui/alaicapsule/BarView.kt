@@ -1,9 +1,10 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -17,6 +18,7 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -66,6 +68,10 @@ data class BarPlace(
     val still: Boolean = false,
     /** Siri can be called by holding the empty centre. */
     val call: Boolean = false,
+    /** Music card background mode from Alai Capsule settings (-1=native default, 0=none, 1=cover, 2=blurred cover, 3=waves, 4=gradient). */
+    val mediaBackground: Int = BarView.MEDIA_BG_DEFAULT,
+    val equalizer: Boolean = true,
+    val rotateArtwork: Boolean = true,
 )
 
 /**
@@ -96,11 +102,16 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         fun onAreas(areas: List<Rect>, settled: Boolean)
         /** Blurs what is behind [panes], or nothing for none. Returns whether the blur is there. */
         fun onGlass(panes: List<Pane>): Boolean
+        /** User closed a host-driven popup card (outside tap, swipe away, or open app). */
+        fun onPopupDismissed(id: String) = Unit
+        /** User is touching/holding an open host-driven popup card. */
+        fun onPopupTouched(id: String, touching: Boolean) = Unit
     }
 
     /** One open card. [size] and [drop] go from 0, inside the capsule, to 1, in its place. */
     protected inner class Sheet(var item: LiveItem) {
-        val content = newContent()
+        val content = newContent().also { place?.let(it::applyPlace) }
+        val blurNode = RenderNode("card")
         val size = Spring(0f, epsilon = 0.002f)
         val drop = Spring(0f, epsilon = 0.002f)
         val top = Spring(0f, 0.34f, 0f, epsilon = 0.3f)
@@ -146,8 +157,8 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         fun open(delay: Float) {
             wait = delay
             closing = false
-            size.to(1f, 0.30f, 0f)
-            drop.to(1f, 0.19f, 0f)
+            size.to(1f, 0.32f, 0.12f)
+            drop.to(1f, 0.22f, 0.10f)
         }
 
         fun close(delay: Float) {
@@ -166,9 +177,10 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected var place: BarPlace? = null
 
     /** Looks measured on film as parts of the width of the screen keep these on every phone: a 360th of it, in px. */
-    protected val u by lazy(LazyThreadSafetyMode.NONE) {
+    protected val u: Float get() {
         val p = place
-        dp * ((if (p == null) 360f else min(p.screenWidth, p.screenHeight) / dp) / 360f).coerceIn(0.9f, 1.2f)
+        val safeDp = dp.coerceAtLeast(0.5f)
+        return safeDp * ((if (p == null) 360f else min(p.screenWidth, p.screenHeight) / safeDp) / 360f).coerceIn(0.9f, 1.2f)
     }
 
     protected var items: List<LiveItem> = emptyList()
@@ -181,7 +193,10 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
 
     /** The capsule is on its way back from under the cards, or on its way out for good. */
     private var returning = false
-    private var leaving = false
+    protected var leaving = false
+    /** Item id currently expanded automatically by the host (e.g. a notification popup). */
+    protected var autoExpandedId: String? = null
+    private var touchingPopupId: String? = null
 
     /** Swiped away: the bar stays as a small ring until it is tapped or something new begins. */
     protected var reduced = false
@@ -211,8 +226,12 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected val rect = RectF()
     protected val skew = Matrix()
     protected val layer = RenderNode("content")
+    protected val dropLayer = RenderNode("drop")
     protected val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     protected val shade = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bgMatrix = Matrix()
+    private val bgWavePath = Path()
     protected val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = BORDER * dp }
     protected val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
@@ -250,7 +269,12 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         val old = place
         if (old == new) return
         place = new
+        content.applyPlace(new)
+        sheets.forEach { it.content.applyPlace(new) }
         if (old == null || old.bottom != new.bottom || old.screenWidth != new.screenWidth) {
+            clearPopupTouch()
+            autoExpandedId = null
+            onPopupFocus(null)
             script.clear()
             sheets.clear()
             expanded = false
@@ -264,17 +288,67 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         rest()
     }
 
-    fun show(new: List<LiveItem>) {
+    protected open fun onPopupFocus(id: String?) = Unit
+
+    protected fun notifyAutoPopupDismissed() {
+        clearPopupTouch()
+        val dismissed = autoExpandedId ?: return
+        autoExpandedId = null
+        onPopupFocus(null)
+        host.onPopupDismissed(dismissed)
+    }
+
+    private fun clearPopupTouch() {
+        val id = touchingPopupId ?: return
+        touchingPopupId = null
+        host.onPopupTouched(id, false)
+    }
+
+    fun show(new: List<LiveItem>, autoPopupId: String? = null) {
         val arrived = new.filter { it.id !in known }
         if (arrived.any { !it.kind.transient }) reduced = false
-        val rings = arrived.any { it === new.first() && (it.kind == Kind.CALL || it.kind == Kind.ALARM) && it.actions.size > 1 }
+        val head = new.firstOrNull()
+        val rings = head != null && arrived.any { it === head && (it.kind == Kind.CALL || it.kind == Kind.ALARM) && it.actions.size > 1 }
         known = new.filter { !it.kind.transient }.map { it.id }.toSet()
         items = new
         val first = new.firstOrNull()
-        contentDescription = first?.let { listOf(it.title, it.text, it.short).filter(String::isNotBlank).joinToString(", ") }
+        val popupTarget = autoPopupId?.let { id -> new.firstOrNull { it.id == id } }
+        contentDescription = (popupTarget ?: first)?.let { listOf(it.title, it.text, it.short).filter(String::isNotBlank).joinToString(", ") }
         when {
             place == null -> Unit
-            first == null -> vanish()
+            first == null -> {
+                clearPopupTouch()
+                autoExpandedId = null
+                onPopupFocus(null)
+                vanish()
+            }
+            popupTarget != null && (!expanded || autoExpandedId != null) -> {
+                if (!expanded || autoExpandedId != popupTarget.id) {
+                    val switching = expanded && autoExpandedId != null
+                    clearPopupTouch()
+                    leaving = false
+                    autoExpandedId = popupTarget.id
+                    onPopupFocus(popupTarget.id)
+                    reduced = false
+                    shown = popupTarget
+                    coming = null
+                    if (switching) arrange() else expand()
+                } else {
+                    shown = popupTarget
+                    arrange()
+                }
+            }
+            autoExpandedId != null && popupTarget == null -> {
+                clearPopupTouch()
+                autoExpandedId = null
+                onPopupFocus(null)
+                if (expanded) {
+                    collapse()
+                } else {
+                    shown = first
+                    if (script.isEmpty()) rest()
+                }
+            }
             expanded -> {
                 shown = first
                 arrange()
@@ -304,13 +378,13 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected open fun rest() {
         val p = place ?: return
         returning = false
-        centerX.to(capsuleX(p))
-        centerY.to(capsuleY(p))
+        centerX.to(capsuleX(p), 0.36f, 0.10f)
+        centerY.to(capsuleY(p), 0.36f, 0.10f)
         val item = shown
         if (item != null && items.isNotEmpty() && !expanded) {
             val size = if (small) content.ringSize(p) else content.capsuleHeight(p)
-            width.to(if (small) content.ringWidth(p) else content.capsuleWidth(item, p), 0.44f, 0f)
-            height.to(size, 0.34f, 0f)
+            width.to(if (small) content.ringWidth(p) else content.capsuleWidth(item, p), 0.42f, 0.14f)
+            height.to(size, 0.34f, 0.10f)
             body.to(1f)
             ink.to(1f)
             tiny.to(if (small) 1f else 0f)
@@ -336,8 +410,8 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         tiny.snap(if (small) 1f else 0f)
         body.snap(1f)
         if (small) return rest()
-        width.to(content.capsuleWidth(item, p) + 12 * dp, 0.24f, 0f)
-        height.to(content.capsuleHeight(p), 0.24f, 0f)
+        width.to(content.capsuleWidth(item, p) + 8 * dp, 0.26f, 0.14f)
+        height.to(content.capsuleHeight(p), 0.26f, 0.10f)
         play(0.12f to { ink.to(1f, 0.17f) }, 0.24f to ::rest)
     }
 
@@ -347,6 +421,9 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         leaving = true
         expanded = false
         coming = null
+        clearPopupTouch()
+        autoExpandedId = null
+        onPopupFocus(null)
         sheets.forEachIndexed { i, sheet -> if (!sheet.closing) sheet.close(i * 0.045f) }
         ink.to(0f, 0.12f)
         hint.to(0f, 0.16f)
@@ -377,7 +454,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
                 shown = next
                 content.waitForTick()
                 hint.snap(0f)
-                width.to(content.capsuleWidth(next, p) + 16 * dp, 0.17f, 0f)
+                width.to(content.capsuleWidth(next, p) + 10 * dp, 0.20f, 0.14f)
             },
             0.26f to { ink.to(1f, 0.17f) },
             0.33f to { if (items.size > 1) hint.to(1f, 0.24f) },
@@ -390,6 +467,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         val p = place ?: return
         if (items.isEmpty() || expanded) return
         expanded = true
+        leaving = false
         reduced = false
         coming?.let { shown = it }
         coming = null
@@ -417,6 +495,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     open fun collapse() {
         if (!expanded) return
         expanded = false
+        notifyAutoPopupDismissed()
         sheets.filter { !it.closing }.forEachIndexed { i, sheet -> sheet.close(i * 0.045f) }
         content.scrub = null
         val item = shown
@@ -428,7 +507,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
                 width.snap(max(hole(p), 26 * dp))
                 height.snap(hole(p))
                 shown?.let { width.to(content.capsuleWidth(it, p), 0.34f, 0.14f) }
-                height.to(content.capsuleHeight(p), 0.24f, 0f)
+                height.to(content.capsuleHeight(p), 0.24f, 0.10f)
             },
             0.2f to { if (items.size > 1) hint.to(1f) },
             0.32f to { ink.to(1f, 0.17f) },
@@ -437,7 +516,12 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     }
 
     /** Always in the same order, whatever the capsule happens to show. */
-    protected open fun stack() = items.sortedByDescending { it.kind.rank }.take(MAX_CARDS)
+    protected open fun stack(): List<LiveItem> {
+        autoExpandedId?.let { id ->
+            items.firstOrNull { it.id == id }?.let { return listOf(it) }
+        }
+        return items.sortedByDescending { it.kind.rank }.take(MAX_CARDS)
+    }
 
     /** Gives each card its place, adds those that are new and lets go of those that are over. */
     protected fun arrange(snap: Boolean = false) {
@@ -505,7 +589,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected fun around(x: Float, y: Float, w: Float, h: Float, out: RectF = RectF()) = out.apply { set(x - w / 2, y - h / 2, x + w / 2, y + h / 2) }
 
     protected fun capsuleRect(p: BarPlace): RectF {
-        val item = coming ?: shown ?: items.first()
+        val item = coming ?: shown ?: items.firstOrNull() ?: return RectF()
         val size = if (small) content.ringSize(p) else content.capsuleHeight(p)
         return around(capsuleX(p), capsuleY(p), if (small) content.ringWidth(p) else content.capsuleWidth(item, p), size)
     }
@@ -677,7 +761,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         // The writing comes into focus only once the card has nearly arrived.
         val clear = ((size - 0.8f) / 0.17f).coerceIn(0f, 1f)
         if (clear > 0.01f) {
-            blurred(canvas, box, (1 - clear) * 10 * dp) { c ->
+            blurred(canvas, box, (1 - clear) * 10 * dp, sheet.blurNode) { c ->
                 val k = box.width() / full
                 c.translate(box.left, box.top)
                 c.scale(k, k)
@@ -693,15 +777,108 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
             border.alpha = 255
             canvas.drawPath(edgeLine, border)
         }
-        return if (glassy && expanded && !sheet.closing && size > 0.985f && fade > 0.98f) Pane(RectF(box), radius) else null
+        val nativeMediaBg = item.media == null || p.mediaBackground == MEDIA_BG_DEFAULT
+        return if (glassy && nativeMediaBg && expanded && !sheet.closing && size > 0.985f && fade > 0.98f) Pane(RectF(box), radius) else null
     }
 
     protected fun tintOf(item: LiveItem) = item.art?.accent ?: item.accent
 
     protected fun smooth(x: Float) = ((x - 0.15f) / 0.85f).coerceIn(0f, 1f)
 
+    /** Draws user-selected music card backgrounds (0..4) clipped to the current shape; returns false for style-native default (-1). */
+    protected fun drawMediaBackground(canvas: Canvas, sheet: Sheet, box: RectF, fade: Float): Boolean {
+        val media = sheet.item.media ?: return false
+        val mode = place?.mediaBackground ?: MEDIA_BG_DEFAULT
+        if (mode == MEDIA_BG_DEFAULT) return false
+        val w = box.width()
+        val h = box.height()
+        if (w <= 0f || h <= 0f) return true
+        val base = 0xFF0C0D10.toInt()
+        when (mode) {
+            MEDIA_BG_NONE -> {
+                fill.shader = null
+                fill.color = base.withAlpha(fade)
+                canvas.drawRect(box, fill)
+            }
+            MEDIA_BG_COVER, MEDIA_BG_BLURRED_COVER -> {
+                fill.shader = null
+                fill.color = base.withAlpha(fade)
+                canvas.drawRect(box, fill)
+                val art = sheet.item.art
+                val bitmap = if (mode == MEDIA_BG_BLURRED_COVER) art?.backdrop ?: art?.cover else art?.cover
+                if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
+                    val k = max(w / bitmap.width, h / bitmap.height)
+                    bgMatrix.setScale(k, k)
+                    bgMatrix.postTranslate(box.centerX() - bitmap.width * k / 2f, box.centerY() - bitmap.height * k / 2f)
+                    bgPaint.shader = null
+                    bgPaint.alpha = (255 * fade).toInt()
+                    canvas.drawBitmap(bitmap, bgMatrix, bgPaint)
+                    bgPaint.alpha = 255
+                }
+                val stops =
+                    if (mode == MEDIA_BG_BLURRED_COVER) {
+                        intArrayOf(
+                            0xFF08080B.toInt().withAlpha(0.42f * fade),
+                            0xFF08080B.toInt().withAlpha(0.36f * fade),
+                            0xFF08080B.toInt().withAlpha(0.68f * fade),
+                        )
+                    } else {
+                        intArrayOf(
+                            0xFF08080B.toInt().withAlpha(0.62f * fade),
+                            0xFF08080B.toInt().withAlpha(0.50f * fade),
+                            0xFF08080B.toInt().withAlpha(0.84f * fade),
+                        )
+                    }
+                fill.shader = LinearGradient(0f, box.top, 0f, box.bottom, stops, floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+                fill.alpha = 255
+                canvas.drawRect(box, fill)
+                fill.shader = null
+            }
+            MEDIA_BG_WAVES, MEDIA_BG_GRADIENT -> {
+                val accent = tintOf(sheet.item)
+                val c1 = blend(0xFF0A0B10.toInt(), accent, if (mode == MEDIA_BG_WAVES) 0.34f else 0.42f)
+                val c2 = blend(0xFF0A0B10.toInt(), hueShift(accent, 55f), if (mode == MEDIA_BG_WAVES) 0.30f else 0.34f)
+                fill.shader = LinearGradient(box.left, box.top, box.right, box.bottom, c1.withAlpha(fade), c2.withAlpha(fade), Shader.TileMode.CLAMP)
+                fill.alpha = 255
+                canvas.drawRect(box, fill)
+                fill.shader = null
+                if (mode == MEDIA_BG_WAVES) {
+                    if (media.playing) sheet.content.keepAlive()
+                    val phase = (SystemClock.uptimeMillis() / 1000.0 * 0.7).toFloat()
+                    val waveTint = lighten(accent, 0.22f)
+                    val step = (12f * dp).coerceAtLeast(2f)
+                    for (layer in 0..2) {
+                        val baseY = box.top + h * (0.50f + layer * 0.12f)
+                        val amp = h * 0.12f
+                        bgWavePath.rewind()
+                        bgWavePath.moveTo(box.left, box.bottom)
+                        var x = 0f
+                        while (x < w) {
+                            bgWavePath.lineTo(box.left + x, baseY + sin(x / w * 7f + layer + phase) * amp)
+                            x += step
+                        }
+                        bgWavePath.lineTo(box.right, baseY + sin(7f + layer + phase) * amp)
+                        bgWavePath.lineTo(box.right, box.bottom)
+                        bgWavePath.close()
+                        fill.color = waveTint.withAlpha((0.10f + layer * 0.05f) * fade)
+                        canvas.drawPath(bgWavePath, fill)
+                    }
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
+
     /** Black at the top, glass at the bottom. Without a blur behind it the glass stays dark enough to read on. */
     protected open fun drawCardFill(canvas: Canvas, sheet: Sheet, tint: Int, fade: Float) {
+        if (sheet.item.media != null && (place?.mediaBackground ?: MEDIA_BG_DEFAULT) != MEDIA_BG_DEFAULT) {
+            canvas.save()
+            canvas.clipPath(shape)
+            drawMediaBackground(canvas, sheet, sheet.box, fade)
+            canvas.restore()
+            return
+        }
         val box = sheet.box
         val g = glass.value.coerceIn(0f, 1f)
         val body = blend(0xFF050507.toInt(), tint, 0.015f)
@@ -715,7 +892,8 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected open fun drawLights(canvas: Canvas, sheet: Sheet, strength: Float) {
         val item = sheet.item
         val box = sheet.box
-        pool(canvas, box, tintOf(item), 0.10f * strength * glass.value.coerceIn(0f, 1f))
+        val customMediaBg = item.media != null && (place?.mediaBackground ?: MEDIA_BG_DEFAULT) != MEDIA_BG_DEFAULT
+        if (!customMediaBg) pool(canvas, box, tintOf(item), 0.10f * strength * glass.value.coerceIn(0f, 1f))
         if (item.kind == Kind.CALL) band(canvas, box, box.left + box.width() * sheet.content.callLight(), 62 * dp, 0xFF2BC24A.toInt(), 0.36f * strength)
         sheet.content.sweep?.takeIf { item.media != null }?.let {
             band(canvas, box, box.left + box.width() * it, 90 * dp, 0xFFFFFFFF.toInt(), 0.22f * sin(Math.PI * it).toFloat() * strength)
@@ -754,16 +932,18 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         canvas.drawRect(box, shade)
     }
 
-    protected fun blurred(canvas: Canvas, box: RectF, radius: Float, draw: (Canvas) -> Unit) {
+    protected fun blurred(canvas: Canvas, box: RectF, radius: Float, targetNode: RenderNode? = null, draw: (Canvas) -> Unit) {
         canvas.save()
         if (radius < 0.6f || !canvas.isHardwareAccelerated) {
             draw(canvas)
         } else {
-            // A node may appear only once in a frame, and several cards can blur at the same time.
-            val node = if (radius > 0 && box === rect) layer else RenderNode("card")
             val l = box.left.toInt()
             val t = box.top.toInt()
-            node.setPosition(l, t, box.right.toInt() + 1, box.bottom.toInt() + 1)
+            val r = box.right.toInt() + 1
+            val b = box.bottom.toInt() + 1
+            if (r <= l || b <= t) { draw(canvas); canvas.restore(); return }
+            val node = targetNode ?: if (box === rect) layer else dropLayer
+            node.setPosition(l, t, r, b)
             node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL))
             val recording = node.beginRecording()
             recording.translate(-l.toFloat(), -t.toFloat())
@@ -777,7 +957,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     /** Like [blurred], but the shape itself may run out of focus beyond [box]. */
     protected fun hazy(canvas: Canvas, box: RectF, radius: Float, draw: (Canvas) -> Unit) {
         if (radius < 0.6f || !canvas.isHardwareAccelerated) return draw(canvas)
-        blurred(canvas, RectF(box).apply { inset(-radius * 3, -radius * 3) }, radius, draw)
+        blurred(canvas, RectF(box).apply { inset(-radius * 3, -radius * 3) }, radius, null, draw)
     }
 
     /** The bridge between two round shapes that are about to part or have just met. */
@@ -825,8 +1005,10 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected fun melt(canvas: Canvas, area: RectF, radius: Float, draw: (Canvas) -> Unit) {
         if (radius < 0.6f || !canvas.isHardwareAccelerated) return draw(canvas)
         val room = RectF(area).apply { inset(-radius * 2, -radius * 2) }
+        val ml = room.left.toInt(); val mt = room.top.toInt(); val mr = room.right.toInt() + 1; val mb = room.bottom.toInt() + 1
+        if (mr <= ml || mb <= mt) return draw(canvas)
         val node = RenderNode("melt")
-        node.setPosition(room.left.toInt(), room.top.toInt(), room.right.toInt() + 1, room.bottom.toInt() + 1)
+        node.setPosition(ml, mt, mr, mb)
         node.setRenderEffect(RenderEffect.createColorFilterEffect(MELT, RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL)))
         val recording = node.beginRecording()
         recording.translate(-room.left.toInt().toFloat(), -room.top.toInt().toFloat())
@@ -838,7 +1020,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected fun outline(box: RectF, radius: Float) {
         val half = border.strokeWidth / 2
         edgeLine.rewind()
-        edgeLine.addSmoothRect(RectF(box).apply { inset(half, half) }, radius - half)
+        edgeLine.addSmoothRect(RectF(box).apply { inset(half, half) }, (radius - half).coerceAtLeast(0f))
     }
 
     /** The edge of glass: a line of light, faint above and tinted below. */
@@ -882,7 +1064,8 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
 
     protected enum class Grab { NONE, SPOT, CAPSULE, CARD, SEEK }
 
-    protected val velocity = VelocityTracker.obtain()
+    protected var velocity: VelocityTracker? = null
+    private fun obtainVelocity(): VelocityTracker = velocity ?: VelocityTracker.obtain().also { velocity = it }
     protected val slop = ViewConfiguration.get(context).scaledTouchSlop
     protected var grab = Grab.NONE
     protected var sheet: Sheet? = null
@@ -909,8 +1092,9 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val x = event.x + origin.x
         val y = event.y + origin.y
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) velocity.clear()
-        velocity.addMovement(event)
+        val vt = obtainVelocity()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) vt.clear()
+        vt.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_OUTSIDE -> { collapse(); stepAside() }
             MotionEvent.ACTION_DOWN -> {
@@ -944,6 +1128,11 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
             else -> Grab.CAPSULE
         }
         touched?.press?.to(1f, 0.22f, 0.1f)
+        val popupId = autoExpandedId
+        if (touched != null && popupId != null && touchingPopupId != popupId) {
+            touchingPopupId = popupId
+            host.onPopupTouched(popupId, true)
+        }
         if (grab == Grab.CAPSULE) target = itemAt(x)
         if (grab == Grab.CAPSULE || grab == Grab.SPOT) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
         if (grab == Grab.SEEK) touched?.content?.touchSeek(true)
@@ -960,8 +1149,9 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         // The capsule itself does not follow the finger: it answers when the finger leaves.
         val bar = drag
         val touched = sheet
-        if (grab == Grab.SEEK && bar != null && touched != null && (dragged || bar.live != null)) {
-            val box = cardRect(place!!, touched)
+        val p = place
+        if (grab == Grab.SEEK && bar != null && touched != null && p != null && (dragged || bar.live != null)) {
+            val box = cardRect(p, touched)
             touched.content.scrub = bar.at(x - box.left)
             bar.live?.invoke(bar.at(x - box.left))
         }
@@ -974,8 +1164,9 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         val action = grab
         val touched = sheet
         val bar = drag
-        velocity.computeCurrentVelocity(1000)
-        val speed = velocity.xVelocity
+        val vt = obtainVelocity()
+        vt.computeCurrentVelocity(1000)
+        val speed = vt.xVelocity
         release()
         if (held) return
         val dx = x - downX
@@ -1045,6 +1236,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
 
     protected open fun release() {
         removeCallbacks(hold)
+        clearPopupTouch()
         sheet?.run { content.touchSeek(false); press.to(0f, 0.34f, 0.3f) }
         sheet = null
         drag = null
@@ -1053,6 +1245,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     }
 
     protected open fun swipe(forward: Boolean) {
+        if (items.size < 2) return
         buzz(HapticFeedbackConstants.CONTEXT_CLICK)
         host.swipe(items.first(), if (forward) items[1] else items.last(), forward)
     }
@@ -1087,18 +1280,29 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     }
 
     protected fun buzz(effect: Int) {
-        if (place?.haptics == true) performHapticFeedback(effect)
+        if (place?.haptics == true && (target ?: sheet?.item ?: shown)?.haptics != false) performHapticFeedback(effect)
     }
 
     override fun onDetachedFromWindow() {
+        clearPopupTouch()
         removeCallbacks(hold)
         removeCallbacks(speakAgain)
+        script.clear()
+        lastFrame = 0L
+        velocity?.recycle()
+        velocity = null
         super.onDetachedFromWindow()
     }
 
     // endregion
 
     companion object {
+        const val MEDIA_BG_DEFAULT = -1
+        const val MEDIA_BG_NONE = 0
+        const val MEDIA_BG_COVER = 1
+        const val MEDIA_BG_BLURRED_COVER = 2
+        const val MEDIA_BG_WAVES = 3
+        const val MEDIA_BG_GRADIENT = 4
         internal const val MAX_CARDS = 3
         internal const val BORDER = 1.1f
         private const val SPREAD = 0.5f
@@ -1136,3 +1340,13 @@ fun blend(a: Int, b: Int, t: Float): Int {
 }
 
 fun Int.withAlpha(alpha: Float) = (this and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
+
+fun hueShift(color: Int, degrees: Float): Int {
+    val hsv = FloatArray(3)
+    Color.colorToHSV(color, hsv)
+    hsv[0] = (hsv[0] + degrees + 360f) % 360f
+    return Color.HSVToColor(hsv)
+}
+
+/** Safe clamp when dynamic screen bounds can be smaller than the preferred minimum width. */
+fun Float.clampWidth(min: Float, max: Float): Float = if (max < min) max.coerceAtLeast(0f) else coerceIn(min, max)

@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.content.Context
 import android.graphics.Canvas
@@ -71,8 +71,17 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         return if (both && x > dropRect(p).left - GAP_TO_DROP / 2 * pt) items[1] else shown
     }
 
+    override fun onPopupFocus(id: String?) {
+        opened = id
+    }
+
     /** One at a time, around the camera; at the bottom, as on the lock screen, there is room for all. */
-    override fun stack() = if (place?.bottom == true) super.stack() else listOfNotNull(items.firstOrNull { it.id == opened } ?: shown)
+    override fun stack(): List<LiveItem> {
+        autoExpandedId?.let { id ->
+            items.firstOrNull { it.id == id }?.let { return listOf(it) }
+        }
+        return if (place?.bottom == true) super.stack() else listOfNotNull(items.firstOrNull { it.id == opened } ?: shown)
+    }
 
     override fun cardWidth(p: BarPlace) = if (p.bottom) super.cardWidth(p) else min(CARD * pt, 440 * dp)
     override fun cardEdge(p: BarPlace) = if (p.bottom) super.cardEdge(p) else capsuleY(p) - content.capsuleHeight(p) / 2
@@ -187,9 +196,10 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         val p = place ?: return
         if (p.bottom || items.isEmpty() || expanded) return super.expand()
         coming?.let { shown = it }
-        opened = (if (items.first().kind == Kind.PANEL) items.first() else target ?: shown)?.id
+        opened = autoExpandedId ?: (items.firstOrNull()?.takeIf { it.kind == Kind.PANEL } ?: target ?: shown)?.id
         val empty = body.value < 0.5f
         expanded = true
+        leaving = false
         reduced = false
         coming = null
         // Touched again on its way back, the same card turns round.
@@ -213,6 +223,7 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         val p = place
         if (!expanded || p == null || p.bottom || shown?.kind == Kind.PANEL) return super.collapse()
         expanded = false
+        notifyAutoPopupDismissed()
         opened = null
         for (sheet in sheets) if (!sheet.closing) sheet.apply { close(0f); size.to(0f, BACK, 0.22f) }
         content.scrub = null
@@ -360,12 +371,18 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         fill.shader = null
         fill.color = chip.withAlpha(fade)
         canvas.drawPath(shape, fill)
+        if (sheet.item.media != null && p.mediaBackground != MEDIA_BG_DEFAULT) {
+            canvas.save()
+            canvas.clipPath(shape)
+            drawMediaBackground(canvas, sheet, box, fade)
+            canvas.restore()
+        }
         // Out of focus and faint at first, in place and sharp a little before the shape is.
         val clear = ((s - 0.12f) / 0.8f).coerceIn(0f, 1f)
         if (clear > 0.01f) {
             canvas.save()
             canvas.clipPath(shape)
-            blurred(canvas, box, (1 - clear) * 9 * pt) { c ->
+            blurred(canvas, box, (1 - clear) * 9 * pt, sheet.blurNode) { c ->
                 c.translate(box.left, box.top)
                 c.scale(box.width() / full, box.width() / full)
                 sheet.content.drawCard(c, sheet.item, full, sheet.tall.value, fade * clear)

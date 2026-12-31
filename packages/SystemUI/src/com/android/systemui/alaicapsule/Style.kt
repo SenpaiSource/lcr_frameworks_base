@@ -1,5 +1,6 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
+import com.android.systemui.res.R
 /** The system whose bar is copied. */
 enum class Style(val key: String, val title: Int, val text: Int, val gestures: Int) {
     COLOR("color", R.string.style_color, R.string.style_color_text, R.string.gestures_color),

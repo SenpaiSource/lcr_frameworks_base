@@ -1,5 +1,6 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
+import com.android.systemui.res.R
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -66,16 +67,16 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
         if (inCall(item)) {
             glyph(c, R.drawable.g_call, r.left + 17 * dp, cy, 18 * dp, GREEN, alpha)
             if (!both()) {
-                time(c, item.clock!!, r.left + 27.5f * dp, cy + 5.8f * dp, TEXT * dp, GREEN, alpha)
+                item.clock?.let { time(c, it, r.left + 27.5f * dp, cy + 5.8f * dp, TEXT * dp, GREEN, alpha) }
                 bars(c, item, r.right - 12 * dp - 23 * dp, cy, 23 * dp, 15 * dp, ORANGE, alpha)
             }
             return
         }
-        symbol(c, item, r.left + 18.5f * dp, cy, alpha)
-        if (both()) return
+        if (!item.hideLead) symbol(c, item, r.left + 18.5f * dp, cy, alpha, rotationDeg = if (item.media != null) mediaArtRotation(item) else 0f)
+        if (both() || item.hideTrail) return
         val right = r.right - 11.5f * dp
         when {
-            item.media != null -> bars(c, item, right - 21 * dp, cy, 21 * dp, 15 * dp, tint(item), alpha)
+            item.media != null -> bars(c, item, right - 21 * dp, cy, 21 * dp, 15 * dp, tint(item), alpha, animate = equalizerEnabled)
             ringed(item) -> progress(c, right - RING / 2 * dp, cy, (RING - 2.7f) / 2 * dp, 2.7f * dp, item, alpha)
             item.clock != null -> time(c, item.clock, right - trailing(item), cy + 5.8f * dp, TEXT * dp, trailColor(item), alpha, tight = TIGHT)
             else -> trail(c, item, right, cy, TEXT * dp, alpha)
@@ -88,10 +89,10 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
     fun drawMinimal(c: Canvas, item: LiveItem, r: RectF, alpha: Float) =
         if (ringed(item)) progress(c, r.centerX(), r.centerY(), 10 * dp, 2.7f * dp, item, alpha) else symbol(c, item, r.centerX(), r.centerY(), alpha)
 
-    private fun symbol(c: Canvas, item: LiveItem, x: Float, y: Float, alpha: Float) {
+    private fun symbol(c: Canvas, item: LiveItem, x: Float, y: Float, alpha: Float, rotationDeg: Float = 0f) {
         val picture = item.art?.cover ?: item.icon
         when {
-            picture != null -> { val half = 12 * dp; picture(c, picture, RectF(x - half, y - half, x + half, y + half), 6.5f * dp, alpha) }
+            picture != null -> { val half = 12 * dp; picture(c, picture, RectF(x - half, y - half, x + half, y + half), 6.5f * dp, alpha, rotationDeg) }
             item.recorder -> disc(c, x, y, 6 * dp, RED, alpha)
             item.kind == Kind.TIMER -> dial(c, item, x, y, 8.55f * dp, 2.2f * dp, alpha)
             item.mark != null -> { val half = 10.5f * dp; lead(c, item, RectF(x - half, y - half, x + half, y + half), alpha, round = false) }
@@ -101,11 +102,12 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
     }
 
     /** On the island of the lock screen. */
-    override fun lead(c: Canvas, item: LiveItem, r: RectF, alpha: Float, round: Boolean) {
+    override fun lead(c: Canvas, item: LiveItem, r: RectF, alpha: Float, round: Boolean, rotationDeg: Float) {
+        if (item.hideLead) return
         val x = r.centerX()
         val y = r.centerY()
         when {
-            item.art?.cover != null || item.icon != null || item.mark != null || item.kind == Kind.CALL -> super.lead(c, item, r, alpha, round)
+            item.art?.cover != null || item.icon != null || item.mark != null || item.kind == Kind.CALL -> super.lead(c, item, r, alpha, round, rotationDeg)
             item.recorder -> disc(c, x, y, r.width() * 0.28f, RED, alpha)
             item.kind == Kind.TIMER -> dial(c, item, x, y, r.width() * 0.42f, r.width() * 0.105f, alpha)
             else -> glyph(c, item.glyph, x, y, r.width() * 0.96f, tint(item), alpha)
@@ -151,14 +153,23 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
     }
 
     /** Sound as it is heard, in the colour of the cover. */
-    private fun bars(c: Canvas, item: LiveItem, left: Float, cy: Float, wide: Float, high: Float, color: Int, alpha: Float) {
+    private fun bars(c: Canvas, item: LiveItem, left: Float, cy: Float, wide: Float, high: Float, color: Int, alpha: Float, animate: Boolean = true) {
         val playing = item.media?.playing ?: (item.clock?.paused == null)
-        wave.to(if (playing) 1f else 0f)
-        if (playing) alive = true
-        val time = SystemClock.uptimeMillis() / 1000.0
         val n = LOUD.size
         val bar = wide / (n * 1.9f - 0.9f)
         plain(lighten(color, 0.1f), alpha)
+        if (!animate) {
+            wave.snap(if (playing) 1f else 0f)
+            LOUD.forEachIndexed { i, share ->
+                val h = max(bar, lerp(0.2f, share * 0.55f, if (playing) 1f else 0f) * high)
+                val x = left + i * bar * 1.9f
+                c.drawRoundRect(x, cy - h / 2, x + bar, cy + h / 2, bar / 2, bar / 2, paint)
+            }
+            return
+        }
+        wave.to(if (playing) 1f else 0f)
+        if (playing) alive = true
+        val time = SystemClock.uptimeMillis() / 1000.0
         LOUD.forEachIndexed { i, share ->
             val swing = 0.55 + 0.3 * sin(time * (5.7 + i * 1.1) + i * 2.2) + 0.15 * sin(time * (10.9 - i * 0.8) + i * 0.9)
             val h = max(bar, lerp(0.2f, share * swing.toFloat(), wave.value) * high)
@@ -181,7 +192,7 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
         item.kind == Kind.PANEL -> super.cardHeight(item, w) + 26 * dp
         item.media != null -> 211 * dp
         item.kind == Kind.NAVIGATION -> 105 * dp + row(item)
-        else -> 84 * dp + extraLines(item, w) * 18 * dp + (if (lined(item)) 30 * dp else 0f) + row(item)
+        else -> 84 * dp + extraLines(item, w) * 18 * dp + (if (lined(item)) 30 * dp else 0f) + (if (item.slider != null) 38 * dp else 0f) + row(item)
     }
 
     private fun row(item: LiveItem) = if (words(item).isNotEmpty()) 54 * dp else 0f
@@ -197,11 +208,12 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
         when {
             item.media != null -> music(c, item, item.media, w, alpha)
             item.recorder -> recorder(c, item, w, alpha)
-            clocked(item) -> timer(c, item, item.clock!!, w, alpha)
+            clocked(item) -> item.clock?.let { timer(c, item, it, w, alpha) }
             item.kind == Kind.NAVIGATION -> route(c, item, w, alpha)
             else -> plain(c, item, w, alpha)
         }
         if (lined(item)) line(c, item, w, 96 * dp, alpha)
+        item.slider?.let { slider -> controlSlider(c, slider, 25 * dp, w - 25 * dp, (if (lined(item)) 124 else 96) * dp, tint(item), alpha) }
         val row = words(item)
         val gap = 8 * dp
         val bw = (w - 40 * dp - gap * (row.size - 1)) / max(1, row.size)
@@ -225,7 +237,7 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
         val room = w - 76 * dp - left
         marquee(c, item.title, left, 55.7f * dp, 18 * dp, alpha, room)
         line(c, item.text, left, 78.7f * dp, 18 * dp, WHITE, alpha * 0.55f, room, bold)
-        bars(c, item, w - 58 * dp, 43 * dp, 33 * dp, 22 * dp, tint(item), alpha)
+        bars(c, item, w - 58 * dp, 43 * dp, 33 * dp, 22 * dp, tint(item), alpha, animate = equalizerEnabled)
 
         // Time gone by on the left, time still to come on the right.
         val y = 118.7f * dp
@@ -241,15 +253,17 @@ class IslandContent(context: Context, dp: Float, private val both: () -> Boolean
         line(c, rest, w - 27.5f * dp - text.measureText(rest), y + 5.1f * dp, 14 * dp, WHITE, alpha * 0.55f, label + 12 * dp)
         val held = seekHeight.value
         val r = lerp(3.7f, 5.5f, held) * dp
-        plain(WHITE, 0.24f * alpha)
-        c.drawRoundRect(from, y - r, to, y + r, r, r, paint)
-        c.save()
-        // Cut straight where it has got to.
-        c.clipRect(from, y - r, lerp(from, to, at), y + r)
-        plain(WHITE, lerp(0.55f, 1f, held.coerceIn(0f, 1f)) * alpha)
-        c.drawRoundRect(from, y - r, to, y + r, r, r, paint)
-        c.restore()
-        if (total > 0) drags += Drag(RectF(from, y - 16 * dp, to, y + 14 * dp))
+        if (to > from) {
+            plain(WHITE, 0.24f * alpha)
+            c.drawRoundRect(from, y - r, to, y + r, r, r, paint)
+            c.save()
+            // Cut straight where it has got to.
+            c.clipRect(from, y - r, lerp(from, to, at), y + r)
+            plain(WHITE, lerp(0.55f, 1f, held.coerceIn(0f, 1f)) * alpha)
+            c.drawRoundRect(from, y - r, to, y + r, r, r, paint)
+            c.restore()
+            if (total > 0) drags += Drag(RectF(from, y - 16 * dp, to, y + 14 * dp))
+        }
 
         val cy = 162.4f * dp
         for (side in intArrayOf(-1, 1)) {

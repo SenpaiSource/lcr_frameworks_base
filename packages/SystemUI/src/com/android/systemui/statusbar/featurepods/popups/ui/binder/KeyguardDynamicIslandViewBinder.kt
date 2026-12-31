@@ -90,6 +90,7 @@ constructor(
                             onMediaControlPopupVisibilityChanged = {
                                 mediaHierarchyManager.isMediaControlPopupShowing = it
                             },
+                            isKeyguard = true,
                         )
                     }
                 }

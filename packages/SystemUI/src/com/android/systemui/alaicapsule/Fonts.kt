@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.content.Context
 import android.graphics.Typeface
@@ -31,11 +31,11 @@ class Fonts private constructor(titles: Int, private val face: (Int) -> Typeface
         )
         private val loaded = HashMap<Style, Fonts>()
 
-        fun get(context: Context, style: Style): Fonts = loaded.getOrPut(style) {
+        fun get(context: Context, style: Style): Fonts = synchronized(loaded) { loaded.getOrPut(style) {
             val titles = when (style) { Style.ONE -> 700; Style.IOS -> 500; else -> 600 }
             if (Build.MANUFACTURER.lowercase() in MAKERS.getValue(style)) Fonts(titles, ::system)
             else Fonts(titles) { inter(context.applicationContext ?: context, it, if (style == Style.ONE) 14 else 24) }
-        }
+        } }
 
         private fun system(weight: Int) = Typeface.create(Typeface.DEFAULT, weight, false)
 

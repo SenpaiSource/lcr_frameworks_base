@@ -1,5 +1,6 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
+import com.android.systemui.res.R
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -61,7 +62,7 @@ enum class Eye(val key: String, val title: Int, val wide: Float, val high: Float
 
     companion object {
         private val path = Path()
-        fun of(prefs: Prefs) = prefs.store.getString(Prefs.EYE, null).let { key -> entries.firstOrNull { it.key == key } } ?: AUTO
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: AUTO
     }
 }
 
@@ -80,11 +81,11 @@ class EyePicture(context: Context, private val eye: Eye) : View(context) {
         val r = 13 * dp
         path.rewind()
         path.addRoundRect(0f, 0f, w, h, floatArrayOf(r, r, r, r, 4 * dp, 4 * dp, 4 * dp, 4 * dp), Path.Direction.CW)
-        paint.color = context.getColor(if (chosen) R.color.accent else R.color.line)
+        paint.color = if (chosen) 0xFF1677FF.toInt() else 0xFF2B2C30.toInt()
         canvas.drawPath(path, paint)
         canvas.save()
         canvas.clipPath(path)
-        paint.color = if (chosen) context.getColor(R.color.on_accent) else context.getColor(R.color.ink)
+        paint.color = if (chosen) 0xFFFFFFFF.toInt() else 0xFFE6E6EA.toInt()
         if (eye == Eye.AUTO) {
             paint.textSize = 17 * dp
             paint.isFakeBoldText = true

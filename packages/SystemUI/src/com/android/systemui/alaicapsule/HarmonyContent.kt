@@ -1,5 +1,6 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
+import com.android.systemui.res.R
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -34,12 +35,12 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
         val trail = narrow { trailWidth(item, TEXT * dp) }
         val width = if (both()) start(h) + trail + 10.8f * dp + holeHalf(p) + h / 2
         else max(h + 5 * dp, trail + 19.5f * dp).let { (it + holeHalf(p)) * 2 }
-        return (width + p.extraWidth).coerceIn(h * 2, widest(p, 0.6f))
+        return (width + p.extraWidth).clampWidth(h * 2, widest(p, 0.6f))
     }
 
     override fun drawCapsule(c: Canvas, item: LiveItem, p: BarPlace, r: RectF, alpha: Float) {
         val h = r.height()
-        coin(c, item, r.left + h / 2, r.centerY(), h / 2 - 1.5f * dp, alpha)
+        if (!item.hideLead) coin(c, item, r.left + h / 2, r.centerY(), h / 2 - 1.5f * dp, alpha, rotationDeg = if (item.media != null) mediaArtRotation(item) else 0f)
         narrow {
             val w = trailWidth(item, TEXT * dp)
             // Beside the symbol when there is a drop, else at the far end.
@@ -60,10 +61,10 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
     fun drawDrop(c: Canvas, item: LiveItem, x: Float, y: Float, r: Float, alpha: Float) = coin(c, item, x, y, r - 2 * dp, alpha)
 
     /** The picture of an activity, or its symbol on its colour, on a disc. */
-    private fun coin(c: Canvas, item: LiveItem, x: Float, y: Float, r: Float, alpha: Float) {
+    private fun coin(c: Canvas, item: LiveItem, x: Float, y: Float, r: Float, alpha: Float, rotationDeg: Float = 0f) {
         box.set(x - r, y - r, x + r, y + r)
         val picture = item.art?.cover ?: item.icon
-        if (picture != null) return picture(c, picture, RectF(box), r, alpha)
+        if (picture != null) return picture(c, picture, RectF(box), r, alpha, rotationDeg)
         disc(c, x, y, r, colorOf(item), alpha)
         symbol(c, item, x, y, r * 1.06f, alpha)
     }
@@ -116,7 +117,7 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
     override fun cardHeight(item: LiveItem, w: Float): Float = when {
         item.kind == Kind.PANEL -> super.cardHeight(item, w)
         item.media != null -> 146 * dp
-        else -> 66.5f * dp + extraLines(item, w) * 18 * dp + (if (item.progress != null) 22 * dp else 0f) + if (words(item).isNotEmpty()) 45 * dp else 0f
+        else -> 66.5f * dp + extraLines(item, w) * 18 * dp + (if (item.progress != null) 22 * dp else 0f) + (if (item.slider != null) 38 * dp else 0f) + if (words(item).isNotEmpty()) 45 * dp else 0f
     }
 
     override fun drawCard(c: Canvas, item: LiveItem, w: Float, h: Float, alpha: Float) {
@@ -185,6 +186,7 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
         val share = item.progress
         if (share != null && (share < 0 || item.stops.isNotEmpty())) stages(c, item, 14 * dp, w - 14 * dp, below - 19 * dp, alpha)
         else if (share != null) bar(c, 14 * dp, w - 14 * dp, below - 19 * dp, share, lighten(colorOf(item), 0.12f), alpha)
+        item.slider?.let { slider -> controlSlider(c, slider, 14 * dp, w - 14 * dp, below - 20 * dp, lighten(colorOf(item), 0.12f), alpha) }
         val buttons = words(item)
         if (buttons.isEmpty()) return
         val gap = 8 * dp
@@ -197,7 +199,7 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
 
     /** Dark for what goes on, a red ring for what ends it, solid colours for calls. */
     private fun round(c: Canvas, item: LiveItem, action: LiveAction, x: Float, y: Float, alpha: Float) {
-        val ends = action.glyph == R.drawable.g_stop || action.glyph == R.drawable.g_close || action.color == NotificationReader.CALL_RED
+        val ends = action.glyph == R.drawable.g_stop || action.glyph == R.drawable.g_close || action.color == LiveItem.CALL_RED
         when {
             item.kind == Kind.CALL -> { disc(c, x, y, 20 * dp, action.color.takeIf { it != 0 } ?: WHITE, alpha); glyph(c, action.glyph, x, y, 22 * dp, WHITE, alpha) }
             ends -> {

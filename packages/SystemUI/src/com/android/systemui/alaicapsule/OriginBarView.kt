@@ -1,4 +1,4 @@
-package com.dynamicbar.app
+package com.android.systemui.alaicapsule
 
 import android.content.Context
 import android.graphics.Canvas
@@ -18,14 +18,23 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
     override val corner = 34f
 
     /** 0 inside the capsule, 1 afloat beside it. */
-    private val drop = Spring(0f, 0.3f, 0.12f).also { springs += it }
+    private val drop = Spring(0f, 0.3f, 0.20f).also { springs += it }
     private var second: LiveItem? = null
     private var opened: String? = null
 
     private val both get() = items.size > 1 && !small && place?.bottom == false
 
+    override fun onPopupFocus(id: String?) {
+        opened = id
+    }
+
     /** At the bottom, as on the lock screen, there is room for all of them. */
-    override fun stack() = if (place?.bottom == true) super.stack() else listOfNotNull(items.firstOrNull { it.id == opened } ?: shown)
+    override fun stack(): List<LiveItem> {
+        autoExpandedId?.let { id ->
+            items.firstOrNull { it.id == id }?.let { return listOf(it) }
+        }
+        return if (place?.bottom == true) super.stack() else listOfNotNull(items.firstOrNull { it.id == opened } ?: shown)
+    }
 
     override fun cardWidth(p: BarPlace) = if (p.bottom) super.cardWidth(p) else min(p.screenWidth - 22 * dp, 420 * dp)
 
@@ -56,7 +65,7 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
 
     override fun rest() {
         second = items.getOrNull(1) ?: second
-        drop.to(if (both && !expanded) 1f else 0f, 0.3f, 0.12f)
+        drop.to(if (both && !expanded) 1f else 0f, 0.3f, 0.20f)
         super.rest()
     }
 
@@ -85,9 +94,9 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
     private fun part(p: BarPlace) {
         val item = shown ?: return
         second = items.getOrNull(1)
-        centerX.to(capsuleX(p), 0.26f, 0f)
-        width.to(content.capsuleWidth(item, p) + 8 * dp, 0.19f, 0f)
-        drop.to(if (both) 1f else 0f, 0.3f, 0.16f)
+        centerX.to(capsuleX(p), 0.28f, 0.12f)
+        width.to(content.capsuleWidth(item, p) + 4 * dp, 0.22f, 0.14f)
+        drop.to(if (both) 1f else 0f, 0.3f, 0.22f)
     }
 
     override fun change(to: LiveItem) {
@@ -105,14 +114,15 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
     override fun expand() {
         val p = place ?: return
         if (p.bottom || items.isEmpty() || expanded) return super.expand()
-        opened = (if (items.first().kind == Kind.PANEL) items.first() else target ?: shown)?.id
+        opened = autoExpandedId ?: (items.firstOrNull()?.takeIf { it.kind == Kind.PANEL } ?: target ?: shown)?.id
         expanded = true
+        leaving = false
         reduced = false
         coming = null
         sheets.clear()
         // It rests for a moment as a small capsule before it grows.
         val wait = if (body.value > 0.5f) 0.29f else 0.02f
-        stack().forEach { item -> sheets += Sheet(item).apply { open(wait); size.to(1f, 0.26f, 0f) } }
+        stack().forEach { item -> sheets += Sheet(item).apply { open(wait); size.to(1f, 0.28f, 0.12f) } }
         arrange(snap = true)
         tiny.to(0f, 0.2f)
         hint.to(0f)
@@ -124,6 +134,7 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         val p = place
         if (!expanded || p == null || p.bottom || shown?.kind == Kind.PANEL) return super.collapse()
         expanded = false
+        notifyAutoPopupDismissed()
         for (sheet in sheets) if (!sheet.closing) sheet.apply { close(0f); size.to(0f, 0.27f, 0f) }
         drop.snap(0f)
         comeBack(
@@ -162,12 +173,12 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         }
         if (other != null) {
             val alpha = written * ((t - 0.45f) / 0.45f).coerceIn(0f, 1f)
-            if (alpha > 0.01f) blurred(canvas, around, haze) { c -> (content as OriginContent).drawDrop(c, other, around, alpha) }
+            if (alpha > 0.01f) blurred(canvas, around, haze, dropLayer) { c -> (content as OriginContent).drawDrop(c, other, around, alpha) }
         }
         if (written > 0.01f) {
             canvas.save()
             canvas.clipPath(shape)
-            blurred(canvas, rect, haze) { c -> content.drawCapsule(c, item, p, rect, written) }
+            blurred(canvas, rect, haze, layer) { c -> content.drawCapsule(c, item, p, rect, written) }
             canvas.restore()
         }
         return null
@@ -180,7 +191,8 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
     }
 
     override fun drawLights(canvas: Canvas, sheet: Sheet, strength: Float) {
-        if (place?.glow != false) (sheet.content as OriginContent).aurora(canvas, sheet.item, sheet.box, strength)
+        val customMediaBg = sheet.item.media != null && (place?.mediaBackground ?: MEDIA_BG_DEFAULT) != MEDIA_BG_DEFAULT
+        if (!customMediaBg && place?.glow != false) (sheet.content as OriginContent).aurora(canvas, sheet.item, sheet.box, strength)
     }
 
     override fun drawSheet(canvas: Canvas, p: BarPlace, sheet: Sheet, fade: Float): Pane? {
@@ -206,10 +218,12 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         canvas.save()
         canvas.clipPath(shape)
         val own = sheet.content as OriginContent
-        drawLights(canvas, sheet, fade * ((size - 0.4f) / 0.6f).coerceIn(0f, 1f))
+        if (!drawMediaBackground(canvas, sheet, box, fade)) {
+            drawLights(canvas, sheet, fade * ((size - 0.4f) / 0.6f).coerceIn(0f, 1f))
+        }
         val clear = ((size - 0.72f) / 0.24f).coerceIn(0f, 1f)
         if (clear > 0.01f) {
-            blurred(canvas, box, (1 - clear) * 10 * dp) { c ->
+            blurred(canvas, box, (1 - clear) * 10 * dp, sheet.blurNode) { c ->
                 c.translate(box.left, box.top)
                 c.scale(box.width() / full, box.width() / full)
                 own.drawCard(c, item, full, sheet.tall.value, fade * clear)
