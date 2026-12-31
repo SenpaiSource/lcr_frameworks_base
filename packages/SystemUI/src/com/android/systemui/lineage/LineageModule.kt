@@ -34,6 +34,7 @@ import com.android.systemui.qs.tiles.DnsTile
 import com.android.systemui.qs.tiles.FPSInfoTile
 import com.android.systemui.qs.tiles.HeadsUpTile
 import com.android.systemui.qs.tiles.LocaleTile
+import com.android.systemui.qs.tiles.MuteNotificationsTile
 import com.android.systemui.qs.tiles.OnTheGoTile
 import com.android.systemui.qs.tiles.PowerMenuTile
 import com.android.systemui.qs.tiles.PowerShareTile
@@ -146,6 +147,12 @@ interface LineageModule {
     @IntoMap
     @StringKey(LocaleTile.TILE_SPEC)
     fun bindLocaleTile(localeTile: LocaleTile): QSTileImpl<*>
+
+    /** Inject MuteNotificationsTile into tileMap in QSModule */
+    @Binds
+    @IntoMap
+    @StringKey(MuteNotificationsTile.TILE_SPEC)
+    fun bindMuteNotificationsTile(muteNotificationsTile: MuteNotificationsTile): QSTileImpl<*>
 
     /** Inject OnTheGoTile into tileMap in QSModule */
     @Binds
@@ -452,6 +459,21 @@ interface LineageModule {
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.ACCESSIBILITY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(MuteNotificationsTile.TILE_SPEC)
+        fun provideMuteNotificationsTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(MuteNotificationsTile.TILE_SPEC),
+                uiConfig =
+                    QSTileUIConfig.Resource(
+                        iconRes = R.drawable.ic_notifications_off,
+                        labelRes = R.string.quick_settings_mute_notifications_label,
+                    ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.UTILITIES,
             )
 
         @Provides

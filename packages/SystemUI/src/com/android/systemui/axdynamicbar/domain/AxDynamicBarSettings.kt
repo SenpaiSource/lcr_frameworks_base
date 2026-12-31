@@ -43,6 +43,7 @@ class AxDynamicBarSettings @Inject constructor(
         const val KEY_KEYGUARD_BATTERY_CHIP_MODE = "ax_dynamic_bar_keyguard_battery_chip_mode"
         const val KEY_CHIP_STYLE = "ax_dynamic_bar_chip_style"
         const val KEY_COMPACT_NOTIFICATIONS = "ax_dynamic_bar_compact_notifications"
+        const val KEY_MUTE_NOTIFICATIONS = "mute_notifications"
         private const val KEY_GAMING_MODE_ACTIVE = "ax_gaming_mode_active"
     }
 
@@ -75,6 +76,9 @@ class AxDynamicBarSettings @Inject constructor(
 
     private val _isHeadsUpEnabled = MutableStateFlow(true)
     val isHeadsUpEnabled: StateFlow<Boolean> = _isHeadsUpEnabled.asStateFlow()
+
+    private val _isNotificationsMuted = MutableStateFlow(false)
+    val isNotificationsMuted: StateFlow<Boolean> = _isNotificationsMuted.asStateFlow()
 
     private val _disabledEventTypes = MutableStateFlow<Set<String>>(emptySet())
     val disabledEventTypes: StateFlow<Set<String>> = _disabledEventTypes.asStateFlow()
@@ -164,6 +168,12 @@ class AxDynamicBarSettings @Inject constructor(
             settingsObserver,
             UserHandle.USER_ALL,
         )
+        contentResolver.registerContentObserver(
+            Settings.System.getUriFor(KEY_MUTE_NOTIFICATIONS),
+            false,
+            settingsObserver,
+            UserHandle.USER_ALL,
+        )
         secureSettings.registerContentObserverForUserSync(
             KEY_COMPACT_NOTIFICATIONS,
             false,
@@ -221,6 +231,13 @@ class AxDynamicBarSettings @Inject constructor(
             secureSettings.getIntForUser(KEY_COMPACT_NOTIFICATIONS, 1, UserHandle.USER_CURRENT) == 1
         _isHeadsUpEnabled.value =
             globalSettings.getInt(Global.HEADS_UP_NOTIFICATIONS_ENABLED, 1) == 1
+        _isNotificationsMuted.value =
+            Settings.System.getIntForUser(
+                contentResolver,
+                KEY_MUTE_NOTIFICATIONS,
+                0,
+                userTracker.userId,
+            ) != 0
 
         _disabledEventTypes.value = readDisabledEvents(KEY_EVENTS)
         _keyguardDisabledEventTypes.value = readDisabledEvents(KEY_KEYGUARD_EVENTS)

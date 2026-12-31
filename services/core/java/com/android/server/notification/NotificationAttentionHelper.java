@@ -116,6 +116,7 @@ public final class NotificationAttentionHelper {
     private static final int DEFAULT_NOTIFICATION_COOLDOWN_ENABLED_FOR_WORK = 1;
     private static final int DEFAULT_NOTIFICATION_COOLDOWN_ALL = 1;
     private static final int DEFAULT_NOTIFICATION_COOLDOWN_VIBRATE_UNLOCKED = 0;
+    private static final String MUTE_NOTIFICATIONS = "mute_notifications";
 
     @VisibleForTesting
     static final Set<String> NOTIFICATION_AVALANCHE_TRIGGER_INTENTS = Set.of(
@@ -144,6 +145,7 @@ public final class NotificationAttentionHelper {
     static final int MUTE_REASON_OTHER_INSISTENT_PLAYING = 1 << 13;
     static final int MUTE_REASON_SUPPRESSED_BUBBLE = 1 << 14;
     static final int MUTE_REASON_COOLDOWN = 1 << 15;
+    static final int MUTE_REASON_USER_MUTE = 1 << 16;
 
     @IntDef(prefix = { "MUTE_REASON_" }, value = {
         MUTE_REASON_NOT_MUTED,
@@ -158,6 +160,7 @@ public final class NotificationAttentionHelper {
         MUTE_REASON_OTHER_INSISTENT_PLAYING,
         MUTE_REASON_SUPPRESSED_BUBBLE,
         MUTE_REASON_COOLDOWN,
+        MUTE_REASON_USER_MUTE,
     })
     @Retention(RetentionPolicy.SOURCE)
     @interface MuteReason {}
@@ -224,6 +227,7 @@ public final class NotificationAttentionHelper {
 
     private boolean mFavoritesIncomingCallLightsEnabled;
     private boolean mFavoritesIncomingCallLightsForWorkEnabled;
+    private volatile boolean mNotificationsMuted;
 
     private final PolitenessStrategy mStrategy;
     private int mCurrentWorkProfileId = UserHandle.USER_NULL;
@@ -400,6 +404,9 @@ public final class NotificationAttentionHelper {
         mContext.getContentResolver().registerContentObserver(
                 SettingsObserver.NOTIFICATION_SOUND_VIB_SCREEN_ON_URI, false, mSettingsObserver,
                 UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                SettingsObserver.MUTE_NOTIFICATIONS_URI, false, mSettingsObserver,
+                UserHandle.USER_ALL);
         if (Flags.politeNotifications()) {
             mCurrentWorkProfileId = getManagedProfileId(ActivityManager.getCurrentUser());
             mContext.getContentResolver().registerContentObserver(
@@ -418,6 +425,8 @@ public final class NotificationAttentionHelper {
     private void loadUserSettings() {
         boolean pulseEnabled = Settings.System.getIntForUser(mContext.getContentResolver(),
                 Settings.System.NOTIFICATION_LIGHT_PULSE, 0, UserHandle.USER_CURRENT) != 0;
+        mNotificationsMuted = Settings.System.getIntForUser(mContext.getContentResolver(),
+                MUTE_NOTIFICATIONS, 0, UserHandle.USER_CURRENT) != 0;
         synchronized (mLock) {
             if (mNotificationPulseEnabled != pulseEnabled) {
                 mNotificationPulseEnabled = pulseEnabled;
@@ -729,6 +738,11 @@ public final class NotificationAttentionHelper {
         if (!hasAudibleAlert) {
             return MUTE_REASON_NOT_AUDIBLE;
         }
+        // Suppressed because the user enabled the Mute notifications quick toggle
+        if (mNotificationsMuted && !isExemptFromUserMute(record)) {
+            return MUTE_REASON_USER_MUTE;
+        }
+
         // Suppressed because it's a silent update
         final Notification notification = record.getNotification();
         if (record.isUpdate && (notification.flags & FLAG_ONLY_ALERT_ONCE) != 0) {
@@ -801,6 +815,19 @@ public final class NotificationAttentionHelper {
         }
 
         return MUTE_REASON_NOT_MUTED;
+    }
+
+    private boolean isExemptFromUserMute(final NotificationRecord record) {
+        final Notification notification = record.getNotification();
+        final String category = notification.category;
+        if (mZenModeHelper.isCall(record)
+                || Notification.CATEGORY_CALL.equals(category)
+                || notification.isStyle(Notification.CallStyle.class)
+                || Notification.CATEGORY_ALARM.equals(category)) {
+            return true;
+        }
+        final int usage = record.getAudioAttributes().getUsage();
+        return usage == USAGE_NOTIFICATION_RINGTONE || usage == AudioAttributes.USAGE_ALARM;
     }
 
     private boolean isLoopingRingtoneNotification(final NotificationRecord playingRecord) {
@@ -1949,6 +1976,8 @@ public final class NotificationAttentionHelper {
                 Settings.System.getUriFor(Settings.System.NOTIFICATION_COOLDOWN_VIBRATE_UNLOCKED);
         private static final Uri NOTIFICATION_SOUND_VIB_SCREEN_ON_URI =
                 Settings.System.getUriFor(Settings.System.NOTIFICATION_SOUND_VIB_SCREEN_ON);
+        private static final Uri MUTE_NOTIFICATIONS_URI =
+                Settings.System.getUriFor(MUTE_NOTIFICATIONS);
         public SettingsObserver() {
             super(null);
         }
@@ -1999,6 +2028,12 @@ public final class NotificationAttentionHelper {
                         mContext.getContentResolver(),
                         Settings.System.NOTIFICATION_SOUND_VIB_SCREEN_ON, 1,
                         UserHandle.USER_CURRENT) == 1;
+            }
+            if (uri == null || MUTE_NOTIFICATIONS_URI.equals(uri)) {
+                mNotificationsMuted = Settings.System.getIntForUser(
+                        mContext.getContentResolver(),
+                        MUTE_NOTIFICATIONS, 0,
+                        UserHandle.USER_CURRENT) != 0;
             }
             if (Flags.politeNotifications()) {
                 if (uri == null || NOTIFICATION_COOLDOWN_ENABLED_URI.equals(uri)) {

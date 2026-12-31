@@ -12,6 +12,7 @@ object NotificationAlertPolicy {
         enabled: Boolean,
         zenMode: Int,
         ringerMode: Int,
+        muted: Boolean = false,
     ): Boolean {
         val notification = event.sbn.notification
         val extras = notification?.extras
@@ -20,8 +21,9 @@ object NotificationAlertPolicy {
                 extras.containsKey(Notification.EXTRA_HANG_UP_INTENT))) return false
         if (!enabled) return true
         if (notification?.category == Notification.CATEGORY_CALL ||
-            notification?.category == Notification.CATEGORY_ALARM) return false
-        return zenMode == Global.ZEN_MODE_NO_INTERRUPTIONS || zenMode == Global.ZEN_MODE_ALARMS ||
+            notification?.category == Notification.CATEGORY_ALARM ||
+            notification?.isStyle(Notification.CallStyle::class.java) == true) return false
+        return muted || zenMode == Global.ZEN_MODE_NO_INTERRUPTIONS || zenMode == Global.ZEN_MODE_ALARMS ||
             ringerMode == AudioManager.RINGER_MODE_SILENT
     }
 }

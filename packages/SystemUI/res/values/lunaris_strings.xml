@@ -375,6 +375,11 @@
     <string name="quick_settings_anti_peep_label">Anti-Peeping</string>
     <string name="quick_settings_anti_peep_notif_label">Notif Anti-Peep</string>
 
+    <!-- Mute notifications QS tile -->
+    <string name="quick_settings_mute_notifications_label">Mute notifications</string>
+    <string name="accessibility_quick_settings_mute_notifications_on">Mute notifications on</string>
+    <string name="accessibility_quick_settings_mute_notifications_off">Mute notifications off</string>
+
     <!-- Wifi Standard. -->
 
     <!-- Essential Notifications -->

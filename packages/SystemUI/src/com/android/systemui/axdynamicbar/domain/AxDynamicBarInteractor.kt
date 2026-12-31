@@ -365,6 +365,22 @@ constructor(
         }
 
         applicationScope.launch {
+            settings.isNotificationsMuted.collect { muted ->
+                if (muted) {
+                    val alert = _uiState.value.notificationAlert
+                    val category = alert?.sbn?.notification?.category
+                    if (alert != null && !alert.isActiveCall() &&
+                        category != android.app.Notification.CATEGORY_CALL &&
+                        category != android.app.Notification.CATEGORY_ALARM &&
+                        alert.sbn.notification?.isStyle(android.app.Notification.CallStyle::class.java) != true
+                    ) {
+                        dismissNotificationAlert()
+                    }
+                }
+            }
+        }
+
+        applicationScope.launch {
             val keyguardActiveNotifs =
                 combine(
                     _isOnKeyguard,
@@ -691,6 +707,7 @@ constructor(
             enabled = settings.isHeadsUpEnabled.value,
             zenMode = zenModeController.zen,
             ringerMode = audioManager.ringerMode,
+            muted = settings.isNotificationsMuted.value,
         )
 
     private fun showNotificationAlert(

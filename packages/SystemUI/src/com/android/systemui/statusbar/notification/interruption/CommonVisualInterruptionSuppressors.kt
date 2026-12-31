@@ -39,6 +39,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.PowerManager
 import android.os.SystemProperties
+import android.os.UserHandle
 import android.provider.Settings
 import android.provider.Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED
 import android.provider.Settings.Global.HEADS_UP_OFF
@@ -113,6 +114,67 @@ class PeekDisabledSuppressor(
         // QQQ: Do we need to register for SETTING_HEADS_UP_TICKER? It seems unused.
 
         observer.onChange(/* selfChange= */ true)
+    }
+}
+
+class PeekMuteNotificationsSuppressor(
+    private val context: Context,
+    private val userTracker: UserTracker,
+    private val headsUpManager: HeadsUpManager,
+    @Main private val mainHandler: Handler,
+) : VisualInterruptionFilter(types = setOf(PEEK), reason = "notifications muted by user toggle") {
+    @Volatile private var isMuted = false
+
+    private val userCallback =
+        object : UserTracker.Callback {
+            override fun onUserChanged(newUser: Int, userContext: Context) {
+                updateMutedState()
+            }
+        }
+
+    override fun shouldSuppress(entry: NotificationEntry): Boolean {
+        if (!isMuted) return false
+        val notification = entry.sbn.notification
+        return notification.category != Notification.CATEGORY_CALL &&
+            notification.category != CATEGORY_ALARM &&
+            !notification.isStyle(Notification.CallStyle::class.java) &&
+            notification.fullScreenIntent == null
+    }
+
+    private fun updateMutedState() {
+        val wasMuted = isMuted
+        val nowMuted =
+            Settings.System.getIntForUser(
+                context.contentResolver,
+                MUTE_NOTIFICATIONS_SETTING,
+                0,
+                userTracker.userId,
+            ) != 0
+        isMuted = nowMuted
+        if (!wasMuted && nowMuted) {
+            headsUpManager.releaseAllImmediately("PeekMuteNotificationsSuppressor")
+        }
+    }
+
+    override fun start() {
+        val observer =
+            object : ContentObserver(mainHandler) {
+                override fun onChange(selfChange: Boolean) {
+                    updateMutedState()
+                }
+            }
+        context.contentResolver.registerContentObserver(
+            Settings.System.getUriFor(MUTE_NOTIFICATIONS_SETTING),
+            /* notifyForDescendants = */ false,
+            observer,
+            UserHandle.USER_ALL,
+        )
+        userTracker.addCallback(userCallback, context.mainExecutor)
+        updateMutedState()
+    }
+
+    companion object {
+        const val MUTE_NOTIFICATIONS_SETTING = "mute_notifications"
     }
 }
 
