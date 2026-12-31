@@ -98,8 +98,11 @@ class AlaiCapsuleHost(
     private var lastActive = false
     private var lastMediaPopupShown = false
     private var replyDialog: AlertDialog? = null
-    private val transitionOwner = Any()
     private var replyChip: PopupChipModel.Shown? = null
+    private val transitionOwners = HashMap<String, Any>()
+    private val arrivalPulse = Runnable {
+        if (!destroyed) view?.pulseArrival()
+    }
 
     private val params =
         WindowManager.LayoutParams(
@@ -198,7 +201,9 @@ class AlaiCapsuleHost(
         runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
         runCatching { wallpaperManager?.removeOnColorsChangedListener(wallpaperListener) }
         runCatching { context.unregisterComponentCallbacks(componentCallbacks) }
-        LunarisBarTransitionState.clear(transitionOwner)
+        mainHandler.removeCallbacks(arrivalPulse)
+        transitionOwners.values.forEach(LunarisBarTransitionState::clear)
+        transitionOwners.clear()
         removeOverlay()
         mapper.trim()
         publishCoverage(Rect(), false, null, false)
@@ -303,6 +308,11 @@ class AlaiCapsuleHost(
             orderedIds.clear()
             currentView.show(emptyList())
             publishCoverage(Rect(), false, null, false)
+            if (!isKeyguard && !collapseForShade && screenOn && !(latest.disableInLandscape && landscape)) {
+                publishTransitionTargets(latestChips, emptyList())
+            } else {
+                clearTransitionTargets()
+            }
             return
         }
 
@@ -359,7 +369,19 @@ class AlaiCapsuleHost(
                     ?.id
             }
         currentView.show(sorted, autoPopupId)
-        publishTransitionTarget(sorted)
+        publishTransitionTargets(latestChips, sorted)
+    }
+
+    fun onTargetRequested() {
+        if (destroyed || isKeyguard) return
+        mainHandler.removeCallbacks(arrivalPulse)
+        mainHandler.postDelayed(arrivalPulse, 240L)
+    }
+
+    private fun clearTransitionTargets() {
+        if (transitionOwners.isEmpty()) return
+        transitionOwners.values.forEach(LunarisBarTransitionState::clear)
+        transitionOwners.clear()
     }
 
     private fun measure(cfg: AlaiCapsuleConfig): BarPlace {
@@ -473,29 +495,47 @@ class AlaiCapsuleHost(
         }
     }
 
-    private fun publishTransitionTarget(items: List<LiveItem>) {
+    private fun publishTransitionTargets(
+        chips: List<PopupChipModel.Shown>,
+        items: List<LiveItem>,
+    ) {
         val display = anchorView.display ?: return
-        val target = mediaTransitionChip ?: eventTransitionChip ?: return
-        val media = (target.popupContent as? PopupContentModel.Media)?.model
-        val pkg = target.sourcePackageName ?: media?.packageName ?: return
-        val userId = target.sourceUserId ?: media?.sourceUserId ?: return
-        if (pkg.isEmpty() || userId < 0) return
-        val bounds =
-            if (!publishedCoverage.isEmpty) {
-                publishedCoverage
-            } else {
-                val w = context.resources.displayMetrics.widthPixels
-                val h = (32 * context.resources.displayMetrics.density).toInt()
-                Rect(w / 2 - h * 2, 0, w / 2 + h * 2, h)
+        val currentView = view ?: return
+        val itemById = items.associateBy { it.id }
+        val activeKeys = HashSet<String>()
+        val candidates = buildList {
+            addAll(chips)
+            mediaTransitionChip?.let { add(it) }
+            eventTransitionChip?.let { add(it) }
+        }
+        for (chip in candidates) {
+            if (!config.mediaMini && chip.chipId == PopupChipId.MediaControl) continue
+            val media = (chip.popupContent as? PopupContentModel.Media)?.model
+            val pkg = chip.sourcePackageName ?: media?.packageName ?: continue
+            val userId = chip.sourceUserId ?: media?.sourceUserId ?: continue
+            if (pkg.isEmpty() || userId < 0) continue
+            val key = "${chip.chipId.value}|$pkg|$userId"
+            if (!activeKeys.add(key)) continue
+            val targetF = currentView.restingTargetRect(itemById[chip.chipId.value]) ?: continue
+            val bounds = Rect().apply { targetF.roundOut(this) }
+            val owner = transitionOwners.getOrPut(key) { Any() }
+            LunarisBarTransitionState.update(
+                owner,
+                setOf(IslandEventOwner(pkg, userId)),
+                display.displayId,
+                display.rotation,
+                bounds,
+                requestMediaArrival = true,
+            )
+        }
+        val it = transitionOwners.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (entry.key !in activeKeys) {
+                LunarisBarTransitionState.clear(entry.value)
+                it.remove()
             }
-        LunarisBarTransitionState.update(
-            transitionOwner,
-            setOf(IslandEventOwner(pkg, userId)),
-            display.displayId,
-            display.rotation,
-            bounds,
-            requestMediaArrival = media != null && items.any { it.media != null },
-        )
+        }
     }
 
     private fun launchControllerFor(bounds: RectF): ActivityTransitionAnimator.Controller? {

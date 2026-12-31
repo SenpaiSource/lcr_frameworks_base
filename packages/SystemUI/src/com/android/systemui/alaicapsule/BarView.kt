@@ -594,6 +594,30 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         return around(capsuleX(p), capsuleY(p), if (small) content.ringWidth(p) else content.capsuleWidth(item, p), size)
     }
 
+    /** Exact resting screen bounds for app-close-to-capsule targeting across all five styles. */
+    fun restingTargetRect(item: LiveItem?): RectF? {
+        val p = place ?: return null
+        val idle = stays(p)
+        if (item == null) {
+            return idle ?: around(capsuleX(p), capsuleY(p), content.ringWidth(p), content.capsuleHeight(p))
+        }
+        val h = content.capsuleHeight(p)
+        val w = content.capsuleWidth(item, p)
+        return around(capsuleX(p), capsuleY(p), w, h)
+    }
+
+    /** Brief elastic absorb pulse when a closing app window lands inside the capsule. */
+    fun pulseArrival() {
+        val p = place ?: return
+        val item = shown ?: items.firstOrNull() ?: return
+        if (expanded || leaving || !ValueAnimator.areAnimatorsEnabled()) return
+        val baseW = if (small) content.ringWidth(p) else content.capsuleWidth(item, p)
+        val baseH = if (small) content.ringSize(p) else content.capsuleHeight(p)
+        width.to(baseW + 14 * dp, 0.16f, 0.15f)
+        height.to(baseH + 3.5f * dp, 0.16f, 0.15f)
+        play(0.18f to ::rest)
+    }
+
     /** Everything that takes a touch while nothing is open. */
     protected open fun shapes(p: BarPlace) = listOf(capsuleRect(p))
 

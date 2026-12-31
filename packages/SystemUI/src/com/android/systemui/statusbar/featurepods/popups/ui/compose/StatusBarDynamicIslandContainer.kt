@@ -28,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.alaicapsule.AlaiCapsuleHost
+import com.android.systemui.statusbar.featurepods.popups.data.repository.LunarisBarTransitionState
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 
 /** Hosts Alai Capsule's five-style native renderer driven by existing popup chip flows. */
@@ -66,6 +68,13 @@ fun StatusBarDynamicIslandContainer(
                 onMediaControlPopupVisibilityChanged = { currentMediaVisibilityChanged(it) },
             )
         }
+
+    val targetRequestVersion by
+        LunarisBarTransitionState.targetRequestVersion.collectAsStateWithLifecycle()
+
+    LaunchedEffect(host, targetRequestVersion) {
+        if (targetRequestVersion > 0L) host.onTargetRequested()
+    }
 
     DisposableEffect(host) {
         host.attach()
