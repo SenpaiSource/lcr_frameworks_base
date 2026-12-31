@@ -4907,10 +4907,6 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
                     ? mAntiPeepScrimBaseAlpha
                     : AntiPeepController.computeNotifScrimAlpha(mAntiPeepStrength);
             float alphaFactor = mAntiPeepFraction * mLockscreenStackContentAlpha;
-            float outlineAlpha = getOutlineAlpha();
-            if (outlineAlpha >= 0f) {
-                alphaFactor *= outlineAlpha;
-            }
             int scrimAlpha = Math.round(baseAlpha * alphaFactor);
             if (scrimAlpha > 0) {
                 Path clipPath = getClipPath(/* ignoreTranslation= */ true);

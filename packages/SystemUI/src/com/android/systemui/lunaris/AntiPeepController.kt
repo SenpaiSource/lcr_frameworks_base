@@ -675,7 +675,7 @@ constructor(
 
         @JvmStatic
         fun computeNotifScrimAlpha(strength: Int): Int =
-            ((strength.coerceIn(10, 95) / 100f) * 220f).roundToInt().coerceIn(20, 210)
+            ((strength.coerceIn(10, 95) / 100f) * 255f).roundToInt().coerceIn(25, 242)
 
         @JvmStatic
         fun addNotifListener(listener: NotifAntiPeepListener) {

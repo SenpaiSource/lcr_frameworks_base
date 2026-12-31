@@ -48,7 +48,7 @@ internal fun Modifier.notifAntiPeepDim(
 ): Modifier {
     if (fraction <= 0.005f) return this
     val scrimAlpha = (AntiPeepController.computeNotifScrimAlpha(strength.toInt()) / 255f) * fraction
-    val targetAlpha = (1f - scrimAlpha).coerceIn(0.18f, 1f)
+    val targetAlpha = (1f - scrimAlpha).coerceIn(0.05f, 1f)
     return this.graphicsLayer { alpha = targetAlpha }
 }
 
