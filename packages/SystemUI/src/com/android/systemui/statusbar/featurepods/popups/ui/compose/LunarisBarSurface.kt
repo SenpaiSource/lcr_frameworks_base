@@ -33,10 +33,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.android.axion.blur.AxBlurColors
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.statusbar.featurepods.popups.shared.model.PopupActionRole
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
@@ -86,8 +88,7 @@ internal fun lunarisBarExpandedRadiusDp(
         is PopupContentModel.Stopwatch -> 44.dp
         is PopupContentModel.Flashlight,
         is PopupContentModel.Info,
-        is PopupContentModel.LiveScore,
-        is PopupContentModel.Utility -> 38.dp
+        is PopupContentModel.LiveScore -> 38.dp
         is PopupContentModel.SystemEvent ->
             when (content.kind) {
                 SystemEventKind.Timer,
@@ -173,6 +174,7 @@ internal fun LunarisBarSurface(
     restingProgress: Float? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val context = LocalContext.current
     val settings = LocalLunarisBarState.current.settings
     val colors = LocalLunarisBarColors.current
     val surfaceColor =
@@ -219,8 +221,8 @@ internal fun LunarisBarSurface(
             } else if (blur) {
                 PopupBlurBackground(
                     shape = shape,
-                    overlayColor = surfaceColor.copy(alpha = surfaceColor.alpha * 0.62f).toArgb(),
-                    fallbackColor = surfaceColor.toArgb(),
+                    overlayColor = surfaceColor.toArgb(),
+                    fallbackColor = AxBlurColors.surfaceContainer(context),
                     modifier = Modifier.matchParentSize(),
                     blurAlpha = blurAlpha,
                 )

@@ -45,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
@@ -145,6 +146,8 @@ constructor(
     private val statusBlocking: Boolean
         get() = _isDozing.value || _isDreaming.value
 
+    @Volatile private var isAnySurfaceActive = false
+
     companion object {
         private const val TAG = "AxDynamicBarInteractor"
         private const val NOTIF_ALERT_DURATION_MS = 4500L
@@ -176,25 +179,44 @@ constructor(
             }
         }
 
-        repository.system.onChargingStarted = { scheduleAutoDismiss(it) }
-        repository.system.onRingerChanged = { scheduleAutoDismiss(it) }
-        repository.system.onClipboardCopied = { scheduleAutoDismiss(it) }
+        val anySurfaceActive =
+            combine(
+                settings.isEnabled,
+                settings.isKeyguardEnabled,
+                settings.isKeyguardMusicPillEnabled,
+            ) { enabled, keyguardEnabled, pillEnabled ->
+                enabled || keyguardEnabled || pillEnabled
+            }.distinctUntilChanged()
+
+        applicationScope.launch {
+            anySurfaceActive.collect { active -> isAnySurfaceActive = active }
+        }
+
+        repository.system.onChargingStarted = { if (isAnySurfaceActive) scheduleAutoDismiss(it) }
+        repository.system.onRingerChanged = { if (isAnySurfaceActive) scheduleAutoDismiss(it) }
+        repository.system.onClipboardCopied = { if (isAnySurfaceActive) scheduleAutoDismiss(it) }
 
         repository.notification.activeMediaPackageProvider = { repository.media.activeMediaPackage }
-        repository.notification.onNotificationPosted = repository.notification::coalesceNotification
+        repository.notification.onNotificationPosted = { notification ->
+            if (isAnySurfaceActive) repository.notification.coalesceNotification(notification)
+        }
         repository.notification.onNotificationRemoved = { key ->
-            if (_uiState.value.notificationAlert?.sbn?.key == key) dismissNotificationAlert()
+            if (isAnySurfaceActive && _uiState.value.notificationAlert?.sbn?.key == key) {
+                dismissNotificationAlert()
+            }
         }
         repository.notification.onAlarmEvent = {
-            scheduleAutoDismiss(it, if (it.isRinging) 30_000L else 5_000L)
+            if (isAnySurfaceActive) scheduleAutoDismiss(it, if (it.isRinging) 30_000L else 5_000L)
         }
 
         repository.media.onMediaSessionLost = { repository.media.clear() }
 
-        repository.biometric.onBiometricUnlock = { scheduleAutoDismiss(it) }
+        repository.biometric.onBiometricUnlock = { if (isAnySurfaceActive) scheduleAutoDismiss(it) }
 
         applicationScope.launch {
-            repository.notification.audioRecordingEvent.collect { event ->
+            anySurfaceActive.flatMapLatest { active ->
+                if (active) repository.notification.audioRecordingEvent else emptyFlow()
+            }.collect { event ->
                 if (event?.state == RecordingState.SAVED) {
                     scheduleAutoDismiss(event, 5_000L)
                 }
@@ -202,7 +224,9 @@ constructor(
         }
 
         applicationScope.launch {
-            repository.notification.notificationFlow.collect { notification ->
+            anySurfaceActive.flatMapLatest { active ->
+                if (active) repository.notification.notificationFlow else emptyFlow()
+            }.collect { notification ->
                 if (!repository.notification.isActiveNotification(notification)) return@collect
                 showNotificationAlert(notification)
             }
@@ -216,8 +240,10 @@ constructor(
                 },
                 _isPanelExpanded,
                 qsExpansion.map { it > 0f },
-            ) { mediaActive, panelExpanded, qsOpen ->
-                mediaActive && !panelExpanded && !qsOpen
+                _isDozing,
+                _isDreaming,
+            ) { mediaActive, panelExpanded, qsOpen, dozing, dreaming ->
+                mediaActive && !panelExpanded && !qsOpen && !dozing && !dreaming
             }.distinctUntilChanged().collect { needsPolling ->
                 if (needsPolling) repository.media.startProgressPolling()
                 else repository.media.stopProgressPolling()

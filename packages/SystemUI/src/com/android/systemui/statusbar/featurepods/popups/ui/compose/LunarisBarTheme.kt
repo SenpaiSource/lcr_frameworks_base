@@ -33,13 +33,14 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.android.axion.blur.AxBlurColors
 import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandScale
@@ -49,9 +50,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal data class LunarisBarState(
     val settings: LunarisBarSettings = LunarisBarSettings(),
-    val alternativeAnimation: Boolean = true,
     val alternativeMedia: Boolean = true,
-    val alternativeFlashlight: Boolean = true,
     val userId: Int = UserHandle.USER_SYSTEM,
     val screenWidth: Int = 0,
     val screenHeight: Int = 0,
@@ -81,24 +80,10 @@ internal fun readLunarisBarState(context: Context): LunarisBarState {
     val userId = ActivityManager.getCurrentUser()
     return LunarisBarState(
         settings = LunarisBarSettings.read(resolver, userId),
-        alternativeAnimation =
-            Settings.System.getIntForUser(
-                resolver,
-                LunarisBarSettings.ALTERNATIVE_ANIMATION,
-                1,
-                userId,
-            ) != 0,
         alternativeMedia =
             Settings.System.getIntForUser(
                 resolver,
                 LunarisBarSettings.ALTERNATIVE_MEDIA,
-                1,
-                userId,
-            ) != 0,
-        alternativeFlashlight =
-            Settings.System.getIntForUser(
-                resolver,
-                LunarisBarSettings.ALTERNATIVE_FLASHLIGHT,
                 1,
                 userId,
             ) != 0,
@@ -127,9 +112,7 @@ internal fun observeLunarisBarState(context: Context) =
             for (key in
                 listOf(
                     LunarisBarSettings.KEY,
-                    LunarisBarSettings.ALTERNATIVE_ANIMATION,
                     LunarisBarSettings.ALTERNATIVE_MEDIA,
-                    LunarisBarSettings.ALTERNATIVE_FLASHLIGHT,
                     DynamicIslandFeatureSettings.WIDTH_SCALE,
                     DynamicIslandFeatureSettings.HEIGHT_SCALE,
                 )) {
@@ -160,7 +143,9 @@ internal fun LunarisBarTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val state by
         remember(context) { observeLunarisBarState(context) }
-            .collectAsState(initial = remember(context) { readLunarisBarState(context) })
+            .collectAsStateWithLifecycle(
+                initialValue = remember(context) { readLunarisBarState(context) }
+            )
     val configuration = LocalConfiguration.current
     val resolvedState =
         remember(state) {
@@ -183,23 +168,22 @@ internal fun LunarisBarTheme(content: @Composable () -> Unit) {
         }
     val scheme = if (dark) dynamicSchemes.dark else dynamicSchemes.light
     val (colors, themeColorScheme) =
-        remember(settings, dark, scheme, dynamicSchemes) {
-            fun palette(mini: Boolean): Pair<Color, Color> =
-                lunarisBarPalette(
-                    settings.palette(mini, dark),
-                    scheme,
-                    dynamicSchemes.light,
-                    dynamicSchemes.dark,
-                    Color(settings.color(mini, dark, false)) to
-                        Color(settings.color(mini, dark, true)),
-                )
-            val (surface, foreground) = palette(false)
-            val (miniSurface, miniForeground) = palette(true)
+        remember(context, settings, dark, scheme, dynamicSchemes) {
+            val surface =
+                if (settings.isCapsuleBlur) Color(AxBlurColors.surfaceContainerTint(context))
+                else if (dark) Color.Black
+                else scheme.surfaceBright
+            val foreground =
+                if (settings.isCapsuleBlur) scheme.onSurface
+                else if (dark) Color.White
+                else scheme.onSurface
+            val miniSurface = Color.Black
+            val miniForeground = Color.White
             val resolvedColors =
                 LunarisBarColors(
-                    surface = surface.copy(alpha = settings.opacity(false, dark)),
+                    surface = surface,
                     content = foreground,
-                    miniSurface = miniSurface.copy(alpha = settings.opacity(true, dark)),
+                    miniSurface = miniSurface,
                     miniContent = miniForeground,
                     accent = scheme.primary,
                     outline = foreground.copy(alpha = if (dark) 0.22f else 0.14f),

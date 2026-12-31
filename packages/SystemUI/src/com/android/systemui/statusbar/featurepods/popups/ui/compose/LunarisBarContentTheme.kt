@@ -54,7 +54,6 @@ internal fun LunarisBarContentTheme(
 ) {
     val state = LocalLunarisBarState.current
     val inherited = LocalLunarisBarColors.current
-    val card = (model as? PopupContentModel.Utility)?.card
     val media = (model as? PopupContentModel.Media)?.model
     val hasMedia = media != null
     val feature = model.lunarisBarFeature(chipId)?.let { "feature_$it" }
@@ -95,7 +94,6 @@ internal fun LunarisBarContentTheme(
         remember(
             state,
             inherited,
-            card,
             hasMedia,
             feature,
             artworkColor,
@@ -214,90 +212,32 @@ internal fun LunarisBarContentTheme(
                             )
                     }
                 }
-                overrides["haptics"] =
-                    baseSettings.isHapticsEnabled &&
-                        baseSettings.enabled("${feature}_haptics", true)
-            }
-            if (card != null) {
-                val baseIconShape =
-                    (overrides["card_icon_shape"] as? Int)
-                        ?: baseSettings.integer("card_icon_shape", 2, 0, 31)
-                val baseButtonShape =
-                    (overrides["card_button_shape"] as? Int)
-                        ?: baseSettings.integer("card_button_shape", 20, 0, 31)
-                val baseMiniShape =
-                    (overrides["mini_shape"] as? Int)
-                        ?: baseSettings.integer("mini_shape", 2, 0, 31)
-                val baseHaptics =
-                    (overrides["haptics"] as? Boolean) ?: baseSettings.isHapticsEnabled
-                overrides["card_icon_shape"] = card.integer("icon_shape", baseIconShape, 0, 31)
-                overrides["card_button_shape"] =
-                    card.integer("toggle_shape", baseButtonShape, 0, 31)
-                overrides["mini_shape"] = card.integer("icon_shape", baseMiniShape, 0, 31)
-                overrides["haptics"] = baseHaptics && card.enabled("card_haptics", true)
+                overrides["haptics"] = baseSettings.enabled("${feature}_haptics", true)
             }
             if (hasMedia) {
-                val baseHaptics =
-                    (overrides["haptics"] as? Boolean) ?: baseSettings.isHapticsEnabled
-                overrides["haptics"] = baseHaptics && baseSettings.enabled("media_haptics", true)
+                overrides["haptics"] = (overrides["haptics"] as? Boolean) ?: true
             }
             val settings =
                 if (overrides.isEmpty()) baseSettings else baseSettings.withAll(overrides)
             val custom =
-                if (card != null) {
-                    Color(
-                        card.integer(
-                            "background_$suffix",
-                            card.integer(
-                                "background",
-                                inherited.surface.toArgb(),
-                                Int.MIN_VALUE,
-                                Int.MAX_VALUE,
-                            ),
-                            Int.MIN_VALUE,
-                            Int.MAX_VALUE,
-                        )
-                    ) to
-                        Color(
-                            card.integer(
-                                "foreground_$suffix",
-                                card.integer(
-                                    "foreground",
-                                    inherited.content.toArgb(),
-                                    Int.MIN_VALUE,
-                                    Int.MAX_VALUE,
-                                ),
-                                Int.MIN_VALUE,
-                                Int.MAX_VALUE,
-                            )
-                        )
-                } else {
+                Color(
+                    settings.integer(
+                        "media_background_color",
+                        inherited.surface.toArgb(),
+                        Int.MIN_VALUE,
+                        Int.MAX_VALUE,
+                    )
+                ) to
                     Color(
                         settings.integer(
-                            "media_background_color",
-                            inherited.surface.toArgb(),
+                            "media_foreground_color",
+                            inherited.content.toArgb(),
                             Int.MIN_VALUE,
                             Int.MAX_VALUE,
                         )
-                    ) to
-                        Color(
-                            settings.integer(
-                                "media_foreground_color",
-                                inherited.content.toArgb(),
-                                Int.MIN_VALUE,
-                                Int.MAX_VALUE,
-                            )
-                        )
-                }
+                    )
             val palette =
                 when {
-                    card?.enabled(
-                        "custom_colors_$suffix",
-                        card.enabled("custom_colors", false),
-                    ) == true -> 6
-                    card != null ->
-                        card.integer("palette_$suffix", card.integer("palette", 0, 0, 21), 0, 21) -
-                            1
                     hasMedia -> settings.integer("media_palette", 4, 0, 20)
                     feature != null ->
                         settings.integer(
@@ -367,7 +307,7 @@ internal fun LunarisBarContentTheme(
                         cover != null
                 )
                     cover
-                else if ((card != null || feature != null) && palette >= 0) selected
+                else if (feature != null && palette >= 0) selected
                 else inherited.miniSurface to inherited.miniContent
             val colors =
                 inherited.copy(

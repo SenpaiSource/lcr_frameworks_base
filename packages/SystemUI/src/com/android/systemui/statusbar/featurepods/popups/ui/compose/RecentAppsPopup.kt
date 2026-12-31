@@ -83,7 +83,7 @@ internal fun IosRecentAppsPopup(
             Text(
                 text = model.recentApps.size.toString(),
                 modifier =
-                    Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing).semantics {
+                    Modifier.semantics {
                         contentDescription = model.text
                     },
                 style = MaterialTheme.typography.labelLarge,
@@ -137,8 +137,7 @@ private fun RecentAppTile(
                     bitmap = icon,
                     contentDescription = app.label,
                     modifier =
-                        (if (isChipIcon) Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading)
-                            else Modifier)
+                        Modifier
                             .size(AppIconSize)
                             .clip(CircleShape),
                 )

@@ -86,8 +86,6 @@ fun StatusBarPopup(
     pageDirection: Int = 1,
     onPage: (Int) -> Unit = {},
     onHidden: () -> Unit = {},
-    chipIsCompanion: Boolean = false,
-    stackedChips: List<PopupChipModel.Shown> = emptyList(),
     isMediaAvailable: Boolean = false,
     isInterrupted: Boolean = false,
     mainSlotBounds: () -> Rect? = { chipBoundsInScreen },
@@ -101,8 +99,6 @@ fun StatusBarPopup(
             pageDirection,
             onPage,
             onHidden,
-            chipIsCompanion,
-            stackedChips,
             isMediaAvailable,
             isInterrupted,
             mainSlotBounds,
@@ -119,8 +115,6 @@ private fun LunarisBarPopupWindow(
     pageDirection: Int,
     onPage: (Int) -> Unit,
     onHidden: () -> Unit,
-    chipIsCompanion: Boolean,
-    stackedChips: List<PopupChipModel.Shown>,
     isMediaAvailable: Boolean,
     isInterrupted: Boolean,
     mainSlotBounds: () -> Rect?,
@@ -132,9 +126,7 @@ private fun LunarisBarPopupWindow(
         (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Unlock
     val connect = viewModel.popupContent.isConnectPopup
     val passive = notification || connect
-    val stackedMode =
-        settings.isStackedCompact && !passive && !unlock && stackedChips.isNotEmpty()
-    var notificationReplyExpanded by remember(viewModel.chipId, stackedMode) { mutableStateOf(false) }
+    var notificationReplyExpanded by remember(viewModel.chipId) { mutableStateOf(false) }
     val currentPassive by rememberUpdatedState(passive)
     val currentChipId by rememberUpdatedState(viewModel.chipId)
     val topInsetPx =
@@ -225,25 +217,6 @@ private fun LunarisBarPopupWindow(
             }
             return@LunarisBarPopupHost
         }
-        if (stackedMode) {
-            LunarisBarStackedPopupMotion(
-                chips = stackedChips,
-                anchorChipId = viewModel.chipId,
-                isVisible = isVisible,
-                chipBoundsInScreen = chipBoundsInScreen,
-                topInsetPx = topInsetPx,
-                onDismissRequest = { currentHidePopup() },
-                onHidden = onHidden,
-                onReplyInputExpanded = { chipId, expanded ->
-                    notificationReplyExpanded = expanded
-                    stackedChips
-                        .firstOrNull { it.chipId == chipId }
-                        ?.onNotificationPopupReplyChanged
-                        ?.invoke(expanded)
-                },
-            )
-            return@LunarisBarPopupHost
-        }
         val currentDismissNotification by rememberUpdatedState(viewModel.dismissNotification)
         val dismissNotification: () -> Unit = {
             currentHidePopup()
@@ -259,26 +232,21 @@ private fun LunarisBarPopupWindow(
             notificationChipId = viewModel.chipId.takeIf { notification },
             chipId = viewModel.chipId,
             popupContent = viewModel.popupContent,
-            compactOrigin = chipIsCompanion,
             onNotificationSwipeDismiss = dismissNotification,
             onNotificationTouchChanged = viewModel.onNotificationPopupTouchChanged,
             fastEnter = unlock,
             useRedesignedMediaBackground =
-                !settings.isStackedCompact &&
-                    !LocalLunarisBarState.current.useMorphMotion &&
-                    LocalLunarisBarState.current.alternativeMedia &&
+                LocalLunarisBarState.current.alternativeMedia &&
                     (viewModel.popupContent as? PopupContentModel.Media)?.useRedesignedMedia ==
                         true,
             secondaryContent = {
-                if (!settings.isStackedCompact) {
-                    val media = viewModel.popupContent as? PopupContentModel.Media
-                    if (
-                        media != null &&
-                            (!media.model.lyrics.isNullOrBlank() ||
-                                !media.model.syncedLyrics.isNullOrBlank())
-                    ) {
-                        LyricsCard(model = media.model, useRedesignedMedia = false)
-                    }
+                val media = viewModel.popupContent as? PopupContentModel.Media
+                if (
+                    media != null &&
+                        (!media.model.lyrics.isNullOrBlank() ||
+                            !media.model.syncedLyrics.isNullOrBlank())
+                ) {
+                    LyricsCard(model = media.model, useRedesignedMedia = false)
                 }
             },
         ) {
@@ -376,51 +344,21 @@ private fun LunarisBarPopupWindow(
                         },
                         transitionSpec = {
                             val dir = if (pageDirection >= 0) 1 else -1
-                            (slideInHorizontally(
-                                animationSpec =
-                                    tween(
-                                        if (settings.isReducedMotion) 0
-                                        else (280 / settings.animationSpeed).toInt()
-                                    )
-                            ) { w ->
+                            (slideInHorizontally(animationSpec = tween(280)) { w ->
                                 dir * w
-                            } +
-                                fadeIn(
-                                    animationSpec =
-                                        tween(
-                                            if (settings.isReducedMotion) 0
-                                            else (200 / settings.animationSpeed).toInt()
-                                        )
-                                )) togetherWith
-                                (slideOutHorizontally(
-                                    animationSpec =
-                                        tween(
-                                            if (settings.isReducedMotion) 0
-                                            else (240 / settings.animationSpeed).toInt()
-                                        )
-                                ) { w ->
+                            } + fadeIn(animationSpec = tween(200))) togetherWith
+                                (slideOutHorizontally(animationSpec = tween(240)) { w ->
                                     -dir * w
-                                } +
-                                    fadeOut(
-                                        animationSpec =
-                                            tween(
-                                                if (settings.isReducedMotion) 0
-                                                else (140 / settings.animationSpeed).toInt()
-                                            )
-                                    )) using
+                                } + fadeOut(animationSpec = tween(140))) using
                                 null
                         },
                         label = "island_popup_pager",
                     ) { chip ->
                         key(chip.chipId) {
-                            CompositionLocalProvider(
-                                LocalLunarisBarMorphChipId provides chip.chipId
-                            ) {
-                                IslandPopupContent(chip) { expanded ->
-                                    if (chip.chipId == currentChipId)
-                                        notificationReplyExpanded = expanded
-                                    chip.onNotificationPopupReplyChanged(expanded)
-                                }
+                            IslandPopupContent(chip) { expanded ->
+                                if (chip.chipId == currentChipId)
+                                    notificationReplyExpanded = expanded
+                                chip.onNotificationPopupReplyChanged(expanded)
                             }
                         }
                     }
@@ -436,28 +374,11 @@ private fun IslandPopupContent(
     viewModel: PopupChipModel.Shown,
     onReplyInputExpanded: (Boolean) -> Unit = {},
 ) {
-    if (LocalLunarisBarState.current.settings.isStackedCompact) {
-        LunarisBarCompactPopupContent(
-            viewModel = viewModel,
-            onDismiss = viewModel.hidePopup,
-            onReplyInputExpanded = onReplyInputExpanded,
-        )
-        return
-    }
     when (val popupContent = viewModel.popupContent) {
-        is PopupContentModel.Utility ->
-            LunarisBarUtilityCard(popupContent.card, viewModel.hidePopup)
         is PopupContentModel.Media -> {
             val model = popupContent.model
             val seekBarStyle = popupContent.seekBarStyle
-            if (LocalLunarisBarState.current.useMorphMotion) {
-                LunarisBarCompactMediaPopup(
-                    model = model,
-                    seekBarStyle = seekBarStyle,
-                    onDismiss = viewModel.hidePopup,
-                    morph = true,
-                )
-            } else if (!LocalLunarisBarState.current.alternativeMedia) {
+            if (!LocalLunarisBarState.current.alternativeMedia) {
                 LunarisBarMediaPopup(model = model, seekBarStyle = seekBarStyle)
             } else if (popupContent.useRedesignedMedia) {
                 RedesignedMediaPopup(model = model, seekBarStyle = seekBarStyle)
@@ -468,18 +389,14 @@ private fun IslandPopupContent(
         is PopupContentModel.ScreenRecord -> LunarisBarScreenRecordPopup(model = popupContent.model)
         is PopupContentModel.LiveScore -> LunarisBarLiveScorePopup(model = popupContent.model)
         is PopupContentModel.Flashlight -> {
-            if (LocalLunarisBarState.current.alternativeFlashlight) {
-                FlashlightPopup(
-                    model = popupContent.model,
-                    hapticsViewModelFactory = popupContent.hapticsViewModelFactory,
-                    modifier =
-                        if (LocalLunarisBarState.current.settings.isFullWidth)
-                            Modifier.fillMaxWidth()
-                        else Modifier,
-                )
-            } else {
-                LunarisBarFlashlightPopup(model = popupContent.model)
-            }
+            FlashlightPopup(
+                model = popupContent.model,
+                hapticsViewModelFactory = popupContent.hapticsViewModelFactory,
+                modifier =
+                    if (LocalLunarisBarState.current.settings.isFullWidth)
+                        Modifier.fillMaxWidth()
+                    else Modifier,
+            )
         }
         is PopupContentModel.Info -> InfoPopup(popupContent, onDismiss = viewModel.hidePopup)
         is PopupContentModel.Stopwatch -> LunarisBarStopwatchPopup(model = popupContent.model)

@@ -61,7 +61,6 @@ import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFea
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.observeLunarisBarState
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.readLunarisBarState
 import com.android.systemui.statusbar.featurepods.popups.ui.model.ChipIcon
-import com.android.systemui.statusbar.featurepods.popups.ui.model.LUNARIS_BAR_HOME_CARD_ID
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
@@ -310,7 +309,6 @@ constructor(
     private fun canPlayConnectAnimation(chip: PopupChipModel.Shown): Boolean {
         val connectedAt = chip.autoPopupRequest ?: return false
         return (currentShownPopupChipId == null || currentShownPopupIsConnectAnimation) &&
-            !resolvedSettings.isReducedMotion &&
             SystemClock.elapsedRealtime() - connectedAt <= CONNECT_ANIMATION_MAX_AGE_MS
     }
 
@@ -360,9 +358,6 @@ constructor(
                 .plus(systemEventChips.chips)
                 .plus(infoChips.chips)
                 .forEach { put(it.chipId, it.dismissalKey) }
-            resolvedSettings.cards
-                .filter { it.isEnabled }
-                .forEach { put(PopupChipId.Utility(it.id), it) }
         }
         return dismissedChips.filter { (id, key) -> activeKeys[id] == key }
     }
@@ -375,7 +370,7 @@ constructor(
             return@derivedStateOf null
         }
         val settings = resolvedSettings
-        if (settings.isReducedMotion || !settings.enabled("media_mini", true)) {
+        if (!settings.enabled("media_mini", true)) {
             return@derivedStateOf null
         }
         val chip = mediaControlChip.chip as? PopupChipModel.Shown ?: return@derivedStateOf null
@@ -486,9 +481,9 @@ constructor(
     }
 
     val eventTransitionChip: PopupChipModel.Shown? by derivedStateOf {
-        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen ||
-            isShadeVisible || resolvedSettings.isReducedMotion
-        ) return@derivedStateOf null
+        if (!isDynamicIslandEnabled || !isReadyForAutoPopup || isOnLockscreen || isShadeVisible) {
+            return@derivedStateOf null
+        }
 
         val foreground = foregroundApp
         val previous = previousForegroundApp
@@ -519,38 +514,7 @@ constructor(
         val activeInfoChips = infoChips.chips.filterNot(::isDismissed)
         val (ambientEvents, liveEvents) = activeChips.partition { it.popupContent.isAmbientPopup }
         val (ambientChips, alertChips) = activeInfoChips.partition { it.popupContent.isAmbientPopup }
-        val settings = resolvedSettings
-        val utilityCards =
-            settings.cards
-                .filter { it.isEnabled && (!isLocked || it.isAllowedOnLockscreen) }
-                .ifEmpty {
-                    if (
-                        settings.isAlwaysVisible &&
-                            !isLocked &&
-                            activeChips.isEmpty() &&
-                            activeInfoChips.isEmpty()
-                    ) {
-                        listOf(
-                            LunarisBarSettings.Card.create("shortcuts", "LunarisBar")
-                                .with("id", LUNARIS_BAR_HOME_CARD_ID)
-                                .with(
-                                    "actions",
-                                    "[{\"label\":\"LunarisBar\",\"action\":\"settings\"}]",
-                                )
-                        )
-                    } else emptyList()
-                }
-        val utilities =
-            utilityCards.map { card ->
-                PopupChipModel.Shown(
-                    chipId = PopupChipId.Utility(card.id),
-                    icons = listOf(ChipIcon(Icon.Resource(android.R.drawable.ic_menu_view, null))),
-                    chipText = card.title,
-                    contentDescription = card.title,
-                    popupContent = PopupContentModel.Utility(card),
-                )
-            }.filterNot(::isDismissed)
-        (liveEvents + alertChips + utilities + ambientChips + ambientEvents).mapNotNull { chip ->
+        (liveEvents + alertChips + ambientChips + ambientEvents).mapNotNull { chip ->
             val content = chip.popupContent
             val shownChip = chip.copy(
                 popupContent =
@@ -614,33 +578,6 @@ constructor(
                     val previous = lunarisBarState
                     if (previous.userId != state.userId) showPopup(null)
                     lunarisBarState = state
-                    if (previous.userId == state.userId) {
-                        val remaining =
-                            state.settings.cards
-                                .filter { it.type == "widget" }
-                                .map { it.widgetId }
-                                .toSet()
-                        val removed =
-                            previous.settings.cards.filter {
-                                it.type == "widget" && it.widgetId >= 0 && it.widgetId !in remaining
-                            }
-                        if (removed.isNotEmpty()) {
-                            val userContext =
-                                context.createContextAsUser(UserHandle.of(state.userId), 0)
-                            val host =
-                                android.appwidget.AppWidgetHost(
-                                    userContext,
-                                    LunarisBarSettings.WIDGET_HOST_ID,
-                                )
-                            removed.forEach { runCatching { host.deleteAppWidgetId(it.widgetId) } }
-                        }
-                    }
-                    val current = currentShownPopupChipId as? PopupChipId.Utility
-                    if (
-                        current != null &&
-                            state.settings.cards.none { it.id == current.cardId && it.isEnabled }
-                    )
-                        showPopup(null)
                 }
             }
             context.contentResolver.registerContentObserver(

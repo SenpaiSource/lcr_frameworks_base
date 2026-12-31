@@ -62,12 +62,10 @@ import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.info.shared.model.InfoModel
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.IosPillButton
-import com.android.systemui.statusbar.featurepods.popups.ui.compose.LunarisBarMorphSlot
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.iosElevatedContainer
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.iosNeutralContainer
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.iosPrimaryText
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.iosSecondaryText
-import com.android.systemui.statusbar.featurepods.popups.ui.compose.lunarisBarMorphTarget
 import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentModel
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -128,7 +126,6 @@ private fun InfoBadge(icon: ImageVector, accent: Color, compact: Boolean) {
     Box(
         modifier =
             Modifier.size(if (compact) 38.dp else 42.dp)
-                .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading)
                 .clip(CircleShape)
                 .background(accent.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,

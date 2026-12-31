@@ -262,7 +262,7 @@ fun PopupSurface(
     content: @Composable () -> Unit,
 ) {
     val animatedContent: @Composable () -> Unit = {
-        if (animateContentAsUnit && LocalLunarisBarState.current.alternativeAnimation) {
+        if (animateContentAsUnit) {
             Box(Modifier.islandPopupRow(0), propagateMinConstraints = true) { content() }
         } else content()
     }

@@ -21,34 +21,18 @@ import android.content.Context;
 import android.os.UserHandle;
 import android.provider.Settings;
 
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 
 public final class LunarisBarSettings {
     public static final String KEY = "status_bar_lunaris_bar";
-    public static final String ALTERNATIVE_ANIMATION =
-            "status_bar_dynamic_island_alternative_animation";
     public static final String ALTERNATIVE_MEDIA =
             "status_bar_dynamic_island_alternative_media";
-    public static final String ALTERNATIVE_FLASHLIGHT =
-            "status_bar_dynamic_island_alternative_flashlight";
-    public static final int ANIMATION_STYLE_COLOR_OS = 2;
-    public static final int ANIMATION_STYLE_MORPH = 3;
-    public static final int MAX_CARDS = 24;
-    public static final int WIDGET_HOST_ID = 0x4c424152;
-    public static final String WIDGET_PICKER_ACTION =
-            "com.android.systemui.action.LUNARIS_BAR_WIDGET_PICKER";
     private static final int MAX_CONFIG_LENGTH = 131072;
     public static final String[] PROFILE_KEYS = {
             "mini_alignment", "mini_scale_alignment", "mini_scale", "offset_x", "offset_y",
@@ -114,9 +98,7 @@ public final class LunarisBarSettings {
         }
         defaults.put("status_bar_dynamic_island_width_scale", 100);
         defaults.put("status_bar_dynamic_island_height_scale", 100);
-        defaults.put(ALTERNATIVE_ANIMATION, 1);
         defaults.put(ALTERNATIVE_MEDIA, 1);
-        defaults.put(ALTERNATIVE_FLASHLIGHT, 1);
         return Collections.unmodifiableMap(defaults);
     }
 
@@ -243,19 +225,19 @@ public final class LunarisBarSettings {
     public int getOffsetY() { return integer("offset_y", 0, -24, 100); }
     public int getExpandedMode() { return integer("expanded_mode", 1, 0, 1); }
     public boolean isFullWidth() { return integer("expanded_width", 1, 0, 1) == 0; }
-    public boolean isStackedCompact() { return enabled("stacked_compact", false); }
-    public boolean isCapsuleBlur() { return enabled("capsule_blur", false); }
-    public boolean isExpandedDepth() { return enabled("expanded_depth", true); }
-    public boolean isCustomRadius() { return enabled("custom_radius", false); }
-    public int getCornerRadius() { return isCustomRadius() ? integer("corner_radius", 42, 0, 64) : 42; }
-    public int getExpandedShape() { return integer("expanded_shape", 1, 0, 2); }
-    public int getAnimationStyle() { return integer("animation_style", 0, 0, ANIMATION_STYLE_MORPH); }
-    public float getAnimationSpeed() { return integer("animation_speed", 100, 50, 200) / 100f; }
-    public int getBounce() { return integer("animation_bounce", 1, 0, 2); }
-    public boolean isReducedMotion() { return enabled("reduce_motion", false); }
-    public boolean isHapticsEnabled() { return enabled("haptics", true); }
+    public boolean isStackedCompact() { return false; }
+    public boolean isCapsuleBlur() { return enabled("capsule_blur", true); }
+    public boolean isExpandedDepth() { return true; }
+    public boolean isCustomRadius() { return false; }
+    public int getCornerRadius() { return 42; }
+    public int getExpandedShape() { return 1; }
+    public int getAnimationStyle() { return 0; }
+    public float getAnimationSpeed() { return 1f; }
+    public int getBounce() { return 1; }
+    public boolean isReducedMotion() { return false; }
+    public boolean isHapticsEnabled() { return true; }
     public boolean isCompanionEnabled() { return enabled("companion", true); }
-    public boolean isAlwaysVisible() { return enabled("always_visible", false); }
+    public boolean isAlwaysVisible() { return false; }
     public int getMediaBackground() { return integer("media_background", 2, 0, 4); }
     public int getArtworkShape() { return integer("artwork_shape", 4, 0, 31); }
     public int getPlayerIcon() { return integer("player_icon", 0, 0, 2); }
@@ -294,30 +276,6 @@ public final class LunarisBarSettings {
     public float getCollapsedOpacity() { return integer("collapsed_opacity", 0, 0, 100) / 100f; }
     public int getCollapsedBorder() { return integer("collapsed_border", 0, 0, 3); }
 
-    public List<Card> getCards() {
-        JSONArray array = values.optJSONArray("cards");
-        if (array == null) return Collections.emptyList();
-        List<Card> cards = new ArrayList<>();
-        Set<String> ids = new HashSet<>();
-        for (int i = 0; i < Math.min(array.length(), MAX_CARDS); i++) {
-            JSONObject value = array.optJSONObject(i);
-            if (value == null) continue;
-            Card card = new Card(value);
-            if (card.isValid() && ids.add(card.getId())) cards.add(card);
-        }
-        return Collections.unmodifiableList(cards);
-    }
-
-    public LunarisBarSettings withCards(List<Card> cards) {
-        JSONArray array = new JSONArray();
-        Set<String> ids = new HashSet<>();
-        for (Card card : cards) {
-            if (array.length() == MAX_CARDS) break;
-            if (card.isValid() && ids.add(card.getId())) array.put(card.values);
-        }
-        return with("cards", array);
-    }
-
     @Override
     public String toString() {
         String cached = cachedJson;
@@ -343,87 +301,5 @@ public final class LunarisBarSettings {
             cachedHashCode = hash;
         }
         return hash;
-    }
-
-    public static final class Card {
-        public static final String[] TYPES = {
-                "shortcuts", "widget", "clock", "timer", "barcode", "brightness",
-                "volume", "flashlight", "battery"
-        };
-        private final JSONObject values;
-        private volatile String cachedJson;
-        private volatile int cachedHashCode;
-
-        private Card(JSONObject values) { this.values = values; }
-
-        public static Card create(String type, String title) {
-            return new Card(new JSONObject()).with("id", UUID.randomUUID().toString())
-                    .with("type", type).with("title", title);
-        }
-
-        public Card with(String key, Object value) {
-            try {
-                JSONObject copy = copyJson(values);
-                copy.put(key, value);
-                return new Card(copy);
-            } catch (JSONException e) {
-                return this;
-            }
-        }
-
-        public String text(String key, String fallback) {
-            String value = values.optString(key, fallback);
-            return value.length() <= 8192 ? value : fallback;
-        }
-
-        public int integer(String key, int fallback, int minimum, int maximum) {
-            return (int) Math.max(minimum, Math.min(maximum, values.optLong(key, fallback)));
-        }
-
-        public boolean enabled(String key, boolean fallback) {
-            return values.optBoolean(key, fallback);
-        }
-
-        public String getId() { return text("id", ""); }
-        public String getType() { return text("type", ""); }
-        public String getTitle() { return text("title", ""); }
-        public int getWidgetId() { return integer("widget_id", -1, -1, Integer.MAX_VALUE); }
-        public int getHeight() { return integer("height", 180, 64, 480); }
-        public boolean isEnabled() { return enabled("enabled", true); }
-        public boolean isAllowedOnLockscreen() { return enabled("lockscreen", false); }
-
-        private boolean isValid() {
-            if (getId().isEmpty() || getId().length() > 80) return false;
-            for (String type : TYPES) {
-                if (type.equals(getType())) return true;
-            }
-            return false;
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            if (this == other) return true;
-            return other instanceof Card && toString().equals(other.toString());
-        }
-
-        @Override
-        public String toString() {
-            String cached = cachedJson;
-            if (cached == null) {
-                cached = values.toString();
-                cachedJson = cached;
-            }
-            return cached;
-        }
-
-        @Override
-        public int hashCode() {
-            int hash = cachedHashCode;
-            if (hash == 0) {
-                hash = toString().hashCode();
-                cachedHashCode = hash;
-            }
-            return hash;
-        }
     }
 }

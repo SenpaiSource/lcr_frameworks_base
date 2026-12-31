@@ -1050,6 +1050,5 @@ internal fun IosMinimalChipGlyph(
             InfoGlyph(content.model, size, LocalLunarisBarColors.current.miniContent, modifier)
             return true
         }
-        is PopupContentModel.Utility -> return false
     }
 }

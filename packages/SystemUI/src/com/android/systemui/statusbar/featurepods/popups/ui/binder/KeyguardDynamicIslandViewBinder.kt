@@ -19,9 +19,9 @@ package com.android.systemui.statusbar.featurepods.popups.ui.binder
 import android.view.View
 import android.widget.RelativeLayout
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.android.compose.theme.PlatformTheme
@@ -62,8 +62,10 @@ constructor(
             setContent {
                 val onLockscreen by remember {
                     keyguardTransitionInteractor.isFinishedIn(KeyguardState.LOCKSCREEN)
-                }.collectAsState(initial = false)
-                val isDozing by keyguardInteractor.isDozing.collectAsState(initial = false)
+                }.collectAsStateWithLifecycle(initialValue = false)
+                val isDozing by keyguardInteractor.isDozing.collectAsStateWithLifecycle(
+                    initialValue = false
+                )
 
                 if (onLockscreen && !isDozing) {
                     val viewModel = remember {

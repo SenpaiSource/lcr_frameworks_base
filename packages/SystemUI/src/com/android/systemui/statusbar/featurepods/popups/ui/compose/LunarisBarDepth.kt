@@ -46,7 +46,7 @@ internal fun Modifier.lunarisBarDepth(
     val squircle = settings.isCustomRadius && settings.expandedShape == 2
     return drawBehind {
         val opacity = alpha().coerceIn(0f, 1f) * DEPTH_ALPHA
-        if (opacity <= 0f) return@drawBehind
+        if (opacity <= 0.01f) return@drawBehind
         val bounds = frame()
         if (bounds.isEmpty) return@drawBehind
         val radiusPx = radius.toPx()

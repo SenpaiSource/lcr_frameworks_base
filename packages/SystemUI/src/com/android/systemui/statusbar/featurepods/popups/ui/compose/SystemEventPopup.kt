@@ -244,7 +244,6 @@ private fun IosTimerPopup(
             )
             Text(
                 text = remaining,
-                modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
                 style =
                     MaterialTheme.typography.headlineSmall.copy(
                         fontFeatureSettings = "tnum",
@@ -310,8 +309,7 @@ private fun IosBluetoothPopup(
         ) {
             Box(
                 modifier =
-                    Modifier.size(if (compact) 40.dp else 44.dp)
-                        .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
+                    Modifier.size(if (compact) 40.dp else 44.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -544,7 +542,6 @@ private fun IosRecordingPopup(
         )
         Text(
             text = timeText,
-            modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Medium,
             color = IosColors.RedText,
@@ -629,8 +626,7 @@ private fun IosRingerPopup(
             imageVector = icon,
             contentDescription = null,
             tint = if (mode == AudioManager.RINGER_MODE_SILENT) IosColors.RedText else primary,
-            modifier =
-                Modifier.size(26.dp).lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
+            modifier = Modifier.size(26.dp),
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -707,8 +703,7 @@ private fun IosDndPopup(
                 contentDescription = null,
                 tint = moonColor,
                 modifier =
-                    Modifier.size(if (compact) 24.dp else 26.dp)
-                        .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
+                    Modifier.size(if (compact) 24.dp else 26.dp),
             )
         }
         Text(
@@ -726,7 +721,6 @@ private fun IosDndPopup(
             fontWeight = FontWeight.Medium,
             color = IosColors.Lavender,
             maxLines = 1,
-            modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
         )
     }
 }
@@ -769,7 +763,6 @@ private fun IosChargingPopup(
             Box(
                 modifier =
                     Modifier.size(if (compact) 38.dp else 42.dp)
-                        .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading)
                         .clip(CircleShape)
                         .background(IosColors.GreenSoftBg),
                 contentAlignment = Alignment.Center,
@@ -880,7 +873,6 @@ private fun IosUnlockPopup(
         IosUnlockGlyph(
             isFingerprint = model.isFingerprintUnlock,
             size = if (compact) 26.dp else 30.dp,
-            modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -932,7 +924,6 @@ private fun IosHotspotPopup(
         Box(
             modifier =
                 Modifier.size(if (compact) 38.dp else 42.dp)
-                    .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading)
                     .clip(CircleShape)
                     .background(IosColors.GreenSoftBg),
             contentAlignment = Alignment.Center,
@@ -1007,7 +998,6 @@ private fun IosVpnPopup(
         Box(
             modifier =
                 Modifier.size(if (compact) 38.dp else 42.dp)
-                    .lunarisBarMorphTarget(LunarisBarMorphSlot.Leading)
                     .clip(CircleShape)
                     .background(IosColors.Indigo.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center,
@@ -1085,7 +1075,6 @@ private fun IosNowPlayingPopup(
             colors = listOf(primary),
             size = 26.dp,
             animated = true,
-            modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -1147,7 +1136,7 @@ private fun IosOngoingPopup(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
-                modifier = Modifier.size(40.dp).lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
+                modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (model.icon != null) {

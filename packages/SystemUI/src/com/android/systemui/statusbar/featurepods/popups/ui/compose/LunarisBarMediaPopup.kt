@@ -71,7 +71,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.android.systemui.common.shared.model.ContentDescription
@@ -80,7 +79,6 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
-import com.android.systemui.qs.composefragment.cosMediaRipple
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.featurepods.media.shared.model.MediaControlChipModel
 import kotlin.math.sin
@@ -123,8 +121,8 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
         } while (true)
     }
     val wavePhaseState = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(settings.mediaBackground, settings.isReducedMotion, model.isPlaying) {
-        if (settings.mediaBackground != 3 || settings.isReducedMotion || !model.isPlaying)
+    LaunchedEffect(settings.mediaBackground, model.isPlaying) {
+        if (settings.mediaBackground != 3 || !model.isPlaying)
             return@LaunchedEffect
         var phase = wavePhaseState.floatValue
         var previous = 0L
@@ -150,21 +148,7 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
             blurArtworkBitmap(artwork, nonBitmap)
         }?.asImageBitmap()
     }
-    Box(
-        Modifier.widthIn(max = 420.dp)
-            .fillMaxWidth()
-            .cosMediaRipple(
-                trigger =
-                    Triple(
-                        model.packageName,
-                        model.songName?.toString(),
-                        model.artistName?.toString(),
-                    ),
-                cornerRadius = if (settings.isCustomRadius) settings.cornerRadius.dp else 42.dp,
-                enabled = settings.enabled("status_glow", true) && !settings.isReducedMotion,
-                origin = DpOffset(48.dp, 48.dp),
-            )
-    ) {
+    Box(Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
         when (settings.mediaBackground) {
             1,
             2 ->
@@ -397,8 +381,7 @@ private fun LunarisBarMediaButton(
     ) {
         IconButton(
             onClick = {
-                if (settings.isHapticsEnabled)
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
                 if (onClick != null) onClick() else action?.action?.run()
             },
             enabled = enabled,

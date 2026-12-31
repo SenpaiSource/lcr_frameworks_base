@@ -169,7 +169,6 @@ internal fun LunarisBarAlarmPopup(
             )
             Text(
                 text = model.fullTimeText,
-                modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
                 style =
                     MaterialTheme.typography.headlineSmall.copy(
                         fontFeatureSettings = "tnum",
@@ -266,7 +265,6 @@ internal fun LunarisBarStopwatchPopup(
             )
             Text(
                 text = rememberStopwatchText(model),
-                modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
                 style =
                     MaterialTheme.typography.headlineSmall.copy(
                         fontFeatureSettings = "tnum",
@@ -309,7 +307,6 @@ internal fun LunarisBarScreenRecordPopup(
                     color = IosColors.Red,
                     size = 9.dp,
                     animated = model is ScreenRecordPopupModel.Recording,
-                    modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
                 )
                 val statusText =
                     when (model) {
@@ -323,7 +320,6 @@ internal fun LunarisBarScreenRecordPopup(
                     }
                 Text(
                     text = statusText,
-                    modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Trailing),
                     style =
                         MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,

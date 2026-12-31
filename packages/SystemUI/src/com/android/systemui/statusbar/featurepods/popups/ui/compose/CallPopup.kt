@@ -297,7 +297,6 @@ private fun IncomingCallIosBanner(
             appIcon = model.appIcon,
             hasCallerImage = model.callHasCallerImage,
             size = avatarSize,
-            modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -443,7 +442,6 @@ private fun ActiveCallIosCard(
                 appIcon = model.appIcon,
                 hasCallerImage = model.callHasCallerImage,
                 size = if (compact) 42.dp else 46.dp,
-                modifier = Modifier.lunarisBarMorphTarget(LunarisBarMorphSlot.Leading),
             )
             Column(
                 modifier = Modifier.weight(1f),

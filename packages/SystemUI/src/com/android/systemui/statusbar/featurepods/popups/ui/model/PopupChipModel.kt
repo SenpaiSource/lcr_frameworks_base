@@ -17,7 +17,6 @@
 package com.android.systemui.statusbar.featurepods.popups.ui.model
 
 import android.graphics.drawable.Drawable
-import com.android.internal.util.lunaris.LunarisBarSettings
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.islandevents.model.LiveActivityInfo
@@ -35,8 +34,6 @@ import com.android.systemui.statusbar.featurepods.stopwatch.shared.model.Stopwat
  * displaying its popup at a time.
  */
 sealed class PopupChipId(val value: String) {
-    data class Utility(val cardId: String) : PopupChipId("Utility:$cardId")
-
     data class SystemEvent(val eventId: String) : PopupChipId("SystemEvent:$eventId")
 
     data class Info(val infoId: String) : PopupChipId("Info:$infoId")
@@ -100,8 +97,6 @@ data class NotificationReplyModel(
 
 /** Rich popup contents associated with a status bar chip. */
 sealed interface PopupContentModel {
-    data class Utility(val card: LunarisBarSettings.Card) : PopupContentModel
-
     data class Info(
         val model: InfoModel,
         val onOpen: (() -> Unit)? = null,
@@ -186,8 +181,6 @@ internal val PopupChipModel.Shown.dismissalKey: Any?
     get() =
         when (val content = popupContent) {
             PopupContentModel.None -> null
-            is PopupContentModel.Utility ->
-                content.card.takeUnless { it.id == LUNARIS_BAR_HOME_CARD_ID }
             is PopupContentModel.Info ->
                 when (val info = content.model) {
                     is InfoModel.Weather -> info.condition
@@ -228,8 +221,6 @@ internal val PopupChipModel.Shown.dismissalKey: Any?
 
 internal val PopupChipModel.Shown.isUrgent: Boolean
     get() = requiresFullIsland && !popupContent.isNotificationPopup
-
-internal const val LUNARIS_BAR_HOME_CARD_ID = "lunarisbar_home"
 
 internal fun PopupChipModel.Shown.withoutCalendarEntries(): PopupChipModel.Shown {
     val info = popupContent as? PopupContentModel.Info ?: return this

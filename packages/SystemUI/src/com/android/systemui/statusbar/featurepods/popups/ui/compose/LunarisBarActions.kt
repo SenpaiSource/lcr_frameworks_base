@@ -54,7 +54,6 @@ internal fun lunarisBarAction(
     model: PopupChipModel.Shown? = null,
     expand: () -> Unit = {},
     page: (Int) -> Unit = {},
-    selectCard: (String) -> Unit = {},
 ) {
     val media = (model?.popupContent as? PopupContentModel.Media)?.model
     fun mediaKey(code: Int) {
@@ -179,7 +178,6 @@ internal fun lunarisBarAction(
                 }
                 else ->
                     when {
-                        action.startsWith("card:") -> selectCard(action.removePrefix("card:"))
                         action.startsWith("app:") -> {
                             val component =
                                 ComponentName.unflattenFromString(action.removePrefix("app:"))
