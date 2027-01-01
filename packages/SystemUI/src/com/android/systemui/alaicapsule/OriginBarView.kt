@@ -219,7 +219,11 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         canvas.clipPath(shape)
         val own = sheet.content as OriginContent
         if (!drawMediaBackground(canvas, sheet, box, fade)) {
-            drawLights(canvas, sheet, fade * ((size - 0.4f) / 0.6f).coerceIn(0f, 1f))
+            if (item.media != null && !p.glow) {
+                drawMediaGlassGlow(canvas, sheet, box, fade)
+            } else {
+                drawLights(canvas, sheet, fade * ((size - 0.4f) / 0.6f).coerceIn(0f, 1f))
+            }
         }
         val clear = ((size - 0.72f) / 0.24f).coerceIn(0f, 1f)
         if (clear > 0.01f) {

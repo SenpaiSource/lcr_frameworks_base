@@ -284,10 +284,14 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         val customMediaBg = sheet.item.media != null && p.mediaBackground != MEDIA_BG_DEFAULT
         // The mass underneath is this card as long as it is small.
         if (s > SOLID || fade < 0.99f) {
-            if (customMediaBg) {
+            if (sheet.item.media != null) {
                 canvas.save()
                 canvas.clipPath(shape)
-                drawMediaBackground(canvas, sheet, box, fade)
+                if (customMediaBg) {
+                    drawMediaBackground(canvas, sheet, box, fade)
+                } else {
+                    drawMediaGlassGlow(canvas, sheet, box, fade)
+                }
                 canvas.restore()
             } else {
                 canvas.drawPath(shape, fill)

@@ -394,10 +394,14 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         fill.shader = null
         fill.color = chip.withAlpha(fade)
         canvas.drawPath(shape, fill)
-        if (sheet.item.media != null && p.mediaBackground != MEDIA_BG_DEFAULT) {
+        if (sheet.item.media != null) {
             canvas.save()
             canvas.clipPath(shape)
-            drawMediaBackground(canvas, sheet, box, fade)
+            if (p.mediaBackground == MEDIA_BG_DEFAULT) {
+                drawMediaGlassGlow(canvas, sheet, box, fade)
+            } else {
+                drawMediaBackground(canvas, sheet, box, fade)
+            }
             canvas.restore()
         }
         // Out of focus and faint at first, in place and sharp a little before the shape is.

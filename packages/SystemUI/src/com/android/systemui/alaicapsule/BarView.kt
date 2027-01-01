@@ -906,12 +906,78 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         return true
     }
 
+    /** Draws the obsidian edge-glow glass background for Music -> Background -> Glass glow (-1), letting cross-window blur show through when enabled. */
+    protected fun drawMediaGlassGlow(canvas: Canvas, sheet: Sheet, box: RectF, fade: Float) {
+        val w = box.width()
+        val h = box.height()
+        if (w <= 0f || h <= 0f) return
+        val g = glass.value.coerceIn(0f, 1f)
+        val accent = tintOf(sheet.item)
+        val second = hueShift(accent, 38f)
+        val top = 0xFF07080B.toInt().withAlpha(lerp(0.95f, 0.62f, g) * fade)
+        val mid = 0xFF08090D.toInt().withAlpha(lerp(0.92f, 0.54f, g) * fade)
+        val bottom = blend(0xFF090A0E.toInt(), accent, 0.14f).withAlpha(lerp(0.88f, 0.48f, g) * fade)
+        fill.shader = LinearGradient(
+            0f,
+            box.top,
+            0f,
+            box.bottom,
+            intArrayOf(top, mid, bottom),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        fill.alpha = 255
+        canvas.drawRect(box, fill)
+        fill.shader = null
+
+        val glowAlpha1 = lerp(0.32f, 0.30f, g) * fade
+        val glowAlpha2 = lerp(0.22f, 0.20f, g) * fade
+        shade.shader = RadialGradient(
+            box.left + w * 0.82f,
+            box.bottom + h * 0.18f,
+            max(w * 0.72f, 1f),
+            intArrayOf(accent.withAlpha(glowAlpha1), accent.withAlpha(glowAlpha1 * 0.38f), accent.withAlpha(0f)),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        shade.alpha = 255
+        canvas.drawRect(box, shade)
+        shade.shader = RadialGradient(
+            box.left + w * 0.18f,
+            box.bottom + h * 0.22f,
+            max(w * 0.62f, 1f),
+            intArrayOf(second.withAlpha(glowAlpha2), second.withAlpha(glowAlpha2 * 0.35f), second.withAlpha(0f)),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        shade.alpha = 255
+        canvas.drawRect(box, shade)
+
+        shade.shader = LinearGradient(
+            0f,
+            box.top,
+            0f,
+            box.top + h * 0.22f,
+            0xFFFFFFFF.toInt().withAlpha(lerp(0.055f, 0.085f, g) * fade),
+            0x00FFFFFF,
+            Shader.TileMode.CLAMP,
+        )
+        shade.alpha = 255
+        canvas.drawRect(box, shade)
+        shade.shader = null
+    }
+
     /** Black at the top, glass at the bottom. Without a blur behind it the glass stays dark enough to read on. */
     protected open fun drawCardFill(canvas: Canvas, sheet: Sheet, tint: Int, fade: Float) {
-        if (sheet.item.media != null && (place?.mediaBackground ?: MEDIA_BG_DEFAULT) != MEDIA_BG_DEFAULT) {
+        if (sheet.item.media != null) {
+            val mode = place?.mediaBackground ?: MEDIA_BG_DEFAULT
             canvas.save()
             canvas.clipPath(shape)
-            drawMediaBackground(canvas, sheet, sheet.box, fade)
+            if (mode == MEDIA_BG_DEFAULT) {
+                drawMediaGlassGlow(canvas, sheet, sheet.box, fade)
+            } else {
+                drawMediaBackground(canvas, sheet, sheet.box, fade)
+            }
             canvas.restore()
             return
         }
@@ -928,8 +994,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected open fun drawLights(canvas: Canvas, sheet: Sheet, strength: Float) {
         val item = sheet.item
         val box = sheet.box
-        val customMediaBg = item.media != null && (place?.mediaBackground ?: MEDIA_BG_DEFAULT) != MEDIA_BG_DEFAULT
-        if (!customMediaBg) pool(canvas, box, tintOf(item), 0.10f * strength * glass.value.coerceIn(0f, 1f))
+        if (item.media == null) pool(canvas, box, tintOf(item), 0.10f * strength * glass.value.coerceIn(0f, 1f))
         if (item.kind == Kind.CALL) band(canvas, box, box.left + box.width() * sheet.content.callLight(), 62 * dp, 0xFF2BC24A.toInt(), 0.36f * strength)
         sheet.content.sweep?.takeIf { item.media != null }?.let {
             band(canvas, box, box.left + box.width() * it, 90 * dp, 0xFFFFFFFF.toInt(), 0.22f * sin(Math.PI * it).toFloat() * strength)
