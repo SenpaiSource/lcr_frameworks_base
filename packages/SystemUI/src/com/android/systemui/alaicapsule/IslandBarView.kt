@@ -104,7 +104,30 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         centerX.to(capsuleX(p), OUT, BOUNCE)
         width.to(content.capsuleWidth(item, p), OUT, BOUNCE)
         // Another one has joined without taking the place of the first.
-        if (both && drop.target == 0f) play(*split(0f, whole = false), 1.3f to ::rest) else publish()
+        if (both) {
+            if (drop.target == 0f) {
+                play(*split(0f, whole = false), 1.3f to ::rest)
+            } else if (script.isEmpty() && (drop.target > 1.01f || tie.target > TORN)) {
+                // Recover cleanly if a split was interrupted before detaching the companion circle.
+                drop.to(1f, 0.42f, 0.2f)
+                tie.to(-0.4f, 0.36f, 0f)
+                publish()
+            } else {
+                publish()
+            }
+        } else {
+            publish()
+        }
+    }
+
+    override fun pulseArrival() {
+        if (expanded || leaving || script.isNotEmpty()) return
+        if (both) {
+            swell.to(0.08f, 0.16f, 0f)
+            play(0.18f to { swell.to(0f, FALL, 0f) })
+            return
+        }
+        super.pulseArrival()
     }
 
     /** Back into the island. */

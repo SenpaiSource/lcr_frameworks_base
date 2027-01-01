@@ -607,10 +607,10 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     }
 
     /** Brief elastic absorb pulse when a closing app window lands inside the capsule. */
-    fun pulseArrival() {
+    open fun pulseArrival() {
         val p = place ?: return
         val item = shown ?: items.firstOrNull() ?: return
-        if (expanded || leaving || !ValueAnimator.areAnimatorsEnabled()) return
+        if (expanded || leaving || script.isNotEmpty() || !ValueAnimator.areAnimatorsEnabled()) return
         val baseW = if (small) content.ringWidth(p) else content.capsuleWidth(item, p)
         val baseH = if (small) content.ringSize(p) else content.capsuleHeight(p)
         width.to(baseW + 14 * dp, 0.16f, 0.15f)

@@ -55,6 +55,7 @@ import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFea
 import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandFeatureEnabled
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import com.android.systemui.statusbar.policy.KeyguardStateController
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
@@ -94,6 +95,7 @@ constructor(
     private var isInitialized = false
     private val currentLyrics = MutableStateFlow<String?>(null)
     private val currentSyncedLyrics = MutableStateFlow<String?>(null)
+    private val lyricsGeneration = AtomicLong(0L)
     private var lastFetchedSong: String? = null
     private var lastFetchedArtist: String? = null
     private val dynamicIslandObserver =
@@ -184,8 +186,13 @@ constructor(
             baseMediaControlChipModel,
             currentLyrics,
             currentSyncedLyrics,
-        ) { baseModel, lyrics, syncedLyrics ->
-            baseModel?.copy(lyrics = lyrics, syncedLyrics = syncedLyrics)
+            observeDynamicIslandFeatureEnabled(context, SHOW_LYRICS, false),
+        ) { baseModel, lyrics, syncedLyrics, showLyrics ->
+            if (showLyrics) {
+                baseModel?.copy(lyrics = lyrics, syncedLyrics = syncedLyrics)
+            } else {
+                baseModel?.copy(lyrics = null, syncedLyrics = null)
+            }
         }
         .stateIn(backgroundScope, SharingStarted.WhileSubscribed(), null)
 
@@ -243,19 +250,22 @@ constructor(
                     val artist = model.artistName?.toString()
                     if (song != null && artist != null) {
                         if (song != lastFetchedSong || artist != lastFetchedArtist) {
+                            val gen = lyricsGeneration.incrementAndGet()
                             lastFetchedSong = song
                             lastFetchedArtist = artist
                             currentLyrics.value = null
                             currentSyncedLyrics.value = null
-                            fetchLyrics(cleanArtistName(artist), cleanSongTitle(song))
+                            fetchLyrics(cleanArtistName(artist), cleanSongTitle(song), gen)
                         }
                     } else {
+                        lyricsGeneration.incrementAndGet()
                         lastFetchedSong = null
                         lastFetchedArtist = null
                         currentLyrics.value = null
                         currentSyncedLyrics.value = null
                     }
                 } else {
+                    lyricsGeneration.incrementAndGet()
                     lastFetchedSong = null
                     lastFetchedArtist = null
                     currentLyrics.value = null
@@ -282,11 +292,12 @@ constructor(
         return artist.split(splitRegex)[0].trim()
     }
 
-    private suspend fun fetchLyrics(artist: String, song: String) {
+    private suspend fun fetchLyrics(artist: String, song: String, generation: Long) {
+        var connection: java.net.HttpURLConnection? = null
         try {
             val query = java.net.URLEncoder.encode("$artist $song", "UTF-8")
             val url = java.net.URL("https://lrclib.net/api/search?q=$query")
-            val connection = url.openConnection() as java.net.HttpURLConnection
+            connection = url.openConnection() as java.net.HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 5000
             connection.readTimeout = 5000
@@ -295,7 +306,7 @@ constructor(
             if (connection.responseCode == 200) {
                 val response = connection.inputStream.bufferedReader().use { it.readText() }
                 val jsonArray = org.json.JSONArray(response)
-                if (jsonArray.length() > 0) {
+                if (jsonArray.length() > 0 && lyricsGeneration.get() == generation && canShowLyrics()) {
                     val bestMatch = jsonArray.getJSONObject(0)
                     val plainLyrics = bestMatch.lyricText("plainLyrics")
                     val syncedLyrics = bestMatch.lyricText("syncedLyrics")
@@ -308,6 +319,8 @@ constructor(
             }
         } catch (e: Exception) {
             android.util.Log.e("MediaControlChipInteractor", "Failed to fetch lyrics from LRCLIB", e)
+        } finally {
+            connection?.disconnect()
         }
     }
 }
