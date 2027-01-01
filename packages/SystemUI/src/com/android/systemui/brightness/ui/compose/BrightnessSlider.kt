@@ -1013,7 +1013,7 @@ private fun drawAutoBrightnessButtonClassic(
         targetValue = if (autoMode) {
             MaterialTheme.colorScheme.primary
         } else {
-            LocalAndroidColorScheme.current.surfaceEffect1
+            CustomColorScheme.current.qsTileColor
         }
     )
     val iconTint by animateColorAsState(

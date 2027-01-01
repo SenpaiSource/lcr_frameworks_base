@@ -18,9 +18,11 @@ package com.android.systemui.qs.panels.ui.compose.infinitegrid
 import android.content.Context
 import android.os.UserHandle
 import android.provider.Settings
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import com.android.systemui.qs.composefragment.LocalBlurEnabled
 import com.android.systemui.qs.panels.ui.compose.LocalAxBlurRadius
@@ -55,6 +57,14 @@ class CustomColorScheme(private val context: Context) {
     @ReadOnlyComposable
     private fun surfaceColor(blurColor: Int): Color {
         if (!LocalBlurEnabled.current) {
+            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            if (isDark) {
+                return if (blurColor == com.android.internal.R.color.customColorSurfaceEffect2) {
+                    Color(0xFF1F232C)
+                } else {
+                    Color(0xFF161920)
+                }
+            }
             return Color(
                 context.resources.getColor(
                     com.android.internal.R.color.materialColorSurfaceBright,

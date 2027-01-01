@@ -928,7 +928,7 @@ private object TileDefaults {
         } else {
             TileColors(
                 background = CustomColorScheme.current.qsTileColor,
-                iconBackground = LocalAndroidColorScheme.current.surfaceEffect2,
+                iconBackground = CustomColorScheme.current.surfaceEffect2,
                 label = MaterialTheme.colorScheme.onSurface,
                 secondaryLabel = MaterialTheme.colorScheme.onSurface,
                 icon = MaterialTheme.colorScheme.onSurface,
