@@ -1614,8 +1614,6 @@ public class MediaFocusControl implements PlayerFocusEnforcer {
         // directly, but just in case)
         if (isForCall) {
             flags |= AudioManager.AUDIOFOCUS_FLAG_LOCK;
-        } else if (mMultiAudioFocusEnabled) {
-            return AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         }
         new MediaMetrics.Item(mMetricsId)
                 .setUid(callerUid)
