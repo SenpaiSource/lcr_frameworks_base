@@ -163,10 +163,14 @@ fun AxMediaPanel(
             AxMediaSurface.LOCKSCREEN -> isOnLockscreen
             else -> isShadeExpanded
         }
-    if (!isPanelVisible) {
+    if (surface == AxMediaSurface.LOCKSCREEN && !isPanelVisible) {
         Box(modifier = modifier)
         return
     }
+    val effectiveInteractive = interactive && isPanelVisible
+    val effectiveAllowGuts = allowGuts && isPanelVisible
+    val effectiveMotionArtVisible = motionArtVisible && isPanelVisible
+    val effectiveMotionArtPlaying = motionArtPlaying && isPanelVisible
 
     val sessions = viewModel.visibleSessions(surface)
     val currentSession = viewModel.currentSession(surface)
@@ -175,8 +179,10 @@ fun AxMediaPanel(
     val mediaWideStyle by viewModel.mediaWideStyle.collectAsStateWithLifecycle()
     val hasVisibleMedia = sessions.isNotEmpty() || showPlaceholder
 
-    LaunchedEffect(viewModel, currentSession?.key) {
-        viewModel.synchronizeSession(currentSession?.key)
+    LaunchedEffect(viewModel, currentSession?.key, isPanelVisible) {
+        if (isPanelVisible) {
+            viewModel.synchronizeSession(currentSession?.key)
+        }
     }
 
     if (!hasVisibleMedia) return
@@ -192,11 +198,11 @@ fun AxMediaPanel(
             notificationMediaStyle = notificationMediaStyle,
             keyguardState = keyguardState,
             span = span,
-            interactive = interactive,
+            interactive = effectiveInteractive,
             allowGuts = false,
             surface = surface,
-            motionArtVisible = motionArtVisible,
-            motionArtAllowedToPlay = motionArtPlaying,
+            motionArtVisible = effectiveMotionArtVisible,
+            motionArtAllowedToPlay = effectiveMotionArtPlaying,
             modifier = modifier,
         )
         return
@@ -211,7 +217,7 @@ fun AxMediaPanel(
             isPlaying = currentSession?.state == MediaSessionState.Playing,
         )
     val carouselRim = lunarisQsRim(surface != AxMediaSurface.LOCKSCREEN)
-    val gesturesEnabled = interactive && !viewModel.hasVisibleGuts()
+    val gesturesEnabled = effectiveInteractive && !viewModel.hasVisibleGuts()
     val carouselScrollingEnabled =
         gesturesEnabled && (surface != AxMediaSurface.LOCKSCREEN || sessions.size > 1)
     val behavior =
@@ -264,12 +270,12 @@ fun AxMediaPanel(
                     notificationMediaStyle = notificationMediaStyle,
                     keyguardState = keyguardState,
                     span = span,
-                    interactive = interactive,
-                    allowGuts = allowGuts,
+                    interactive = effectiveInteractive,
+                    allowGuts = effectiveAllowGuts,
                     surface = surface,
                     hasMultipleSessions = sessions.size > 1,
-                    motionArtVisible = motionArtVisible && isCurrentCard,
-                    motionArtAllowedToPlay = motionArtPlaying,
+                    motionArtVisible = effectiveMotionArtVisible && isCurrentCard,
+                    motionArtAllowedToPlay = effectiveMotionArtPlaying,
                     modifier = cardModifier.fillMaxSize(),
                 )
             }

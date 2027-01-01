@@ -309,9 +309,14 @@ internal fun ContentScope.LunarisSplitQsPager(
                     val currentPanelSwipeProgress by rememberUpdatedState(panelSwipeProgress)
                     val mediaVisible by remember(viewModel, pagerState) {
                         derivedStateOf {
+                            val mediaIndex = LunarisSplitQsPage.MEDIA.index
                             viewModel.isQsVisibleAndAnyShadeExpanded &&
                                 !viewModel.isEditing &&
-                                abs(pagerState.currentPage - LunarisSplitQsPage.MEDIA.index) <= 1
+                                (pagerState.currentPage == mediaIndex ||
+                                    pagerState.targetPage == mediaIndex ||
+                                    ((pagerState.isScrollInProgress ||
+                                        abs(pagerState.currentPageOffsetFraction) > 0.001f) &&
+                                        abs(pagerState.currentPage - mediaIndex) <= 1))
                         }
                     }
                     val mediaPlaying by remember(viewModel, pagerState, axQsViewModel) {
