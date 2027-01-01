@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.binder
 
+import android.graphics.Rect
 import android.view.View
 import android.widget.RelativeLayout
 import androidx.compose.runtime.DisposableEffect
@@ -25,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.android.compose.theme.PlatformTheme
+import com.android.systemui.alaicapsule.AlaiCapsuleHost
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
@@ -37,7 +39,9 @@ import com.android.systemui.statusbar.featurepods.popups.ui.compose.StatusBarDyn
 import com.android.systemui.statusbar.featurepods.popups.ui.viewmodel.StatusBarPopupChipsViewModelStore
 import com.android.systemui.statusbar.phone.KeyguardStatusBarView
 import javax.inject.Inject
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 class KeyguardDynamicIslandViewBinder
 @Inject
@@ -49,6 +53,24 @@ constructor(
 ) {
     fun bind(view: KeyguardStatusBarView) {
         val iconFader = DynamicIslandIconFader(view)
+        val displayId = view.context.displayId
+        val keyguardBounds = Rect()
+        val topBounds = Rect()
+        val mergedBounds = Rect()
+        var keyguardActive = false
+        var hostView: ComposeView? = null
+
+        fun syncCoverage() {
+            mergedBounds.setEmpty()
+            if (!keyguardBounds.isEmpty) mergedBounds.union(keyguardBounds)
+            if (!topBounds.isEmpty) mergedBounds.union(topBounds)
+            // Keep the 0x0 anchor visible whenever either the bottom lockscreen capsule or the
+            // top capsule covers status bar icons so DynamicIslandIconFader runs smoothly.
+            hostView?.visibility =
+                if (keyguardActive || !mergedBounds.isEmpty) View.VISIBLE else View.GONE
+            iconFader.update(mergedBounds)
+        }
+
         val composeView = ComposeView(view.context).apply {
             clipChildren = false
             clipToPadding = false
@@ -82,9 +104,13 @@ constructor(
                         StatusBarDynamicIslandContainer(
                             chips = viewModel.lockscreenPopupChips,
                             collapseForShade = viewModel.isShadeVisible,
-                            onIslandBoundsChanged = iconFader::update,
+                            onIslandBoundsChanged = {
+                                keyguardBounds.set(it)
+                                syncCoverage()
+                            },
                             onIslandActiveChanged = { active ->
-                                visibility = if (active) View.VISIBLE else View.GONE
+                                keyguardActive = active
+                                syncCoverage()
                             },
                             onIslandMotionChanged = iconFader::setMotionSettings,
                             onMediaControlPopupVisibilityChanged = {
@@ -119,10 +145,21 @@ constructor(
                 }
             }
         )
+        hostView = composeView
         view.addView(composeView)
         iconFader.attach(composeView)
         view.repeatWhenAttached {
-            observeDynamicIslandEnabled(view.context).collect { iconFader.setEnabled(it) }
+            coroutineScope {
+                launch {
+                    observeDynamicIslandEnabled(view.context).collect { iconFader.setEnabled(it) }
+                }
+                launch {
+                    AlaiCapsuleHost.topCapsuleBounds(displayId).collect {
+                        topBounds.set(it)
+                        syncCoverage()
+                    }
+                }
+            }
         }
     }
 }

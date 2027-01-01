@@ -48,8 +48,12 @@ import com.android.systemui.statusbar.featurepods.popups.ui.model.PopupContentMo
 import com.android.systemui.statusbar.featurepods.popups.ui.model.SystemEventKind
 import com.android.systemui.statusbar.notification.interruption.PeekMuteNotificationsSuppressor
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * SystemUI window host driving DynamicBarALL's five-style capsule renderer from
@@ -109,7 +113,8 @@ class AlaiCapsuleHost(
         WindowManager.LayoutParams(
                 0,
                 0,
-                WindowManager.LayoutParams.TYPE_STATUS_BAR_ADDITIONAL,
+                // Stay above TYPE_NOTIFICATION_SHADE so lockscreen status bar icons never paint over the capsule.
+                WindowManager.LayoutParams.TYPE_STATUS_BAR_SUB_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -489,13 +494,21 @@ class AlaiCapsuleHost(
         swipeBounds: ComposeRect?,
         mediaPopupShown: Boolean,
     ) {
+        val displayId = anchorView.display?.displayId ?: context.displayId
+        if (!isKeyguard) {
+            setTopCapsuleBounds(displayId, coverage)
+        }
+        if (active && lastActive != active) {
+            lastActive = active
+            onIslandActiveChanged(true)
+        }
         if (publishedCoverage != coverage) {
             publishedCoverage.set(coverage)
             onIslandBoundsChanged(Rect(coverage))
         }
-        if (lastActive != active) {
+        if (!active && lastActive != active) {
             lastActive = active
-            onIslandActiveChanged(active)
+            onIslandActiveChanged(false)
         }
         onIslandSwipeBoundsChanged?.invoke(swipeBounds, false)
         if (lastMediaPopupShown != mediaPopupShown) {
@@ -607,7 +620,7 @@ class AlaiCapsuleHost(
                 }
                 .create()
         dialog.window?.apply {
-            setType(WindowManager.LayoutParams.TYPE_STATUS_BAR_ADDITIONAL)
+            setType(WindowManager.LayoutParams.TYPE_STATUS_BAR_SUB_PANEL)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
         dialog.setOnDismissListener {
@@ -717,4 +730,18 @@ class AlaiCapsuleHost(
     }
 
     // endregion
+
+    companion object {
+        private val topBoundsByDisplay = ConcurrentHashMap<Int, MutableStateFlow<Rect>>()
+
+        fun topCapsuleBounds(displayId: Int): StateFlow<Rect> =
+            topBoundsByDisplay.getOrPut(displayId) { MutableStateFlow(Rect()) }.asStateFlow()
+
+        private fun setTopCapsuleBounds(displayId: Int, bounds: Rect) {
+            val flow = topBoundsByDisplay.getOrPut(displayId) { MutableStateFlow(Rect()) }
+            if (flow.value != bounds) {
+                flow.value = Rect(bounds)
+            }
+        }
+    }
 }
