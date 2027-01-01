@@ -797,9 +797,21 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         if (rimmed) rim(canvas, box, radius, tint, if (item.media != null) 0.5f else 0.3f, fade) else outline(box, radius)
         val touch = sheet.press.value.coerceIn(0f, 1f) * fade
         if (touch > 0.01f) {
-            border.shader = RadialGradient(touchX, touchY, 120 * dp, 0xFFFFFFFF.toInt().withAlpha(0.6f * touch), 0x00FFFFFF, Shader.TileMode.CLAMP)
+            border.shader = RadialGradient(
+                touchX,
+                touchY,
+                140 * dp,
+                intArrayOf(
+                    0xFFFFFFFF.toInt().withAlpha(0.24f * touch),
+                    0xFFFFFFFF.toInt().withAlpha(0.08f * touch),
+                    0x00FFFFFF,
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP,
+            )
             border.alpha = 255
             canvas.drawPath(edgeLine, border)
+            border.shader = null
         }
         val nativeMediaBg = item.media == null || p.mediaBackground == MEDIA_BG_DEFAULT
         return if (glassy && nativeMediaBg && expanded && !sheet.closing && size > 0.985f && fade > 0.98f) Pane(RectF(box), radius) else null
@@ -906,8 +918,8 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         val box = sheet.box
         val g = glass.value.coerceIn(0f, 1f)
         val body = blend(0xFF050507.toInt(), tint, 0.015f)
-        val top = body.withAlpha(lerp(1f, 0.97f, g) * fade)
-        val bottom = blend(body, tint, 0.05f).withAlpha(lerp(0.97f, 0.6f, g) * fade)
+        val top = body.withAlpha(lerp(1f, 0.96f, g) * fade)
+        val bottom = blend(body, tint, 0.05f).withAlpha(lerp(1f, 0.66f, g) * fade)
         fill.shader = LinearGradient(0f, box.top, 0f, box.bottom, intArrayOf(top, top, bottom), floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP)
         fill.alpha = 255
         canvas.drawPath(shape, fill)
@@ -934,12 +946,24 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         }
         val touch = sheet.press.value.coerceIn(0f, 1f) * strength
         if (touch > 0.01f) {
-            // Taller than wide: light falls on the glass from above the finger.
-            skew.setScale(0.62f, 1.7f)
-            skew.postTranslate(touchX, touchY - 12 * dp)
-            shade.shader = RadialGradient(0f, 0f, 92 * dp, 0xFFFFFFFF.toInt().withAlpha(0.26f * touch), 0x00FFFFFF, Shader.TileMode.CLAMP).apply { setLocalMatrix(skew) }
+            val g = glass.value.coerceIn(0f, 1f)
+            val peak = lerp(0.08f, 0.11f, g) * touch
+            val radius = max(box.width(), box.height()) * 0.65f
+            shade.shader = RadialGradient(
+                touchX,
+                touchY,
+                radius.coerceAtLeast(100 * dp),
+                intArrayOf(
+                    0xFFFFFFFF.toInt().withAlpha(peak),
+                    0xFFFFFFFF.toInt().withAlpha(peak * 0.35f),
+                    0x00FFFFFF,
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP,
+            )
             shade.alpha = 255
             canvas.drawRect(box, shade)
+            shade.shader = null
         }
     }
 
@@ -1215,7 +1239,15 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
                 if (touched == null) return
                 val box = cardRect(p, touched)
                 if (dragged) {
-                    if (!sideways) cardFlung(towardEdge)
+                    val flick = abs(speed) > 300 * dp && sign(speed) == sign(dx)
+                    if (!sideways) {
+                        cardFlung(towardEdge)
+                    } else if (flick || abs(dx) > 28 * dp) {
+                        buzz(HapticFeedbackConstants.CONTEXT_CLICK)
+                        val item = touched.item
+                        collapse()
+                        if (item.kind == Kind.MESSAGE) host.dismiss(item)
+                    }
                     return
                 }
                 val hit = touched.content.actionAt(x - box.left, y - box.top)

@@ -91,6 +91,7 @@ class AlaiCapsuleHost(
     private var eventTransitionChip: PopupChipModel.Shown? = null
     private var orderedIds = ArrayList<String>()
     private val turnById = HashMap<String, Int>()
+    private val knownTransientIds = HashSet<String>()
     private var darkWallpaper: Boolean? = null
     private var touchable: List<Rect>? = null
     private val room = Rect()
@@ -345,13 +346,21 @@ class AlaiCapsuleHost(
         chipById = mapped.associate { (chip, item) -> item.id to chip }
         val activeIds = mapped.mapTo(HashSet()) { it.second.id }
         turnById.keys.retainAll(activeIds)
+        knownTransientIds.retainAll(activeIds)
+        for ((_, item) in mapped) {
+            if (item.kind.transient && knownTransientIds.add(item.id)) {
+                // Newly arrived transient events (charging, notifications, status) surface first,
+                // while subsequent updates keep the user's swiped order.
+                turnById[item.id] = (turnById.values.minOrNull() ?: 0) - 1
+            }
+        }
 
         val sorted =
             mapped
                 .map { it.second }
                 .sortedWith(
-                    compareByDescending<LiveItem> { it.kind.transient }
-                        .thenBy { turnById[it.id] ?: 0 }
+                    compareBy<LiveItem> { turnById[it.id] ?: 0 }
+                        .thenByDescending { it.kind.transient }
                         .thenByDescending { it.kind.rank }
                 )
         orderedIds.clear()
@@ -693,13 +702,17 @@ class AlaiCapsuleHost(
     }
 
     override fun swipe(from: LiveItem, to: LiveItem, forward: Boolean) {
+        val ids = orderedIds.toMutableList()
+        if (ids.size < 2) return
         if (forward) {
-            val nextTurn = (turnById.values.maxOrNull() ?: 0) + 1
-            turnById[from.id] = nextTurn
+            val head = ids.removeAt(0)
+            ids.add(head)
         } else {
-            val prevTurn = (turnById.values.minOrNull() ?: 0) - 1
-            turnById[to.id] = prevTurn
+            val tail = ids.removeAt(ids.lastIndex)
+            ids.add(0, tail)
         }
+        turnById.clear()
+        ids.forEachIndexed { index, id -> turnById[id] = index }
         refresh()
     }
 
