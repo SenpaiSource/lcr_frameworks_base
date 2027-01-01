@@ -522,7 +522,7 @@ class AlaiCapsuleHost(
             val media = (chip.popupContent as? PopupContentModel.Media)?.model
             val pkg = chip.sourcePackageName ?: media?.packageName ?: continue
             val userId = chip.sourceUserId ?: media?.sourceUserId ?: continue
-            if (pkg.isEmpty() || userId < 0) continue
+            if (pkg.isEmpty() || (userId < 0 && userId != UserHandle.USER_ALL)) continue
             val key = "${chip.chipId.value}|$pkg|$userId"
             if (!activeKeys.add(key)) continue
             val targetF = currentView.restingTargetRect(itemById[chip.chipId.value]) ?: continue

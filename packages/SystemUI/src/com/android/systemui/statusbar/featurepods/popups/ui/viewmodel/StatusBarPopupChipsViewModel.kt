@@ -492,11 +492,14 @@ constructor(
         var previousTarget: PopupChipModel.Shown? = null
         for (chip in eventChips(candidateEventChips)) {
             if (chip.chipId == PopupChipId.MediaControl || chip.sourcePackageName == null ||
-                chip.sourceUserId == null || chip.requiresFullIsland ||
-                chip.popupContent.isNotificationPopup || isDismissed(chip)
+                chip.requiresFullIsland || chip.popupContent.isNotificationPopup ||
+                isDismissed(chip)
             ) continue
-            if (chip.isOwnedBy(foreground)) return@derivedStateOf protect(chip)
-            if (previousTarget == null && chip.isOwnedBy(previous)) previousTarget = chip
+            val targetChip =
+                if (chip.sourceUserId == null) chip.copy(sourceUserId = userTracker.userId)
+                else chip
+            if (targetChip.isOwnedBy(foreground)) return@derivedStateOf protect(targetChip)
+            if (previousTarget == null && targetChip.isOwnedBy(previous)) previousTarget = targetChip
         }
         previousTarget?.let(::protect)
     }
