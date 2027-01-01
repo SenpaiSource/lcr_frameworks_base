@@ -17,6 +17,9 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
     /** 0 on the camera, 1 afloat beside the capsule; and the picture on the drop, which comes last. */
     private val drop = Spring(0f, 0.24f, 0.18f).also { springs += it }
     private val picture = Spring(0f, 0.3f, 0f).also { springs += it }
+    /** Soft aurora mist bridging a closing media card into the black companion drop. */
+    private val seamMist = Spring(0f, 0.50f, 0f).also { springs += it }
+    private val seamClip = Path()
     private var second: LiveItem? = null
 
     /** 0 while the text stands at the far end of the capsule, 1 beside the symbol. */
@@ -78,6 +81,7 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
     override fun appear(item: LiveItem) {
         drop.snap(0f)
         picture.snap(0f)
+        seamMist.snap(0f)
         super.appear(item)
         val p = place ?: return
         if (p.bottom || small) return
@@ -94,6 +98,7 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
     override fun vanish() {
         drop.to(0f, 0.16f, 0f)
         picture.to(0f, 0.1f)
+        seamMist.to(0f, 0.18f, 0f)
         super.vanish()
         place?.let { if (!it.bottom) centerX.to(camera(it), 0.2f, 0f) }
     }
@@ -122,6 +127,7 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         val p = place ?: return
         if (p.bottom || small) return super.change(to)
         coming = to
+        seamMist.to(0f, 0.18f, 0f)
         gather(p)
         play(
             0.2f to { shown = coming ?: to; coming = null; part(p) },
@@ -147,6 +153,7 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         tiny.to(0f, 0.2f)
         hint.to(0f)
         ink.to(0f, 0.12f)
+        seamMist.to(0f, 0.16f, 0f)
         // It gathers at once, lingers as a pill and only then closes around the camera.
         play(
             0.03f to { gather(p); width.to(62 * u, 0.2f, 0f) },
@@ -165,6 +172,8 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         sheets.filter { !it.closing }.forEachIndexed { i, sheet -> sheet.close(0f); sheet.size.to(0f, 0.33f + 0.03f * i, 0f) }
         drop.snap(0f)
         picture.snap(0f)
+        val aurora = both && shown?.media != null && p.mediaBackground != MEDIA_BG_NONE
+        seamMist.snap(0f)
         comeBack(
             0.24f to {
                 body.snap(1f)
@@ -173,8 +182,12 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
                 width.snap(SWOLLEN * u)
                 height.snap(SWOLLEN * u)
                 width.to(52 * u, 0.2f, 0f)
+                if (aurora) seamMist.snap(0.78f)
             },
-            0.36f to { part(p) },
+            0.36f to {
+                part(p)
+                if (aurora) seamMist.to(0f, 0.48f, 0f)
+            },
             0.44f to { ink.to(1f, 0.17f) },
             0.6f to { picture.to(if (both) 1f else 0f) },
             0.78f to ::rest,
@@ -230,12 +243,24 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         val r = lerp(end, content.capsuleHeight(p) / 2, t)
         val x = lerp(rect.right - end, camera(p) + content.capsuleHeight(p) + GAP_TO_DROP * u, t)
         val area = RectF(rect).apply { if (other != null) union(x - r, rect.centerY() - r, x + r, rect.centerY() + r) }
+        val mist = if (other != null) seamMist.value.coerceIn(0f, 1f) * fade else 0f
+        if (mist > 0.01f) seamClip.rewind()
         union(canvas, area, p.onDark, fade) { c, more, paint ->
+            val rec = if (mist > 0.01f && more == 0f) seamClip else null
             if (other != null) {
-                if (t < 0.992f) goo(c, rect.right - end, end + more, x, r + more, rect.centerY(), paint)
+                if (t < 0.992f) goo(c, rect.right - end, end + more, x, r + more, rect.centerY(), paint, rec)
                 c.drawCircle(x, rect.centerY(), r + more, paint)
+                rec?.addCircle(x, rect.centerY(), r, Path.Direction.CW)
             }
             c.drawRoundRect(rect.left - more, rect.top - more, rect.right + more, rect.bottom + more, end + more, end + more, paint)
+            rec?.addRoundRect(rect, end, end, Path.Direction.CW)
+        }
+        if (mist > 0.01f && other != null && !seamClip.isEmpty) {
+            canvas.save()
+            canvas.clipPath(seamClip)
+            val junction = lerp(rect.right - end * 0.15f, x, t * 0.35f)
+            drawSeamAurora(canvas, junction, rect.centerY(), content.capsuleHeight(p) * 1.4f, tintOf(item), mist, towardRight = true)
+            canvas.restore()
         }
         val alpha = fade * picture.value.coerceIn(0f, 1f) * ((t - 0.7f) / 0.25f).coerceIn(0f, 1f)
         if (other != null && alpha > 0.01f) (content as HarmonyContent).drawDrop(canvas, other, x, rect.centerY(), r, alpha)
@@ -282,19 +307,21 @@ class HarmonyBarView(context: Context, host: Host) : BarView(context, host) {
         fill.shader = null
         fill.color = GLASS.withAlpha(material(((s - 0.5f) / 0.45f).coerceIn(0f, 1f)) * fade)
         val customMediaBg = sheet.item.media != null && p.mediaBackground != MEDIA_BG_DEFAULT
-        // The mass underneath is this card as long as it is small.
+        // The mass underneath is this card as long as it is small; fade media fills into it before SOLID.
         if (s > SOLID || fade < 0.99f) {
-            if (sheet.item.media != null) {
-                canvas.save()
-                canvas.clipPath(shape)
-                if (customMediaBg) {
-                    drawMediaBackground(canvas, sheet, box, fade)
-                } else {
-                    drawMediaGlassGlow(canvas, sheet, box, fade)
+            canvas.drawPath(shape, fill)
+            if (sheet.item.media != null && p.mediaBackground != MEDIA_BG_NONE) {
+                val bgFade = mediaFade(s, sheet.closing, closeStart = SOLID, closeSpan = 0.30f)
+                if (bgFade > 0.01f) {
+                    canvas.save()
+                    canvas.clipPath(shape)
+                    if (customMediaBg) {
+                        drawMediaBackground(canvas, sheet, box, fade * bgFade)
+                    } else {
+                        drawMediaGlassGlow(canvas, sheet, box, fade * bgFade)
+                    }
+                    canvas.restore()
                 }
-                canvas.restore()
-            } else {
-                canvas.drawPath(shape, fill)
             }
         }
         val clear = ((s - 0.22f) / 0.55f).coerceIn(0f, 1f)

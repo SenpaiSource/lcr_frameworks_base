@@ -967,18 +967,75 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         shade.shader = null
     }
 
+    /** Smoothly fades media card fills into the capsule color while opening or closing. */
+    protected fun mediaFade(s: Float, closing: Boolean, closeStart: Float = 0.08f, closeSpan: Float = 0.58f): Float {
+        val t = if (closing) ((s - closeStart) / closeSpan) else ((s - 0.02f) / 0.28f)
+        val c = t.coerceIn(0f, 1f)
+        return c * c * (3f - 2f * c)
+    }
+
+    /** Soft dual-tone aurora mist along the capsule-to-companion seam while a colored media card settles into black. */
+    protected fun drawSeamAurora(
+        canvas: Canvas,
+        junctionX: Float,
+        centerY: Float,
+        reach: Float,
+        tint: Int,
+        alpha: Float,
+        towardRight: Boolean,
+    ) {
+        if (alpha <= 0.01f || reach <= 1f) return
+        val dir = if (towardRight) 1f else -1f
+        val second = hueShift(tint, 34f)
+        val glow = alpha.coerceIn(0f, 1f)
+        val x1 = junctionX - dir * reach * 0.28f
+        val x2 = junctionX + dir * reach * 0.16f
+        val left = min(x1, x2) - reach
+        val right = max(x1, x2) + reach
+        val top = centerY - reach
+        val bottom = centerY + reach
+        shade.shader = RadialGradient(
+            x1,
+            centerY,
+            reach,
+            intArrayOf(tint.withAlpha(0.42f * glow), tint.withAlpha(0.16f * glow), tint.withAlpha(0f)),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        shade.alpha = 255
+        canvas.drawRect(left, top, right, bottom, shade)
+        shade.shader = RadialGradient(
+            x2,
+            centerY,
+            reach * 0.85f,
+            intArrayOf(second.withAlpha(0.28f * glow), second.withAlpha(0.10f * glow), second.withAlpha(0f)),
+            floatArrayOf(0f, 0.48f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        shade.alpha = 255
+        canvas.drawRect(left, top, right, bottom, shade)
+        shade.shader = null
+    }
+
     /** Black at the top, glass at the bottom. Without a blur behind it the glass stays dark enough to read on. */
     protected open fun drawCardFill(canvas: Canvas, sheet: Sheet, tint: Int, fade: Float) {
         if (sheet.item.media != null) {
             val mode = place?.mediaBackground ?: MEDIA_BG_DEFAULT
-            canvas.save()
-            canvas.clipPath(shape)
-            if (mode == MEDIA_BG_DEFAULT) {
-                drawMediaGlassGlow(canvas, sheet, sheet.box, fade)
-            } else {
-                drawMediaBackground(canvas, sheet, sheet.box, fade)
+            val baseColor = if (place?.bottom == true) 0xFF22222A.toInt() else chip
+            fill.shader = null
+            fill.color = baseColor.withAlpha(fade)
+            canvas.drawPath(shape, fill)
+            val bgFade = if (mode == MEDIA_BG_NONE) 0f else mediaFade(sheet.size.value, sheet.closing, closeStart = 0.12f, closeSpan = 0.52f)
+            if (bgFade > 0.01f) {
+                canvas.save()
+                canvas.clipPath(shape)
+                if (mode == MEDIA_BG_DEFAULT) {
+                    drawMediaGlassGlow(canvas, sheet, sheet.box, fade * bgFade)
+                } else {
+                    drawMediaBackground(canvas, sheet, sheet.box, fade * bgFade)
+                }
+                canvas.restore()
             }
-            canvas.restore()
             return
         }
         val box = sheet.box
@@ -1074,7 +1131,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     }
 
     /** The bridge between two round shapes that are about to part or have just met. */
-    protected fun goo(canvas: Canvas, x1: Float, r1: Float, x2: Float, r2: Float, y: Float, paint: Paint = fill) {
+    protected fun goo(canvas: Canvas, x1: Float, r1: Float, x2: Float, r2: Float, y: Float, paint: Paint = fill, record: Path? = null) {
         val d = abs(x2 - x1)
         if (d <= abs(r1 - r2) || d > r1 + r2 + 9 * dp) return
         val touching = d < r1 + r2
@@ -1094,6 +1151,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         neck.lineTo(bx, y + by)
         neck.cubicTo(bx - h2 * sin(a2), y + by + h2 * cos(a2), ax + h1 * sin(a1), y + ay - h1 * cos(a1), ax, y + ay)
         neck.close()
+        record?.addPath(neck)
         canvas.drawPath(neck, paint)
     }
 

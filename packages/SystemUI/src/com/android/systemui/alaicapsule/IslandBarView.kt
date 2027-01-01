@@ -2,11 +2,15 @@ package com.android.systemui.alaicapsule
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -29,9 +33,12 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
     private val broad = Spring(0f, 0.4f, 0f).also { springs += it }
     /** What still ties the drop to the island: 1 as thick as they are, thinner until it tears. */
     private val tie = Spring(1f, 0.3f, 0f).also { springs += it }
+    /** Soft aurora mist bridging a closing media card into the black companion pill. */
+    private val seamMist = Spring(0f, 0.56f, 0f).also { springs += it }
     private var second: LiveItem? = null
     private var opened: String? = null
     private val home = RectF()
+    private val seamClip = Path()
 
     private val both get() = items.size > 1 && !small && place?.bottom == false
 
@@ -96,6 +103,7 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         second = items.getOrNull(1) ?: second
         swell.to(0f, FALL, 0f)
         broad.to(0f, FALL, 0f)
+        if (!both || expanded) seamMist.to(0f, 0.24f, 0f)
         if (!both || expanded) merge(0.35f)
         super.rest()
         val p = place ?: return
@@ -181,6 +189,7 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
     override fun appear(item: LiveItem) {
         drop.snap(0f)
         tie.snap(1f)
+        seamMist.snap(0f)
         super.appear(item)
         val p = place ?: return
         if (p.bottom || small) return
@@ -191,6 +200,7 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
 
     override fun vanish() {
         merge(0.3f)
+        seamMist.to(0f, 0.2f, 0f)
         super.vanish()
         val p = place ?: return
         if (p.bottom) return
@@ -208,6 +218,7 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         coming = to
         ink.to(0f, 0.12f)
         merge(0.32f)
+        seamMist.to(0f, 0.2f, 0f)
         swell.to(0f, 0.4f, 0f)
         broad.to(0f, 0.4f, 0f)
         centerX.to(camera(p), 0.5f, 0.2f)
@@ -236,6 +247,7 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         hint.to(0f)
         ink.to(0f, 0.18f)
         merge(0.24f)
+        seamMist.to(0f, 0.16f, 0f)
         swell.to(0f, 0.3f, 0f)
         broad.to(0f, 0.3f, 0f)
         push.to(0f, 0.5f, 0f)
@@ -257,11 +269,24 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         centerX.snap(capsuleX(p))
         shown?.let { width.snap(content.capsuleWidth(it, p)) }
         height.snap(content.capsuleHeight(p))
-        comeBack(
-            0.2f to { ink.to(1f, 0.26f) },
-            *split(0.2f, whole = false),
-            1.5f to ::rest,
-        )
+        val aurora = both && shown?.media != null && p.mediaBackground != MEDIA_BG_NONE
+        if (aurora) {
+            seamMist.snap(0f)
+            comeBack(
+                0.16f to { seamMist.to(1f, 0.18f, 0f) },
+                0.2f to { ink.to(1f, 0.26f) },
+                *split(0.2f, whole = false),
+                0.36f to { seamMist.to(0f, 0.54f, 0f) },
+                1.5f to ::rest,
+            )
+        } else {
+            seamMist.snap(0f)
+            comeBack(
+                0.2f to { ink.to(1f, 0.26f) },
+                *split(0.2f, whole = false),
+                1.5f to ::rest,
+            )
+        }
     }
 
     // endregion
@@ -300,12 +325,25 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
 
     /**
      * A bar, [half] as thick as its half, between two round ends centred at [x1] and [x2], flowing
-     * into them in curves that are as wide as there is room for.
+     * into them in curves that are as wide as there is room for. Traces the exact outer end arcs so
+     * no sharp wedge ever cuts inside a tinted pill.
      */
-    private fun bridge(c: Canvas, x1: Float, r1: Float, x2: Float, r2: Float, y: Float, half: Float, paint: android.graphics.Paint) {
+    private fun bridge(
+        c: Canvas,
+        x1: Float,
+        r1: Float,
+        x2: Float,
+        r2: Float,
+        y: Float,
+        half: Float,
+        paint: android.graphics.Paint,
+        record: Path? = null,
+        overlapCaps: Boolean = true,
+    ) {
         if (x2 <= x1) return
         /** How far from the middle of an end of radius [r] a curve of radius [f] touches the bar. */
         fun reach(r: Float, f: Float) = sqrt(max(0f, (r + f) * (r + f) - (half + f) * (half + f)))
+        if (half < min(r1, r2) && reach(r1, 0f) + reach(r2, 0f) >= x2 - x1) return
         var low = 0f
         var high = 14 * pt
         if (reach(r1, high) + reach(r2, high) > x2 - x1) repeat(12) {
@@ -320,14 +358,29 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         val below = y + half + f
         val above = y - half - f
         span.rewind()
-        span.moveTo(x1, y)
-        // Along the underside from the island to the drop, and back over the top.
-        span.arcTo(a - f, below - f, a + f, below + f, 180 + lean1, 90 - lean1, false)
-        span.arcTo(b - f, below - f, b + f, below + f, 270f, 90 - lean2, false)
-        span.lineTo(x2, y)
-        span.arcTo(b - f, above - f, b + f, above + f, lean2, 90 - lean2, false)
-        span.arcTo(a - f, above - f, a + f, above + f, 90f, 90 - lean1, false)
+        if (overlapCaps) {
+            span.moveTo(x1, y)
+            // Along the underside from the island to the drop, and back over the top.
+            span.arcTo(a - f, below - f, a + f, below + f, 180 + lean1, 90 - lean1, false)
+            span.arcTo(b - f, below - f, b + f, below + f, 270f, 90 - lean2, false)
+            span.lineTo(x2, y)
+            span.arcTo(b - f, above - f, b + f, above + f, lean2, 90 - lean2, false)
+            span.arcTo(a - f, above - f, a + f, above + f, 90f, 90 - lean1, false)
+        } else {
+            val l1Rad = Math.toRadians(lean1.toDouble())
+            val t1x = x1 + r1 * cos(l1Rad).toFloat()
+            val t1y = r1 * sin(l1Rad).toFloat()
+            span.moveTo(t1x, y + t1y)
+            // Trace the exact outer end arcs so no sharp wedge ever cuts inside a tinted pill.
+            span.arcTo(a - f, below - f, a + f, below + f, 180 + lean1, 90 - lean1, false)
+            span.arcTo(b - f, below - f, b + f, below + f, 270f, 90 - lean2, false)
+            span.arcTo(x2 - r2, y - r2, x2 + r2, y + r2, 180f - lean2, 2f * lean2, false)
+            span.arcTo(b - f, above - f, b + f, above + f, lean2, 90 - lean2, false)
+            span.arcTo(a - f, above - f, a + f, above + f, 90f, 90 - lean1, false)
+            span.arcTo(x1 - r1, y - r1, x1 + r1, y + r1, -lean1, 2f * lean1, false)
+        }
         span.close()
+        record?.op(span, Path.Op.UNION)
         c.drawPath(span, paint)
     }
 
@@ -350,14 +403,35 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
         val oval = dropRect(p).apply {
             offsetTo(rect.right - width() + (GAP_TO_DROP + DROP) * pt * t, top)
             inset(0f, (height() - h) / 2)
+            if (card != null && card.closing) offsetTo(left, rect.centerY() - height() / 2f)
         }
-        // The card brings its own shape along.
-        if (card == null || other != null) union(canvas, RectF(rect).apply { if (other != null) union(oval) }, p.onDark && card == null, fade) { c, more, paint ->
-            if (other != null) {
-                if (tie.value > TORN) bridge(c, rect.right - end, end + more, oval.left + h / 2, h / 2 + more, oval.centerY(), h / 2 * min(tie.value, 1f) + more, paint)
-                pill(c, oval, more, paint)
+        val cardBgFade =
+            if (card != null && card.closing && card.item.media != null && p.mediaBackground != MEDIA_BG_NONE) {
+                mediaFade(card.size.value.coerceAtLeast(0f), closing = true)
+            } else {
+                0f
             }
-            if (card == null) pill(c, rect, more, paint)
+        val drawRectInUnion = card == null || (card.closing && other != null && cardBgFade < 0.02f)
+        val drawOutline = p.onDark && (card == null || (card.closing && other != null && cardBgFade < 0.02f))
+        val mist = if (other != null) seamMist.value.coerceIn(0f, 1f) * fade else 0f
+        if (mist > 0.01f) seamClip.rewind()
+        // The card brings its own shape along until its fill has dissolved into chip black.
+        if (card == null || other != null) union(canvas, RectF(rect).apply { if (other != null) union(oval) }, drawOutline, fade) { c, more, paint ->
+            val rec = if (mist > 0.01f && more == 0f) seamClip else null
+            rec?.addRoundRect(rect, end, end, Path.Direction.CW)
+            if (other != null) {
+                if (tie.value > TORN) bridge(c, rect.right - end, end + more, oval.left + h / 2, h / 2 + more, oval.centerY(), h / 2 * min(tie.value, 1f) + more, paint, rec, overlapCaps = drawRectInUnion)
+                pill(c, oval, more, paint)
+                rec?.addRoundRect(oval, oval.height() / 2f, oval.height() / 2f, Path.Direction.CW)
+            }
+            if (drawRectInUnion) pill(c, rect, more, paint)
+        }
+        if (mist > 0.01f && other != null && !seamClip.isEmpty) {
+            canvas.save()
+            canvas.clipPath(seamClip)
+            val junction = lerp(rect.right - end * 0.18f, oval.left + h * 0.12f, t.coerceIn(0f, 1f) * 0.55f)
+            drawSeamAurora(canvas, junction, oval.centerY(), h * 1.45f, tintOf(item), mist, towardRight = true)
+            canvas.restore()
         }
         val alone = fade * ((t - 0.5f) / 0.4f).coerceIn(0f, 1f)
         if (other != null && alone > 0.01f) (content as IslandContent).drawMinimal(canvas, other, oval, alone)
@@ -379,33 +453,55 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
     override fun drawSheet(canvas: Canvas, p: BarPlace, sheet: Sheet, fade: Float): Pane? {
         if (p.bottom) return super.drawSheet(canvas, p, sheet, fade)
         val s = sheet.size.value
+        // Prevent negative close-spring bounce from shrinking the card below the companion circle.
+        val boxS = if (sheet.closing) s.coerceAtLeast(0f) else s
         val from = home(p)
         val full = cardWidth(p)
-        val w = lerp(from.width(), full, s)
-        val h = lerp(from.height(), sheet.tall.value, s)
-        val x = lerp(from.centerX(), p.screenWidth / 2f, s)
-        val top = lerp(from.top, sheet.top.value, s)
+        val w = lerp(from.width(), full, boxS)
+        val h = lerp(from.height(), sheet.tall.value, boxS)
+        val x = lerp(from.centerX(), p.screenWidth / 2f, boxS)
+        val top = lerp(from.top, sheet.top.value, boxS)
         val box = sheet.box.apply { set(x - w / 2, top, x + w / 2, top + h) }
         val squeeze = 0.01f * sheet.press.value
         box.inset(box.width() * squeeze, box.height() * squeeze)
-        val radius = min(lerp(from.height() / 2, corner * pt, s.coerceIn(0f, 1f)), box.height() / 2)
+        val radius = min(lerp(from.height() / 2, corner * pt, boxS.coerceIn(0f, 1f)), box.height() / 2)
         shape.rewind()
         shape.addSmoothRect(box, radius)
         fill.shader = null
         fill.color = chip.withAlpha(fade)
         canvas.drawPath(shape, fill)
-        if (sheet.item.media != null) {
+        val bgFade =
+            if (sheet.item.media != null && p.mediaBackground != MEDIA_BG_NONE) {
+                mediaFade(boxS, sheet.closing)
+            } else {
+                0f
+            }
+        val hasBridge = sheet.closing && second != null && drop.value > 0.01f
+        if (bgFade > 0.01f) {
             canvas.save()
             canvas.clipPath(shape)
             if (p.mediaBackground == MEDIA_BG_DEFAULT) {
-                drawMediaGlassGlow(canvas, sheet, box, fade)
+                drawMediaGlassGlow(canvas, sheet, box, fade * bgFade)
             } else {
-                drawMediaBackground(canvas, sheet, box, fade)
+                drawMediaBackground(canvas, sheet, box, fade * bgFade)
+            }
+            if (hasBridge) {
+                // Feather the trailing edge to chip black so a colored card never cuts sharply into the neck.
+                val edge = min(box.height() * 1.4f, box.width() * 0.55f)
+                shade.shader = LinearGradient(
+                    box.right - edge, 0f, box.right, 0f,
+                    intArrayOf(chip.withAlpha(0f), chip.withAlpha(0.72f * fade), chip.withAlpha(fade)),
+                    floatArrayOf(0f, 0.62f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                shade.alpha = 255
+                canvas.drawRect(box.right - edge, box.top, box.right, box.bottom, shade)
+                shade.shader = null
             }
             canvas.restore()
         }
         // Out of focus and faint at first, in place and sharp a little before the shape is.
-        val clear = ((s - 0.12f) / 0.8f).coerceIn(0f, 1f)
+        val clear = ((boxS - 0.12f) / 0.8f).coerceIn(0f, 1f)
         if (clear > 0.01f) {
             canvas.save()
             canvas.clipPath(shape)
@@ -416,7 +512,7 @@ class IslandBarView(context: Context, host: Host) : BarView(context, host) {
             }
             canvas.restore()
         }
-        if (p.onDark) {
+        if (p.onDark && !(hasBridge && bgFade < 0.02f)) {
             outline(box, radius)
             border.shader = null
             border.color = 0xFF7A7A7A.toInt().withAlpha(0.3f * fade)

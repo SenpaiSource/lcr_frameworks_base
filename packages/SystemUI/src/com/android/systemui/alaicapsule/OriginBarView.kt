@@ -2,6 +2,7 @@ package com.android.systemui.alaicapsule
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Path
 import android.graphics.RectF
 import kotlin.math.max
 import kotlin.math.min
@@ -19,6 +20,9 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
 
     /** 0 inside the capsule, 1 afloat beside it. */
     private val drop = Spring(0f, 0.3f, 0.20f).also { springs += it }
+    /** Soft aurora mist bridging a closing media card into the black companion drop. */
+    private val seamMist = Spring(0f, 0.50f, 0f).also { springs += it }
+    private val seamClip = Path()
     private var second: LiveItem? = null
     private var opened: String? = null
 
@@ -71,12 +75,14 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
 
     override fun appear(item: LiveItem) {
         drop.snap(0f)
+        seamMist.snap(0f)
         super.appear(item)
         place?.let { if (!it.bottom && !small) centerX.snap(capsuleX(it)) }
     }
 
     override fun vanish() {
         drop.to(0f, 0.2f, 0f)
+        seamMist.to(0f, 0.18f, 0f)
         super.vanish()
         place?.let { if (!it.bottom) centerX.to(camera(it), 0.34f, 0f) }
     }
@@ -103,6 +109,7 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         val p = place ?: return
         if (p.bottom || small) return super.change(to)
         coming = to
+        seamMist.to(0f, 0.18f, 0f)
         gather(p)
         play(
             0.27f to { shown = coming ?: to; coming = null; part(p) },
@@ -126,6 +133,7 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         arrange(snap = true)
         tiny.to(0f, 0.2f)
         hint.to(0f)
+        seamMist.to(0f, 0.16f, 0f)
         gather(p)
         play(wait to { body.snap(0f) })
     }
@@ -137,6 +145,8 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         notifyAutoPopupDismissed()
         for (sheet in sheets) if (!sheet.closing) sheet.apply { close(0f); size.to(0f, 0.27f, 0f) }
         drop.snap(0f)
+        val aurora = both && shown?.media != null && p.mediaBackground != MEDIA_BG_NONE
+        seamMist.snap(0f)
         comeBack(
             0.25f to {
                 body.snap(1f)
@@ -144,8 +154,12 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
                 centerX.snap(camera(p))
                 width.snap(COMPACT * dp)
                 height.snap(content.capsuleHeight(p))
+                if (aurora) seamMist.snap(0.78f)
             },
-            0.33f to { part(p) },
+            0.33f to {
+                part(p)
+                if (aurora) seamMist.to(0f, 0.48f, 0f)
+            },
             0.38f to { ink.to(1f, 0.17f) },
             0.52f to ::rest,
         )
@@ -162,14 +176,26 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         val end = rect.height() / 2
         val x = lerp(rect.left + r, rect.left - GAP_TO_DROP * dp - r, t)
         val around = RectF(x - r, rect.centerY() - r, x + r, rect.centerY() + r)
+        val mist = if (other != null) seamMist.value.coerceIn(0f, 1f) * fade else 0f
+        if (mist > 0.01f) seamClip.rewind()
         union(canvas, RectF(rect).apply { if (other != null) union(around) }, p.onDark, fade) { c, more, paint ->
+            val rec = if (mist > 0.01f && more == 0f) seamClip else null
             if (other != null) {
-                if (t < 0.97f) goo(c, x, r * 0.98f + more, rect.left + end, end + more, rect.centerY(), paint)
+                if (t < 0.97f) goo(c, x, r * 0.98f + more, rect.left + end, end + more, rect.centerY(), paint, rec)
                 c.drawCircle(x, rect.centerY(), r + more, paint)
+                rec?.addCircle(x, rect.centerY(), r, Path.Direction.CW)
             }
             shape.rewind()
             shape.addSmoothRect(RectF(rect).apply { inset(-more, -more) }, end + more)
             c.drawPath(shape, paint)
+            rec?.addPath(shape)
+        }
+        if (mist > 0.01f && other != null && !seamClip.isEmpty) {
+            canvas.save()
+            canvas.clipPath(seamClip)
+            val junction = lerp(rect.left + end * 0.15f, x, t.coerceIn(0f, 1f) * 0.35f)
+            drawSeamAurora(canvas, junction, rect.centerY(), rect.height() * 1.4f, tintOf(item), mist, towardRight = false)
+            canvas.restore()
         }
         if (other != null) {
             val alpha = written * ((t - 0.45f) / 0.45f).coerceIn(0f, 1f)
@@ -218,12 +244,15 @@ class OriginBarView(context: Context, host: Host) : BarView(context, host) {
         canvas.save()
         canvas.clipPath(shape)
         val own = sheet.content as OriginContent
-        if (!drawMediaBackground(canvas, sheet, box, fade)) {
-            if (item.media != null && !p.glow) {
-                drawMediaGlassGlow(canvas, sheet, box, fade)
-            } else {
-                drawLights(canvas, sheet, fade * ((size - 0.4f) / 0.6f).coerceIn(0f, 1f))
+        val bgFade = mediaFade(size, sheet.closing, closeStart = 0.14f, closeSpan = 0.54f)
+        if (item.media != null && p.mediaBackground != MEDIA_BG_DEFAULT) {
+            if (p.mediaBackground != MEDIA_BG_NONE && bgFade > 0.01f) {
+                drawMediaBackground(canvas, sheet, box, fade * bgFade)
             }
+        } else if (item.media != null && !p.glow) {
+            if (bgFade > 0.01f) drawMediaGlassGlow(canvas, sheet, box, fade * bgFade)
+        } else {
+            drawLights(canvas, sheet, fade * ((size - 0.4f) / 0.6f).coerceIn(0f, 1f))
         }
         val clear = ((size - 0.72f) / 0.24f).coerceIn(0f, 1f)
         if (clear > 0.01f) {
