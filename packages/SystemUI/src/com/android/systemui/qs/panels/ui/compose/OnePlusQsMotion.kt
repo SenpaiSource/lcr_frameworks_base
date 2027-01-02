@@ -17,6 +17,7 @@
 package com.android.systemui.qs.panels.ui.compose
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.pager.PagerState
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,9 +42,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.android.systemui.qs.AlaiQsMotion
 import com.android.systemui.qs.LunarisQsMotion
+import com.android.systemui.util.InteractionBoost
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.asin
@@ -50,13 +55,17 @@ import kotlin.math.pow
 import kotlin.math.sign
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val HALF_PI = (PI * 0.5).toFloat()
 private const val LAYER_GAP_RATIO = 0.2f
 private const val LAYER_GAP_DECAY = 0.9
 private const val MAX_LAYERED_ROWS = 12
+private const val MAX_ALAI_ROWS = 10
 private const val MAX_SHADE_OVERSCROLL_DRAG_DP = 340f
 private const val MAX_SHADE_OVERSCROLL_VISUAL_DP = 40f
 private const val MAX_SCROLL_OVERSCROLL_DRAG_DP = 280f
@@ -65,15 +74,13 @@ private const val MAX_PAGER_OVERSCROLL_DRAG_DP = 260f
 private const val MAX_PAGER_OVERSCROLL_VISUAL_DP = 38f
 private const val OVERSCROLL_REBOUND_DAMPING = 0.78f
 private const val OVERSCROLL_REBOUND_STIFFNESS = 320f
-private const val ENTRANCE_SETTLE_DAMPING = 0.72f
-private const val ENTRANCE_SETTLE_STIFFNESS = 380f
-private const val ENTRANCE_BASE_PULL_DP = 48f
-private const val ENTRANCE_SETTLE_OVERSHOOT_DP = 28f
 private const val VELOCITY_UNIT_PX_PER_SEC = 6666f
 private const val MAX_VELOCITY_PX_PER_SEC = 20000f
 
 internal val LocalOnePlusQsVerticalPagerEdges =
     staticCompositionLocalOf<(() -> Pair<Boolean, Boolean>)?> { null }
+
+internal val LocalAlaiQsHeaderMotion = staticCompositionLocalOf<OnePlusQsPanelMotion?> { null }
 
 internal object OnePlusQsPhysics {
     private val GAP_FACTORS =
@@ -120,150 +127,328 @@ internal object OnePlusQsPhysics {
             }
         return baseOffsetPx * gapFactorForRow(effectiveRow)
     }
-
-    fun entranceAlpha(expansion: Float, row: Int, totalRows: Int): Float {
-        val clamped = expansion.coerceIn(0f, 1f)
-        val depth = (row.coerceAtLeast(0).toFloat() / totalRows.coerceAtLeast(1)).coerceIn(0f, 1f)
-        val delay = 0.02f + 0.08f * depth
-        return smoothStep((clamped - delay) / 0.48f)
-    }
-
-    fun entranceScale(expansion: Float, row: Int, totalRows: Int): Float {
-        val clamped = expansion.coerceIn(0f, 1.06f)
-        val depth = (row.coerceAtLeast(0).toFloat() / totalRows.coerceAtLeast(1)).coerceIn(0f, 1f)
-        val localProgress = ((clamped - 0.03f * depth) / (1f - 0.03f * depth)).coerceIn(0f, 1.05f)
-        val remaining = 1f - localProgress
-        return (1f - 0.045f * remaining * abs(remaining)).coerceIn(0.93f, 1.012f)
-    }
-
-    fun entranceRelativeRowOffsetDp(
-        rawExpansion: Float,
-        settleOvershoot: Float,
-        row: Int,
-        totalRows: Int,
-    ): Float {
-        val clamped = rawExpansion.coerceIn(0f, 1f)
-        val remaining = 1f - clamped
-        val basePull = -ENTRANCE_BASE_PULL_DP * remaining.pow(1.65f)
-        val incrementalPull = basePull * (gapFactorForRow(row.coerceAtLeast(0)) - 1f)
-        val settleOffset =
-            if (abs(settleOvershoot) > 0.0005f) {
-                settleOvershoot *
-                    ENTRANCE_SETTLE_OVERSHOOT_DP *
-                    gapFactorForRow(row.coerceAtLeast(0).coerceAtMost(totalRows.coerceAtLeast(1)))
-            } else 0f
-        return incrementalPull + settleOffset
-    }
-
-    private fun smoothStep(value: Float): Float {
-        val t = value.coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
-    }
 }
 
+private class AlaiQsRowState(initial: Float, rowIndex: Int) {
+    val startScale = AlaiQsMotion.secondStartScale(rowIndex)
+    val alpha = Animatable(initial, AlaiQsMotion.ALPHA_MIN_CHANGE)
+    val scale = Animatable(if (initial >= 1f) 1f else startScale, AlaiQsMotion.VISIBILITY_THRESHOLD)
+    val offset = Animatable(initial, AlaiQsMotion.VISIBILITY_THRESHOLD)
+    var delaying by mutableStateOf(false)
+
+    val isRunning: Boolean
+        get() = delaying || alpha.isRunning || scale.isRunning || offset.isRunning
+}
+
+/**
+ * Drives Alai opening/closing spring animations for QS elements and header items when MIUI QS
+ * animation is disabled. Also preserves overflow state for spring overshoot.
+ */
 @Stable
 internal class OnePlusQsPanelMotion(
     private val rawExpansion: () -> Float,
-    private val settleOffsetProvider: () -> Float,
+    private val swipingProvider: () -> Boolean,
+    private val visibleProvider: () -> Boolean,
+    private val resetSequenceProvider: () -> Int,
+    initialExpanded: Boolean,
 ) {
+    private val initial = if (initialExpanded) 1f else 0f
+    internal val firstAlpha = Animatable(initial, AlaiQsMotion.ALPHA_MIN_CHANGE)
+    internal val firstScale =
+        Animatable(
+            if (initialExpanded) 1f else AlaiQsMotion.FIRST_START_SCALE,
+            AlaiQsMotion.VISIBILITY_THRESHOLD,
+        )
+    private val rows = Array(MAX_ALAI_ROWS) { index -> AlaiQsRowState(initial, index) }
+    private var snapJob: Job? = null
+    private var firstAnimJob: Job? = null
+    private var secondAnimJob: Job? = null
+    private var firstTargetVisible by mutableStateOf(initialExpanded)
+    private var secondTargetVisible by mutableStateOf(initialExpanded)
+
     val expansion: Float
         get() = rawExpansion()
 
-    val settleOvershoot: Float
-        get() = settleOffsetProvider()
+    val swiping: Boolean
+        get() = swipingProvider()
 
-    val isSettling: Boolean by derivedStateOf { abs(settleOffsetProvider()) > 0.002f }
+    val visible: Boolean
+        get() = visibleProvider()
+
+    val resetSequence: Int
+        get() = resetSequenceProvider()
+
+    val isSettling: Boolean by derivedStateOf {
+        firstAlpha.isRunning || firstScale.isRunning || rows.any { it.isRunning }
+    }
+
+    private fun closeAlphaCap(): Float {
+        val e = AlaiQsMotion.clamp(expansion)
+        return AlaiQsMotion.smoothStep((e - 0.04f) / 0.42f)
+    }
+
+    fun firstAlphaValue(): Float {
+        val base = AlaiQsMotion.clamp(firstAlpha.value)
+        return if (!firstTargetVisible) minOf(base, closeAlphaCap()) else base
+    }
+
+    fun firstScaleValue(): Float = firstScale.value.coerceIn(0.4f, 1.15f)
+
+    fun rowAlphaValue(row: Int): Float {
+        val base = AlaiQsMotion.clamp(rowAt(row).alpha.value)
+        return if (!secondTargetVisible) minOf(base, closeAlphaCap()) else base
+    }
+
+    fun rowScaleValue(row: Int): Float = rowAt(row).scale.value.coerceIn(0.4f, 1.15f)
+
+    fun rowOffsetProgress(row: Int): Float = rowAt(row).offset.value
+
+    private fun rowAt(row: Int): AlaiQsRowState = rows[row.coerceIn(0, MAX_ALAI_ROWS - 1)]
+
+    fun snapAll(scope: CoroutineScope, show: Boolean) {
+        snapJob?.cancel()
+        firstAnimJob?.cancel()
+        secondAnimJob?.cancel()
+        firstAnimJob = null
+        secondAnimJob = null
+        firstTargetVisible = show
+        secondTargetVisible = show
+        val targetAlpha = if (show) 1f else 0f
+        val targetFirstScale = if (show) 1f else AlaiQsMotion.FIRST_START_SCALE
+        snapJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                launch(start = CoroutineStart.UNDISPATCHED) { firstAlpha.snapTo(targetAlpha) }
+                launch(start = CoroutineStart.UNDISPATCHED) { firstScale.snapTo(targetFirstScale) }
+                for (i in rows.indices) {
+                    val r = rows[i]
+                    r.delaying = false
+                    launch(start = CoroutineStart.UNDISPATCHED) { r.alpha.snapTo(targetAlpha) }
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        r.scale.snapTo(if (show) 1f else r.startScale)
+                    }
+                    launch(start = CoroutineStart.UNDISPATCHED) { r.offset.snapTo(targetAlpha) }
+                }
+            }
+    }
+
+    fun animateFirstElement(scope: CoroutineScope, show: Boolean, velocityPx: Float = 0f) {
+        if (firstTargetVisible == show && (firstAlpha.isRunning || firstScale.isRunning)) return
+        snapJob?.cancel()
+        firstTargetVisible = show
+        firstAnimJob?.cancel()
+        val velFactor = AlaiQsMotion.mapVelocityToSpringS(velocityPx)
+        val alphaSpec =
+            AlaiQsMotion.firstAlphaSpring(show, velocityPx).toSpec(AlaiQsMotion.ALPHA_MIN_CHANGE)
+        val scaleSpec =
+            AlaiQsMotion.firstScaleSpring(show, velocityPx)
+                .toSpec(AlaiQsMotion.VISIBILITY_THRESHOLD)
+        val scaleVel = if (show && !firstScale.isRunning) 0.55f * velFactor else 0f
+        firstAnimJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    firstAlpha.animateTo(if (show) 1f else 0f, alphaSpec)
+                }
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    firstScale.animateTo(
+                        if (show) 1f else AlaiQsMotion.FIRST_START_SCALE,
+                        scaleSpec,
+                        initialVelocity = scaleVel,
+                    )
+                }
+            }
+    }
+
+    fun animateSecondElements(scope: CoroutineScope, show: Boolean, velocityPx: Float = 0f) {
+        val anyRunning = rows.any { it.isRunning }
+        if (secondTargetVisible == show && anyRunning) return
+        snapJob?.cancel()
+        val skipDelay = !show || anyRunning
+        secondTargetVisible = show
+        secondAnimJob?.cancel()
+        val velFactor = AlaiQsMotion.mapVelocityToSpringS(velocityPx)
+        val alphaSpec =
+            AlaiQsMotion.secondAlphaSpring(show, velocityPx).toSpec(AlaiQsMotion.ALPHA_MIN_CHANGE)
+        val targetAlpha = if (show) 1f else 0f
+        secondAnimJob =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                for (i in rows.indices) {
+                    val r = rows[i]
+                    val scaleSpec =
+                        AlaiQsMotion.secondScaleSpring(i, show, velocityPx)
+                            .toSpec(AlaiQsMotion.VISIBILITY_THRESHOLD)
+                    val offsetSpec =
+                        AlaiQsMotion.secondOffsetYSpring(i, show, velocityPx)
+                            .toSpec(AlaiQsMotion.VISIBILITY_THRESHOLD)
+                    val scaleVel = if (show && !r.scale.isRunning) 0.55f * velFactor else 0f
+                    val offsetVel = if (show && !r.offset.isRunning) 1.6f * velFactor else 0f
+                    val delayMs = if (skipDelay) 0L else AlaiQsMotion.secondShowDelayMs(i)
+                    if (delayMs > 0L) {
+                        r.delaying = true
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            try {
+                                delay(delayMs)
+                            } finally {
+                                r.delaying = false
+                            }
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                r.alpha.animateTo(targetAlpha, alphaSpec)
+                            }
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                r.scale.animateTo(
+                                    if (show) 1f else r.startScale,
+                                    scaleSpec,
+                                    initialVelocity = scaleVel,
+                                )
+                            }
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                r.offset.animateTo(
+                                    targetAlpha,
+                                    offsetSpec,
+                                    initialVelocity = offsetVel,
+                                )
+                            }
+                        }
+                    } else {
+                        r.delaying = false
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            r.alpha.animateTo(targetAlpha, alphaSpec)
+                        }
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            r.scale.animateTo(
+                                if (show) 1f else r.startScale,
+                                scaleSpec,
+                                initialVelocity = scaleVel,
+                            )
+                        }
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            r.offset.animateTo(
+                                targetAlpha,
+                                offsetSpec,
+                                initialVelocity = offsetVel,
+                            )
+                        }
+                    }
+                }
+            }
+    }
 }
+
+private fun AlaiQsMotion.SpringParameters.toSpec(threshold: Float): SpringSpec<Float> =
+    spring(dampingRatio = dampingRatio, stiffness = stiffness, visibilityThreshold = threshold)
+
+private data class AlaiQsMotionInput(
+    val expansion: Float,
+    val visible: Boolean,
+    val swiping: Boolean,
+    val resetSequence: Int,
+)
 
 @Composable
 internal fun rememberOnePlusQsPanelMotion(
     expansion: () -> Float,
-    isTracking: () -> Boolean,
+    isTracking: () -> Boolean = { false },
     visible: () -> Boolean,
+    swiping: () -> Boolean = { false },
+    resetSequence: () -> Int = { 0 },
 ): OnePlusQsPanelMotion {
     val currentExpansion by rememberUpdatedState(expansion)
-    val currentTracking by rememberUpdatedState(isTracking)
     val currentVisible by rememberUpdatedState(visible)
-    var settleOffset by remember { mutableFloatStateOf(0f) }
-    val settleAnim = remember { Animatable(0f) }
+    val currentSwiping by rememberUpdatedState(swiping)
+    val currentResetSequence by rememberUpdatedState(resetSequence)
+    val view = LocalView.current
+    val motion =
+        remember(view) {
+            val initExp = currentExpansion().coerceIn(0f, 1f)
+            OnePlusQsPanelMotion(
+                rawExpansion = { currentExpansion() },
+                swipingProvider = { currentSwiping() },
+                visibleProvider = { currentVisible() },
+                resetSequenceProvider = { currentResetSequence() },
+                initialExpanded = initExp >= 0.999f || currentSwiping(),
+            )
+        }
 
-    LaunchedEffect(settleAnim) {
-        var lastValue = currentExpansion().coerceIn(0f, 1f)
-        var lastTimeNs = System.nanoTime()
-        var estimatedVelocity = 0f
-        var settleJob: Job? = null
-
-        snapshotFlow {
-            val targetBits = currentExpansion().coerceIn(0f, 1f).toRawBits().toLong() and 0xFFFFFFFFL
-            val trackingBit = if (currentTracking()) 2L else 0L
-            val visibleBit = if (currentVisible()) 1L else 0L
-            (targetBits shl 2) or trackingBit or visibleBit
-        }.collect { packed ->
-            val target = Float.fromBits((packed ushr 2).toInt())
-            val tracking = (packed and 2L) != 0L
-            val isVisible = (packed and 1L) != 0L
-            val nowNs = System.nanoTime()
-            val dtSec = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0.001f, 0.1f)
-            val delta = target - lastValue
-            if (abs(delta) > 0.0001f) {
-                val instantVel = (delta / dtSec).coerceIn(-8f, 8f)
-                estimatedVelocity = estimatedVelocity * 0.4f + instantVel * 0.6f
-            }
-            val justArrivedOpen = target >= 0.999f && lastValue < 0.999f && isVisible
-            lastValue = target
-            lastTimeNs = nowNs
-
-            when {
-                !isVisible || target <= 0.001f -> {
-                    settleJob?.cancel()
-                    settleJob = null
-                    estimatedVelocity = 0f
-                    settleOffset = 0f
-                }
-                tracking -> {
-                    settleJob?.cancel()
-                    settleJob = null
-                    settleOffset = 0f
-                }
-                justArrivedOpen && estimatedVelocity > 0.35f -> {
-                    val launchVel = (estimatedVelocity * 0.22f).coerceIn(0.18f, 0.95f)
-                    estimatedVelocity = 0f
-                    settleJob?.cancel()
-                    settleJob =
-                        launch {
-                            settleAnim.snapTo(0f)
-                            settleAnim.animateTo(
-                                targetValue = 0f,
-                                animationSpec =
-                                    spring(
-                                        dampingRatio = ENTRANCE_SETTLE_DAMPING,
-                                        stiffness = ENTRANCE_SETTLE_STIFFNESS,
-                                        visibilityThreshold = 0.001f,
-                                    ),
-                                initialVelocity = launchVel,
-                            ) {
-                                settleOffset = value
-                            }
-                            settleOffset = 0f
-                        }
-                }
-                target < 0.995f -> {
-                    if (settleJob?.isActive == true) {
-                        settleJob?.cancel()
-                        settleJob = null
-                        settleOffset = 0f
+    LaunchedEffect(motion) {
+        snapshotFlow { motion.isSettling }
+            .collectLatest { settling ->
+                if (settling) {
+                    while (true) {
+                        InteractionBoost.request(650)
+                        delay(450L)
                     }
                 }
             }
+    }
+    LaunchedEffect(motion) {
+        val visibilityState = AlaiQsMotion.QsVisibilityState()
+        val initExp = motion.expansion.coerceIn(0f, 1f)
+        if (initExp >= 0.999f || motion.swiping) {
+            visibilityState.update(1f, true, motion.swiping, 0f)
+        }
+        var lastExp = initExp
+        var lastTimeNs = System.nanoTime()
+        var lastResetSeq = motion.resetSequence
+        var estimatedVelPx = 0f
+
+        snapshotFlow {
+            AlaiQsMotionInput(
+                expansion = motion.expansion.coerceIn(0f, 1f),
+                visible = motion.visible,
+                swiping = motion.swiping,
+                resetSequence = motion.resetSequence,
+            )
+        }.collect { input ->
+            val nowNs = System.nanoTime()
+            val dtSec = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0.004f, 0.1f)
+            val delta = input.expansion - lastExp
+            if (abs(delta) > 0.0001f) {
+                val height =
+                    maxOf(view.height, view.resources.displayMetrics.heightPixels).toFloat()
+                val instantVel = ((delta / dtSec) * height).coerceIn(-20000f, 20000f)
+                estimatedVelPx = estimatedVelPx * 0.4f + instantVel * 0.6f
+            }
+            lastExp = input.expansion
+            lastTimeNs = nowNs
+
+            if (input.resetSequence != lastResetSeq) {
+                lastResetSeq = input.resetSequence
+                visibilityState.reset()
+                estimatedVelPx = 0f
+                if (!input.swiping) {
+                    motion.snapAll(this, show = false)
+                }
+            }
+
+            if (input.swiping) {
+                visibilityState.update(1f, true, true, 0f)
+                motion.snapAll(this, show = true)
+                return@collect
+            }
+
+            if (!input.visible || input.expansion <= 0.001f) {
+                visibilityState.reset()
+                estimatedVelPx = 0f
+                motion.snapAll(this, show = false)
+                return@collect
+            }
+
+            val prevFirst = visibilityState.firstVisible
+            val prevSecond = visibilityState.secondVisible
+            visibilityState.update(
+                input.expansion,
+                input.visible,
+                false,
+                estimatedVelPx,
+            )
+            if (visibilityState.firstVisible != prevFirst) {
+                motion.animateFirstElement(this, visibilityState.firstVisible, estimatedVelPx)
+            }
+            if (visibilityState.secondVisible != prevSecond) {
+                motion.animateSecondElements(this, visibilityState.secondVisible, estimatedVelPx)
+            }
         }
     }
-
-    return remember(settleAnim) {
-        OnePlusQsPanelMotion(
-            rawExpansion = { currentExpansion() },
-            settleOffsetProvider = { settleOffset },
-        )
-    }
+    return motion
 }
 
 @Stable
@@ -509,6 +694,47 @@ internal fun Modifier.onePlusQsHeaderOverScroll(
     }
 }
 
+/** Alai first-element spring motion for QS header icons/clock/weather. */
+internal fun Modifier.alaiQsFirstElementMotion(
+    motion: OnePlusQsPanelMotion,
+): Modifier = graphicsLayer {
+    if (motion.swiping) {
+        alpha = 1f
+        scaleX = 1f
+        scaleY = 1f
+    } else {
+        alpha = motion.firstAlphaValue()
+        val s = motion.firstScaleValue()
+        scaleX = s
+        scaleY = s
+    }
+    transformOrigin = TransformOrigin.Center
+}
+
+/** Alai second-element spring motion for standalone QS sections. */
+internal fun Modifier.alaiQsSectionEntrance(
+    motion: OnePlusQsPanelMotion?,
+    row: Int,
+): Modifier {
+    if (motion == null) return this
+    return graphicsLayer {
+        if (motion.swiping) {
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+            translationY = 0f
+        } else {
+            alpha = motion.rowAlphaValue(row)
+            val s = motion.rowScaleValue(row)
+            scaleX = s
+            scaleY = s
+            translationY =
+                (1f - motion.rowOffsetProgress(row)) * AlaiQsMotion.secondNegOffsetPx(row, density)
+        }
+        transformOrigin = TransformOrigin.Center
+    }
+}
+
 internal fun Modifier.onePlusQsElementEntrance(
     motion: LunarisQsElementMotion,
     onePlus: OnePlusQsPanelMotion,
@@ -518,24 +744,26 @@ internal fun Modifier.onePlusQsElementEntrance(
     val depth = ((row + 1f) / (totalRows + 1f)).coerceIn(0f, 1f)
     val overScroll = motion.onePlusOverScroll
     return graphicsLayer {
-        val raw = onePlus.expansion
-        val settle = onePlus.settleOvershoot
-        alpha = OnePlusQsPhysics.entranceAlpha(raw, row, totalRows)
-        val scale = OnePlusQsPhysics.entranceScale(raw + settle * 0.15f, row, totalRows)
-        scaleX = scale
-        scaleY = scale
-        transformOrigin = TransformOrigin(0.5f, 0f)
-        val entranceY =
-            OnePlusQsPhysics.entranceRelativeRowOffsetDp(
-                rawExpansion = raw,
-                settleOvershoot = settle,
-                row = row,
-                totalRows = totalRows,
-            ).dp.toPx()
-        val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
-        translationY = entranceY + overScrollY
         motion.swipeFrameTick()
         val swipe = motion.swipeProgress()
+        val swiping = swipe >= 0f || onePlus.swiping
+        if (swiping) {
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+            translationY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
+        } else {
+            alpha = onePlus.rowAlphaValue(row)
+            val scale = onePlus.rowScaleValue(row)
+            scaleX = scale
+            scaleY = scale
+            val entranceY =
+                (1f - onePlus.rowOffsetProgress(row)) *
+                    AlaiQsMotion.secondNegOffsetPx(row, density)
+            val overScrollY = overScroll?.rowOverScrollY(row, totalRows) ?: 0f
+            translationY = entranceY + overScrollY
+        }
+        transformOrigin = TransformOrigin.Center
         translationX =
             if (swipe >= 0f) {
                 LunarisQsMotion.panelSwipeRowOffset(

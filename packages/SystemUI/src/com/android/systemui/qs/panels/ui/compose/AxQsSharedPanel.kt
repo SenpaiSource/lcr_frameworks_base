@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.gesture.gesturesDisabled
 import com.android.compose.modifiers.padding as dynamicPadding
+import com.android.systemui.qs.AlaiQsMotion
 import com.android.systemui.qs.composefragment.ui.axQsEntrance as axQsPanelEntrance
 import com.android.systemui.qs.panels.shared.model.AxQsGridItem
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
@@ -206,6 +208,20 @@ internal fun <T> ContentScope.AxQsSharedPanel(
             onCollapsedHeightChanged(collapsedHeight)
         }
         val elementMotion = LocalLunarisQsElementMotion.current
+        val alaiPanelMotion = elementMotion?.onePlusAnimation
+        val sharedExpandMotion =
+            if (elementMotion?.miuiAnimation == null && alaiPanelMotion != null) {
+                rememberOnePlusQsPanelMotion(
+                    expansion = { minOf(currentExpansionProgress(), alaiPanelMotion.expansion) },
+                    visible = {
+                        currentExpansionProgress() > 0.001f &&
+                            alaiPanelMotion.visible &&
+                            alaiPanelMotion.expansion > 0.001f
+                    },
+                    swiping = { elementMotion.swipeProgress() >= 0f },
+                    resetSequence = { alaiPanelMotion.resetSequence },
+                )
+            } else null
         val overScrollOverflowState = rememberQsOverScrollOverflowState()
         val edgeOverflow =
             rememberQsScrollEdgeOverflow(
@@ -272,6 +288,8 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                             expandedInteraction = expandedInteraction,
                             scrollState = scrollState,
                             progress = expansionProgress,
+                            alaiPanelMotion = alaiPanelMotion,
+                            alaiExpandMotion = sharedExpandMotion,
                         ) {
                             controlContent(item)
                         }
@@ -339,6 +357,8 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                                         scrollState = scrollState,
                                         progress = expansionProgress,
                                         parentCollapseTranslationY = tileCollapseTranslation,
+                                        alaiPanelMotion = alaiPanelMotion,
+                                        alaiExpandMotion = sharedExpandMotion,
                                         content = content,
                                     )
                                 },
@@ -440,6 +460,8 @@ internal fun <T> ContentScope.AxQsSharedPanel(
                             expandedInteraction = expandedInteraction,
                             scrollState = scrollState,
                             progress = expansionProgress,
+                            alaiPanelMotion = alaiPanelMotion,
+                            alaiExpandMotion = sharedExpandMotion,
                             modifier =
                                 Modifier.fillMaxWidth()
                                     .onePlusQsRowOverScroll(elementMotion, controlRows + tileRows),
@@ -476,12 +498,20 @@ private fun AxQsSharedItem(
     parentCollapseTranslationY: () -> Float = { 0f },
     keepComposed: Boolean = false,
     hideWhileNotExpanded: Boolean = false,
+    alaiPanelMotion: OnePlusQsPanelMotion? = null,
+    alaiExpandMotion: OnePlusQsPanelMotion? = null,
     content: @Composable () -> Unit,
 ) {
     val currentProgress by rememberUpdatedState(progress)
     val visible by
-        remember(isCollapsedItem) {
-            derivedStateOf { isCollapsedItem || sharedQsRevealAlpha(currentProgress()) > 0f }
+        remember(isCollapsedItem, alaiExpandMotion, alaiPanelMotion) {
+            derivedStateOf {
+                isCollapsedItem ||
+                    ((sharedQsRevealAlpha(currentProgress()) > 0f ||
+                        (alaiExpandMotion != null && alaiExpandMotion.rowAlphaValue(row) > 0.002f)) &&
+                        (alaiPanelMotion == null || alaiPanelMotion.swiping ||
+                            alaiPanelMotion.rowAlphaValue(row) > 0.002f))
+            }
         }
     val interactionModifier =
         if (isCollapsedItem || expandedInteraction) Modifier
@@ -494,16 +524,51 @@ private fun AxQsSharedItem(
         modifier.then(interactionModifier).graphicsLayer {
             val expansion = progress().coerceIn(0f, 1f)
             if (isCollapsedItem) {
-                alpha = if (hideWhileNotExpanded && expansion < 1f) 0f else 1f
-                translationY = scrollState.value * (1f - expansion)
+                if (alaiPanelMotion != null && !alaiPanelMotion.swiping) {
+                    alpha =
+                        if (hideWhileNotExpanded && expansion < 1f) 0f
+                        else alaiPanelMotion.rowAlphaValue(row)
+                    val s = alaiPanelMotion.rowScaleValue(row)
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin.Center
+                    val entranceY =
+                        (1f - alaiPanelMotion.rowOffsetProgress(row)) *
+                            AlaiQsMotion.secondNegOffsetPx(row, density)
+                    translationY = entranceY + scrollState.value * (1f - expansion)
+                } else {
+                    alpha = if (hideWhileNotExpanded && expansion < 1f) 0f else 1f
+                    translationY = scrollState.value * (1f - expansion)
+                }
             } else {
                 val collapseFade =
                     if (scrollState.value > 0) ((expansion - 0.7f) / 0.3f).coerceIn(0f, 1f) else 1f
-                alpha = sharedQsRevealAlpha(expansion) * collapseFade
-                val scale = 0.85f + 0.15f * expansion
-                scaleX = scale
-                scaleY = scale
-                translationY = -(1f - expansion) * 24f * ((row - 1) * 0.5f).coerceAtLeast(1f)
+                val panelActive = alaiPanelMotion != null && !alaiPanelMotion.swiping
+                val panelAlpha = if (panelActive) alaiPanelMotion.rowAlphaValue(row) else 1f
+                val panelScale = if (panelActive) alaiPanelMotion.rowScaleValue(row) else 1f
+                val panelY =
+                    if (panelActive) {
+                        (1f - alaiPanelMotion.rowOffsetProgress(row)) *
+                            AlaiQsMotion.secondNegOffsetPx(row, density)
+                    } else 0f
+                if (alaiExpandMotion != null && !alaiExpandMotion.swiping) {
+                    alpha = alaiExpandMotion.rowAlphaValue(row) * panelAlpha * collapseFade
+                    val s = alaiExpandMotion.rowScaleValue(row) * panelScale
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin.Center
+                    translationY =
+                        (1f - alaiExpandMotion.rowOffsetProgress(row)) *
+                            AlaiQsMotion.secondNegOffsetPx(row, density) + panelY
+                } else {
+                    alpha = sharedQsRevealAlpha(expansion) * panelAlpha * collapseFade
+                    val scale = (0.85f + 0.15f * expansion) * panelScale
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin.Center
+                    translationY =
+                        -(1f - expansion) * 24f * ((row - 1) * 0.5f).coerceAtLeast(1f) + panelY
+                }
             }
             translationY -= parentCollapseTranslationY()
         }

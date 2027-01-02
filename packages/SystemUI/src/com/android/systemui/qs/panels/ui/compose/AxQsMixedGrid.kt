@@ -510,13 +510,18 @@ internal fun ContentScope.AxQsMixedGrid(
                         axQsViewModel.panelMode == AxQsPanelMode.SEPARATE &&
                             !viewModel.isInSplitShade -> viewModel.panelExpansionFraction
                         qqs || sharedLayout || splitShade ->
-                            viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
+                            minOf(
+                                viewModel.panelExpansionFraction,
+                                viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value,
+                            )
                         else ->
                             minOf(viewModel.panelExpansionFraction, viewModel.expansionState.progress)
                     }
                 },
                 isTracking = { axQsViewModel.isShadeTracking },
                 visible = { contentVisible },
+                swiping = { panelSwipeProgress() >= 0f },
+                resetSequence = animationResetSequence,
             )
         } else null
     val onePlusOverScroll =
@@ -549,7 +554,14 @@ internal fun ContentScope.AxQsMixedGrid(
                     !viewModel.isInSplitShade &&
                     viewModel.statusBarState == StatusBarState.SHADE
                 ) viewModel.panelExpansionFraction
-                else viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
+                else if (viewModel.statusBarState == StatusBarState.SHADE) {
+                    minOf(
+                        viewModel.panelExpansionFraction,
+                        viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value,
+                    )
+                } else {
+                    viewModel.quickQuickSettingsViewModel.squishinessViewModel.squishiness.value
+                }
             },
             swipeProgress = panelSwipeProgress,
             swipeFromQs = panelSwipeFromQs,
@@ -726,7 +738,19 @@ internal fun ContentScope.AxQsMixedGrid(
                                             )
                                         )
                                         .onePlusQsRowOverScroll(elementMotion, 0)
-                                        .miuiQsHeaderMotion(motion = miuiMotion),
+                                        .let { mod ->
+                                            when {
+                                                miuiMotion != null ->
+                                                    mod.miuiQsHeaderMotion(motion = miuiMotion)
+                                                onePlusMotion != null ->
+                                                    mod.onePlusQsElementEntrance(
+                                                        elementMotion,
+                                                        onePlusMotion,
+                                                        0,
+                                                    )
+                                                else -> mod
+                                            }
+                                        },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AxMediaPanel(

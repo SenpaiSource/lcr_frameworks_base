@@ -525,7 +525,11 @@ internal fun Modifier.miuiQsHeaderMotion(
     motion: MiuiQsPanelMotion? =
         LocalMiuiQsHeaderMotion.current ?: LocalLunarisQsElementMotion.current?.miuiAnimation,
 ): Modifier {
-    if (motion == null) return this
+    if (motion == null) {
+        val alaiMotion =
+            LocalAlaiQsHeaderMotion.current ?: LocalLunarisQsElementMotion.current?.onePlusAnimation
+        return if (alaiMotion != null) alaiQsFirstElementMotion(alaiMotion) else this
+    }
     val geometry = remember(motion) { MiuiQsGridGeometry() }
     return then(MiuiQsHeaderGeometryElement(geometry))
         .then(

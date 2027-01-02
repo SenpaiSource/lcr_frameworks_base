@@ -545,6 +545,8 @@ public class NotificationStackScrollLayout
             new MotoCompactNotificationAnimator(this);
     private final MiuiNotificationShadeAnimator mMiuiShadeAnimator =
             new MiuiNotificationShadeAnimator(this);
+    private final AlaiNotificationShadeAnimator mAlaiShadeAnimator =
+            new AlaiNotificationShadeAnimator(this);
     private final ColorOsLockscreenRevealAnimator mColorOsRevealAnimator =
             new ColorOsLockscreenRevealAnimator(this);
     private final com.android.systemui.axdynamicbar.ui.AxDynamicBarColorOsController.Listener
@@ -2135,7 +2137,7 @@ public class NotificationStackScrollLayout
         if (mAmbientState.isBouncerInTransit() && getQsExpansionFraction() > 0f) {
             fraction = BouncerPanelExpansionCalculator.aboutToShowBouncerProgress(fraction);
         }
-        final float stackY = mAmbientState.isMiuiShadeAnimationEnabled()
+        final float stackY = mAmbientState.isSpringShadeAnimationEnabled()
                 ? endTopPosition : MathUtils.lerp(0, endTopPosition, fraction);
         mAmbientState.setStackY(stackY);
 
@@ -2319,7 +2321,7 @@ public class NotificationStackScrollLayout
         float translationY;
         float appearFraction = 1.0f;
         boolean appearing = calculateAppearFraction(height) < 1;
-        if (mAmbientState.isMiuiShadeAnimationEnabled()) {
+        if (mAmbientState.isSpringShadeAnimationEnabled()) {
             translationY = 0f;
             stackHeight = (int) (skipHeightUpdate ? mExpandedHeight : height);
         } else if (!appearing) {
@@ -2603,12 +2605,15 @@ public class NotificationStackScrollLayout
                     || mColorOsRevealAnimator.isChildHiddenForInteraction(
                             slidingChild, onLockscreen, pulsing, fractionToShade)
                     || !mMiuiShadeAnimator.shouldDraw(slidingChild)
+                    || !mAlaiShadeAnimator.shouldDraw(slidingChild)
                     || (ignoreDecors && slidingChild instanceof StackScrollerDecorView)
                     || (slidingChild instanceof ExpandableNotificationRow row
                             && row.isBehindLockscreenStack())) {
                 continue;
             }
             mMiuiShadeAnimator.getTouchPosition(slidingChild, touchX, touchY, mMiuiTouchPosition);
+            mAlaiShadeAnimator.getTouchPosition(
+                    slidingChild, mMiuiTouchPosition[0], mMiuiTouchPosition[1], mMiuiTouchPosition);
             float childTouchX = mMiuiTouchPosition[0];
             float childTouchY = mMiuiTouchPosition[1];
             float childTop = slidingChild.getTranslationY();
@@ -3542,6 +3547,7 @@ public class NotificationStackScrollLayout
     public void onViewRemoved(View child) {
         super.onViewRemoved(child);
         mMiuiShadeAnimator.remove(child);
+        mAlaiShadeAnimator.remove(child);
         mColorOsRevealAnimator.remove(child);
         if (child instanceof ExpandableNotificationRow row) {
             if (mStackClippedRows.remove(row)) {
@@ -4580,19 +4586,29 @@ public class NotificationStackScrollLayout
         if (event.getActionMasked() != ACTION_DOWN) return;
         mMiuiTouchOffsetX = 0f;
         mMiuiTouchOffsetY = 0f;
-        if (!mMiuiShadeAnimator.isRunning()) return;
+        boolean miuiRunning = mMiuiShadeAnimator.isRunning();
+        boolean alaiRunning = mAlaiShadeAnimator.isRunning();
+        if (!miuiRunning && !alaiRunning) return;
         View target = getChildAtPosition(event.getX(), event.getY(), false, false, false);
         while (target != null && target.getParent() != this) {
             ViewParent parent = target.getParent();
             target = parent instanceof View ? (View) parent : null;
         }
         if (target != null) {
-            mMiuiShadeAnimator.getTouchPosition(
-                    target, event.getX(), event.getY(), mMiuiTouchPosition);
+            if (miuiRunning) {
+                mMiuiShadeAnimator.getTouchPosition(
+                        target, event.getX(), event.getY(), mMiuiTouchPosition);
+            } else {
+                mAlaiShadeAnimator.getTouchPosition(
+                        target, event.getX(), event.getY(), mMiuiTouchPosition);
+            }
             mMiuiTouchOffsetX = mMiuiTouchPosition[0] - event.getX();
             mMiuiTouchOffsetY = mMiuiTouchPosition[1] - event.getY();
         }
-        if (!mMiuiShadeAnimator.finishForInteraction()) {
+        boolean finished = miuiRunning
+                ? mMiuiShadeAnimator.finishForInteraction()
+                : mAlaiShadeAnimator.finishForInteraction();
+        if (!finished) {
             mMiuiTouchOffsetX = 0f;
             mMiuiTouchOffsetY = 0f;
         }
@@ -6636,6 +6652,7 @@ public class NotificationStackScrollLayout
     public void setPanelSwipeInProgress(boolean inProgress) {
         mPanelSwipeInProgress = inProgress;
         mMiuiShadeAnimator.setSwiping(inProgress);
+        mAlaiShadeAnimator.setSwiping(inProgress);
         if (inProgress) {
             mAnimateNextTopPaddingChange = false;
             mTopPaddingNeedsAnimation = false;
@@ -6676,8 +6693,29 @@ public class NotificationStackScrollLayout
         }
     }
 
+    public void setAlaiShadeExpansion(float expansion, boolean enabled, boolean separateMode) {
+        boolean allowed = enabled && mStatusBarState == StatusBarState.SHADE
+                && !mAmbientState.isDozing() && mAmbientState.getFractionToShade() == 0f;
+        boolean active = allowed && expansion > 0f;
+        boolean changed = mAmbientState.isAlaiShadeAnimationEnabled() != active;
+        mAmbientState.setAlaiShadeAnimationEnabled(active);
+        mAlaiShadeAnimator.setExpansion(expansion, allowed, separateMode);
+        if (changed) {
+            updateStackPosition();
+            requestChildrenUpdate();
+        }
+    }
+
     public boolean isMiuiShadeAnimationEnabled() {
         return mAmbientState.isMiuiShadeAnimationEnabled();
+    }
+
+    public boolean isAlaiShadeAnimationEnabled() {
+        return mAmbientState.isAlaiShadeAnimationEnabled();
+    }
+
+    public boolean isSpringShadeAnimationEnabled() {
+        return mAmbientState.isSpringShadeAnimationEnabled();
     }
 
     public void setShouldShowShelfOnly(boolean shouldShowShelfOnly) {
@@ -6736,6 +6774,8 @@ public class NotificationStackScrollLayout
         if (statusBarState != StatusBarState.SHADE) {
             mAmbientState.setMiuiShadeAnimationEnabled(false);
             mMiuiShadeAnimator.setExpansion(0f, false, false);
+            mAmbientState.setAlaiShadeAnimationEnabled(false);
+            mAlaiShadeAnimator.setExpansion(0f, false, false);
         }
         if (!SceneContainerFlag.isEnabled()) {
             mShelf.setOnKeyguard(statusBarState == StatusBarState.KEYGUARD);
@@ -7003,6 +7043,9 @@ public class NotificationStackScrollLayout
             if (mMiuiShadeAnimator != null) {
                 mMiuiShadeAnimator.refreshVisibility();
             }
+            if (mAlaiShadeAnimator != null) {
+                mAlaiShadeAnimator.refreshVisibility();
+            }
             if (visibility != View.VISIBLE && mStackScrollAlgorithm != null) {
                 LockscreenStackPresentation.update(0f, 0f);
                 mDeferredChildrenUpdate |=
@@ -7055,8 +7098,10 @@ public class NotificationStackScrollLayout
         mDynamicBarMediaTouchActive = false;
         finishMotoCompactSelection();
         mMiuiShadeAnimator.cancel();
+        mAlaiShadeAnimator.cancel();
         applyPanelSwipeAlpha(1f);
         mAmbientState.setMiuiShadeAnimationEnabled(false);
+        mAmbientState.setAlaiShadeAnimationEnabled(false);
         mMiuiTouchOffsetX = 0f;
         mMiuiTouchOffsetY = 0f;
         super.onDetachedFromWindow();
@@ -8192,6 +8237,7 @@ public class NotificationStackScrollLayout
         }
         mLaunchingNotification = launching;
         mMiuiShadeAnimator.setLaunching(launching);
+        mAlaiShadeAnimator.setLaunching(launching);
         mLaunchingNotificationNeedsToBeClipped = mLaunchAnimationParams != null
                 && (mLaunchAnimationParams.getStartRoundedTopClipping() > 0
                 || mLaunchAnimationParams.getParentStartRoundedTopClipping() > 0);
@@ -8288,6 +8334,16 @@ public class NotificationStackScrollLayout
                 mShouldUseRoundedRectClipping ? mRoundedRectClippingRight : getWidth(),
                 mShouldUseRoundedRectClipping
                         ? mRoundedRectClippingBottom + mRoundedRectClippingYTranslation : getHeight());
+        mAlaiShadeAnimator.prepareFrame(
+                mShouldUseRoundedRectClipping ? mRoundedRectClippingLeft : 0f,
+                mShouldUseRoundedRectClipping
+                        ? mRoundedRectClippingTop + mRoundedRectClippingYTranslation : 0f,
+                mShouldUseRoundedRectClipping ? mRoundedRectClippingRight : getWidth(),
+                mShouldUseRoundedRectClipping
+                        ? mRoundedRectClippingBottom + mRoundedRectClippingYTranslation : getHeight(),
+                mAmbientState.getExpandingVelocity(),
+                mAmbientState.getQsExpansionFraction(),
+                mShouldUseSplitNotificationShade);
         if (mPanelSwipeInProgress && mPanelSwipeProgress >= 0f) {
             mCachedRootHeight = Math.max(1f, getRootView().getHeight());
             float swipeAlpha = LunarisQsMotion.panelSwipeOutAlpha(mPanelSwipeProgress);
@@ -8332,14 +8388,17 @@ public class NotificationStackScrollLayout
                 ExpandableView child = getChildAtIndex(i);
                 if (shouldSkipBlurForChild(child)) {
                     if (!mColorOsRevealAnimator.shouldDraw(child)
-                            || !mMiuiShadeAnimator.shouldDraw(child)) continue;
+                            || !mMiuiShadeAnimator.shouldDraw(child)
+                            || !mAlaiShadeAnimator.shouldDraw(child)) continue;
                     int saveCountForColorOs = mColorOsRevealAnimator.prepareCanvas(canvas, child);
                     int saveCountForMiui = mMiuiShadeAnimator.prepareCanvas(canvas, child);
+                    int saveCountForAlai = mAlaiShadeAnimator.prepareCanvas(canvas, child);
                     int saveCountForSwipe = preparePanelSwipeCanvas(canvas, child);
                     try {
                         super.drawChild(canvas, child, getDrawingTime());
                     } finally {
                         if (saveCountForSwipe >= 0) canvas.restoreToCount(saveCountForSwipe);
+                        if (saveCountForAlai >= 0) canvas.restoreToCount(saveCountForAlai);
                         if (saveCountForMiui >= 0) canvas.restoreToCount(saveCountForMiui);
                         if (saveCountForColorOs >= 0) canvas.restoreToCount(saveCountForColorOs);
                     }
@@ -8367,6 +8426,15 @@ public class NotificationStackScrollLayout
                     mRoundedRectClippingBottom + mRoundedRectClippingYTranslation + overflow);
             return;
         }
+        if (mAlaiShadeAnimator.isRunning() && mShouldUseRoundedRectClipping
+                && mAlaiShadeAnimator.isSeparateMode() && mOwnScrollY == 0 && !mIsBeingDragged) {
+            float overflow = 32f * getResources().getDisplayMetrics().density;
+            canvas.clipRect(mRoundedRectClippingLeft - overflow,
+                    mRoundedRectClippingTop + mRoundedRectClippingYTranslation,
+                    mRoundedRectClippingRight + overflow,
+                    mRoundedRectClippingBottom + mRoundedRectClippingYTranslation + overflow);
+            return;
+        }
         if (mPanelSwipeInProgress) {
             if (mShouldUseRoundedRectClipping) {
                 canvas.clipRect(
@@ -8389,11 +8457,14 @@ public class NotificationStackScrollLayout
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        if (!mColorOsRevealAnimator.shouldDraw(child) || !mMiuiShadeAnimator.shouldDraw(child)) {
+        if (!mColorOsRevealAnimator.shouldDraw(child)
+                || !mMiuiShadeAnimator.shouldDraw(child)
+                || !mAlaiShadeAnimator.shouldDraw(child)) {
             return false;
         }
         final int colorOsSaveCount = mColorOsRevealAnimator.prepareCanvas(canvas, child);
         final int miuiSaveCount = mMiuiShadeAnimator.prepareCanvas(canvas, child);
+        final int alaiSaveCount = mAlaiShadeAnimator.prepareCanvas(canvas, child);
         final int swipeSaveCount = preparePanelSwipeCanvas(canvas, child);
         final int saveCount = mMotoCompactAnimator.prepareCanvas(canvas, child);
         try {
@@ -8401,6 +8472,7 @@ public class NotificationStackScrollLayout
         } finally {
             if (saveCount >= 0) canvas.restoreToCount(saveCount);
             if (swipeSaveCount >= 0) canvas.restoreToCount(swipeSaveCount);
+            if (alaiSaveCount >= 0) canvas.restoreToCount(alaiSaveCount);
             if (miuiSaveCount >= 0) canvas.restoreToCount(miuiSaveCount);
             if (colorOsSaveCount >= 0) canvas.restoreToCount(colorOsSaveCount);
         }
@@ -8463,6 +8535,8 @@ public class NotificationStackScrollLayout
                 || mLaunchingNotification
                 || mPanelSwipeInProgress
                 || mMiuiShadeAnimator.isRunning()
+                || (mAlaiShadeAnimator.isRunning() && mAlaiShadeAnimator.isSeparateMode()
+                        && mOwnScrollY == 0 && !mIsBeingDragged)
                 || mColorOsRevealAnimator.isUnclipped()) {
             return false;
         }
@@ -8505,6 +8579,8 @@ public class NotificationStackScrollLayout
                         && !mLaunchingNotification
                         && !mPanelSwipeInProgress
                         && !mMiuiShadeAnimator.isRunning()
+                        && !(mAlaiShadeAnimator.isRunning() && mAlaiShadeAnimator.isSeparateMode()
+                                && mOwnScrollY == 0 && !mIsBeingDragged)
                         && !mColorOsRevealAnimator.isUnclipped();
         if (!shouldClip) {
             if (!mContainerTopClippedRows.isEmpty() || !mContainerBlurClippedRows.isEmpty()) {

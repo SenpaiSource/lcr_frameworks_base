@@ -245,9 +245,9 @@ public class StackScrollAlgorithm {
 
                     viewState.setAlpha(alpha, "keyguard notif");
                 }
-            } else if (!SceneContainerFlag.isEnabled() && ambientState.isMiuiShadeAnimationEnabled()
+            } else if (!SceneContainerFlag.isEnabled() && ambientState.isSpringShadeAnimationEnabled()
                     && !ambientState.isBouncerInTransit()) {
-                viewState.setAlpha(1f, "miui shade anim");
+                viewState.setAlpha(1f, "shade spring anim");
             } else if (!SceneContainerFlag.isEnabled() && ambientState.isExpansionChanging()) {
                 // Adjust alpha for shade open & close.
                 // In flexiglass, notification alpha during shade expand/collapse is handled via
@@ -697,7 +697,7 @@ public class StackScrollAlgorithm {
             StackScrollAlgorithmState algorithmState,
             AmbientState ambientState) {
 
-        if (ambientState.isMiuiShadeAnimationEnabled()) return 1f;
+        if (ambientState.isSpringShadeAnimationEnabled()) return 1f;
 
         final boolean showingShelf = ambientState.getShelf() != null
                 && algorithmState.firstViewInShelf != null;

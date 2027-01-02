@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -89,6 +90,8 @@ constructor(
     private val activityIntentHelper: ActivityIntentHelper,
     private val lockscreenUserManager: NotificationLockscreenUserManager,
     private val keyguardStateController: KeyguardStateController,
+    private val quickActionsMediaInteractor:
+        com.android.systemui.statusbar.quickactions.media.domain.interactor.MediaControlChipInteractor,
 ) {
     private val isEnabled = MutableStateFlow(false)
     private val isDynamicIslandEnabled = MutableStateFlow(false)
@@ -136,11 +139,24 @@ constructor(
         }
     }
 
+    private val legacyMediaFromQuickActions: Flow<MediaControlState> =
+        quickActionsMediaInteractor.legacyMediaData.map { mediaData ->
+            mediaData?.toMediaControlState(
+                context = context,
+                activityStarter = activityStarter,
+                activityIntentHelper = activityIntentHelper,
+                lockscreenUserManager = lockscreenUserManager,
+                keyguardStateController = keyguardStateController,
+            ) ?: MediaControlState.Hidden
+        }
+
     private val mediaControlState: Flow<MediaControlState> =
         if (MediaControlsInComposeFlag.isEnabled) {
             mediaControlChipModelForScene
         } else {
-            mediaControlChipModelLegacy
+            combine(mediaControlChipModelLegacy, legacyMediaFromQuickActions) { direct, qa ->
+                if (direct !== MediaControlState.Hidden) direct else qa
+            }
         }
 
     private val livePlaybackInfo: Flow<PlaybackInfo?> =
@@ -378,7 +394,7 @@ private fun MediaData.toMediaControlState(
         model =
             MediaControlChipModel(
                 packageName = packageName,
-                sourceUserId = userId.takeIf { it >= 0 },
+                sourceUserId = userId.takeIf { it >= 0 } ?: clickIntent?.creatorUserHandle?.identifier,
                 appIcon = appIcon.loadUiIcon(context, contentDescription),
                 artworkIcon = artwork.loadUiIcon(context, contentDescription),
                 appName = app,

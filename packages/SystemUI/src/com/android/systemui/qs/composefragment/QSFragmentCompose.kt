@@ -158,13 +158,16 @@ import com.android.systemui.qs.panels.ui.compose.LocalAxBlurRadius
 import com.android.systemui.qs.panels.ui.compose.MaterialControlPanel
 import com.android.systemui.qs.panels.ui.compose.QuickQuickSettings
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.alaiQsSectionEntrance
 import com.android.systemui.qs.panels.ui.compose.rememberAxBlurState
+import com.android.systemui.qs.panels.ui.compose.rememberOnePlusQsPanelMotion
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.QuickSettingsShade.systemGestureExclusionInShade
 import com.android.systemui.qs.ui.composable.QuickSettingsTheme
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.ConfigurationController.ConfigurationListener
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
@@ -428,6 +431,67 @@ constructor(
             }
         }
 
+        val localContext = LocalContext.current
+        val miuiQsEnabled by
+            produceState(
+                initialValue =
+                    Settings.Secure.getIntForUser(
+                        localContext.contentResolver,
+                        "lunaris_qs_miui_animation",
+                        0,
+                        UserHandle.USER_CURRENT,
+                    ) != 0,
+                key1 = localContext,
+            ) {
+                val uri = Settings.Secure.getUriFor("lunaris_qs_miui_animation")
+                val observer =
+                    object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) {
+                            value =
+                                Settings.Secure.getIntForUser(
+                                    localContext.contentResolver,
+                                    "lunaris_qs_miui_animation",
+                                    0,
+                                    UserHandle.USER_CURRENT,
+                                ) != 0
+                        }
+                    }
+                localContext.contentResolver.registerContentObserver(
+                    uri,
+                    false,
+                    observer,
+                    UserHandle.USER_ALL,
+                )
+                awaitDispose { localContext.contentResolver.unregisterContentObserver(observer) }
+            }
+        val alaiQqsMotion =
+            if (!miuiQsEnabled &&
+                viewModel.statusBarState == StatusBarState.SHADE &&
+                !viewModel.isEditing &&
+                !viewModel.isTransitioningToFullShade
+            ) {
+                rememberOnePlusQsPanelMotion(
+                    expansion = { viewModel.panelExpansionFraction },
+                    visible = { viewModel.isQsVisibleAndAnyShadeExpanded },
+                )
+            } else null
+        val alaiQsMotion =
+            if (!miuiQsEnabled &&
+                viewModel.statusBarState == StatusBarState.SHADE &&
+                !viewModel.isEditing &&
+                !viewModel.isTransitioningToFullShade
+            ) {
+                rememberOnePlusQsPanelMotion(
+                    expansion = {
+                        minOf(viewModel.panelExpansionFraction, viewModel.expansionState.progress)
+                    },
+                    visible = {
+                        viewModel.isQsVisibleAndAnyShadeExpanded &&
+                            viewModel.expansionState.progress > 0f
+                    },
+                )
+            } else null
+
         SceneTransitionLayout(
             state = sceneState,
             modifier = Modifier.fillMaxSize(),
@@ -435,14 +499,18 @@ constructor(
         ) {
             scene(QuickSettings) {
                 LaunchedEffect(Unit) { viewModel.onQSOpen() }
-                Element(QuickSettings.rootElementKey, Modifier) { QuickSettingsElement() }
+                Element(QuickSettings.rootElementKey, Modifier) {
+                    QuickSettingsElement(alaiMotion = alaiQsMotion)
+                }
             }
 
             scene(QuickQuickSettings) {
                 LaunchedEffect(Unit) { viewModel.onQQSOpen() }
                 // Cannot pass the element modifier in because the top element has a `testTag`
                 // and this would overwrite it.
-                Element(QuickQuickSettings.rootElementKey, Modifier) { QuickQuickSettingsElement() }
+                Element(QuickQuickSettings.rootElementKey, Modifier) {
+                    QuickQuickSettingsElement(alaiMotion = alaiQqsMotion)
+                }
             }
 
             scene(SceneKeys.EditMode) {
@@ -724,7 +792,10 @@ constructor(
     }
 
     @Composable
-    private fun ContentScope.QuickQuickSettingsElement(modifier: Modifier = Modifier) {
+    private fun ContentScope.QuickQuickSettingsElement(
+        modifier: Modifier = Modifier,
+        alaiMotion: com.android.systemui.qs.panels.ui.compose.OnePlusQsPanelMotion? = null,
+    ) {
         val qqsPadding = viewModel.qqsHeaderHeight
         val bottomPadding = viewModel.qqsBottomPadding
         DisposableEffect(Unit) {
@@ -777,45 +848,55 @@ constructor(
                         }
                         .let { state -> { state.value } }
                 val BrightnessSlider: @Composable () -> Unit = {
-                    Element(Elements.BrightnessSlider, modifier = modifier) {
+                    Element(
+                        Elements.BrightnessSlider,
+                        modifier = modifier.alaiQsSectionEntrance(alaiMotion, 1),
+                    ) {
                         BrightnessSlider(viewModel, layoutState)
                     }
                 }
                 val VolumeQS: @Composable () -> Unit = {
-                    Element(Elements.VolumeSliderQS, modifier = modifier) {
+                    Element(
+                        Elements.VolumeSliderQS,
+                        modifier = modifier.alaiQsSectionEntrance(alaiMotion, 1),
+                    ) {
                         VolumeSliderQSElement(viewModel, layoutState)
                     }
                 }
                 val Tiles =
                     @Composable {
-                        QuickQuickSettings(
-                            viewModel = viewModel.quickQuickSettingsViewModel,
-                            listening = isListening,
-                        )
+                        Box(Modifier.alaiQsSectionEntrance(alaiMotion, 2)) {
+                            QuickQuickSettings(
+                                viewModel = viewModel.quickQuickSettingsViewModel,
+                                listening = isListening,
+                            )
+                        }
                     }
                 val Media =
                     @Composable {
                         if (viewModel.qqsMediaVisible) {
-                            MediaObject(
-                                // In order to have stable constraints passed to the AndroidView
-                                // during expansion (available height changing due to squishiness),
-                                // We always allow the media here to be as tall as it wants.
-                                // (b/383085298)
-                                modifier = Modifier.requiredHeightIn(max = Dp.Infinity),
-                                mediaHost = viewModel.qqsMediaHost,
-                                mediaPresentationStyle =
-                                    if (viewModel.qqsMediaInRow) {
-                                        MediaPresentationStyle.Compressed
-                                    } else {
-                                        MediaPresentationStyle.Default
-                                    },
-                                onSwipeToDismiss = viewModel::onMediaSwipeToDismiss,
-                                mediaViewModelFactory = viewModel.mediaViewModelFactory,
-                                behavior = viewModel.qqsMediaUiBehavior,
-                                visible = isListening,
-                                location = Media.Location.SHADE,
-                                expansion = { viewModel.expansionState.progress },
-                            )
+                            Box(Modifier.alaiQsSectionEntrance(alaiMotion, 3)) {
+                                MediaObject(
+                                    // In order to have stable constraints passed to the AndroidView
+                                    // during expansion (available height changing due to squishiness),
+                                    // We always allow the media here to be as tall as it wants.
+                                    // (b/383085298)
+                                    modifier = Modifier.requiredHeightIn(max = Dp.Infinity),
+                                    mediaHost = viewModel.qqsMediaHost,
+                                    mediaPresentationStyle =
+                                        if (viewModel.qqsMediaInRow) {
+                                            MediaPresentationStyle.Compressed
+                                        } else {
+                                            MediaPresentationStyle.Default
+                                        },
+                                    onSwipeToDismiss = viewModel::onMediaSwipeToDismiss,
+                                    mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                                    behavior = viewModel.qqsMediaUiBehavior,
+                                    visible = isListening,
+                                    location = Media.Location.SHADE,
+                                    expansion = { viewModel.expansionState.progress },
+                                )
+                            }
                         }
                     }
 
@@ -825,7 +906,10 @@ constructor(
                             stringResource(id = R.string.accessibility_quick_settings_expand)
                         )
                     ) {
-                        Element(Elements.MaterialControlPanel, Modifier.fillMaxWidth()) {
+                        Element(
+                            Elements.MaterialControlPanel,
+                            Modifier.fillMaxWidth().alaiQsSectionEntrance(alaiMotion, 0),
+                        ) {
                             CompositionLocalProvider(LocalQsPanelVisible provides isListening) {
                                 MaterialControlPanel(
                                     modifier = Modifier
@@ -852,7 +936,10 @@ constructor(
     }
 
     @Composable
-    private fun ContentScope.QuickSettingsElement(modifier: Modifier = Modifier) {
+    private fun ContentScope.QuickSettingsElement(
+        modifier: Modifier = Modifier,
+        alaiMotion: com.android.systemui.qs.panels.ui.compose.OnePlusQsPanelMotion? = null,
+    ) {
         val qqsPadding = viewModel.qqsHeaderHeight
         val qsExtraPadding = dimensionResource(R.dimen.qs_panel_padding_top)
         Column(
@@ -905,7 +992,10 @@ constructor(
                                     }
                                 }
                                 .let { state -> { state.value } }
-                        Element(Elements.MaterialControlPanel, Modifier.fillMaxWidth()) {
+                        Element(
+                            Elements.MaterialControlPanel,
+                            Modifier.fillMaxWidth().alaiQsSectionEntrance(alaiMotion, 0),
+                        ) {
                             CompositionLocalProvider(LocalQsPanelVisible provides isListening) {
                                 MaterialControlPanel(
                                     modifier = Modifier
@@ -916,18 +1006,24 @@ constructor(
                             }
                         }
                         val BrightnessSlider: @Composable () -> Unit = {
-                            Element(Elements.BrightnessSlider, modifier = modifier) {
+                            Element(
+                                Elements.BrightnessSlider,
+                                modifier = modifier.alaiQsSectionEntrance(alaiMotion, 1),
+                            ) {
                                 BrightnessSlider(viewModel, layoutState)
                             }
                         }
                         val VolumeQS: @Composable () -> Unit = {
-                            Element(Elements.VolumeSliderQS, modifier = modifier) {
+                            Element(
+                                Elements.VolumeSliderQS,
+                                modifier = modifier.alaiQsSectionEntrance(alaiMotion, 1),
+                            ) {
                                 VolumeSliderQSElement(viewModel, layoutState)
                             }
                         }
                         val TileGrid =
                             @Composable {
-                                Box {
+                                Box(Modifier.alaiQsSectionEntrance(alaiMotion, 2)) {
                                     GridAnchor()
 
                                     TileGrid(
@@ -940,16 +1036,18 @@ constructor(
                         val Media =
                             @Composable {
                                 if (viewModel.qsMediaVisible) {
-                                    MediaObject(
-                                        mediaHost = viewModel.qsMediaHost,
-                                        mediaViewModelFactory = viewModel.mediaViewModelFactory,
-                                        mediaPresentationStyle = MediaPresentationStyle.Default,
-                                        onSwipeToDismiss = viewModel::onMediaSwipeToDismiss,
-                                        behavior = viewModel.qsMediaUiBehavior,
-                                        visible = isListening,
-                                        location = Media.Location.QS,
-                                        expansion = { viewModel.expansionState.progress },
-                                    )
+                                    Box(Modifier.alaiQsSectionEntrance(alaiMotion, 3)) {
+                                        MediaObject(
+                                            mediaHost = viewModel.qsMediaHost,
+                                            mediaViewModelFactory = viewModel.mediaViewModelFactory,
+                                            mediaPresentationStyle = MediaPresentationStyle.Default,
+                                            onSwipeToDismiss = viewModel::onMediaSwipeToDismiss,
+                                            behavior = viewModel.qsMediaUiBehavior,
+                                            visible = isListening,
+                                            location = Media.Location.QS,
+                                            expansion = { viewModel.expansionState.progress },
+                                        )
+                                    }
                                 }
                             }
                         Box(
@@ -981,7 +1079,8 @@ constructor(
                 QuickSettingsTheme {
                     Element(
                         Elements.FooterActions,
-                        Modifier.sysuiResTag(ResIdTags.qsFooterActions),
+                        Modifier.alaiQsSectionEntrance(alaiMotion, 4)
+                            .sysuiResTag(ResIdTags.qsFooterActions),
                     ) {
                         FooterActions(viewModel = viewModel.footerActionsViewModel)
                     }

@@ -1712,9 +1712,13 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         mView.setMiuiShadeExpansion(expansion, enabled, fromLeft);
     }
 
+    public void setAlaiShadeExpansion(float expansion, boolean enabled, boolean separateMode) {
+        mView.setAlaiShadeExpansion(expansion, enabled, separateMode);
+    }
+
     public void setSeparateShadeCollapsing(boolean collapsing) {
         mAxNotificationStackVisibility.setSeparateShadeCollapsing(
-                mView, collapsing && !mView.isMiuiShadeAnimationEnabled());
+                mView, collapsing && !mView.isSpringShadeAnimationEnabled());
     }
 
     public boolean isShowingEmptyShadeView() {

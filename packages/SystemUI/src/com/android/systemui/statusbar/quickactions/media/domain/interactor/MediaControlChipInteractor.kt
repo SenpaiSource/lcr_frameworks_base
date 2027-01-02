@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
@@ -62,9 +63,12 @@ constructor(
      * unavailable. This flow is only active when [MediaControlsInComposeFlag] is disabled.
      */
     private val mediaControlChipModelLegacy = MutableStateFlow<MediaControlChipModel?>(null)
+    private val _legacyMediaData = MutableStateFlow<MediaData?>(null)
+    val legacyMediaData: StateFlow<MediaData?> = _legacyMediaData.asStateFlow()
 
     fun updateMediaControlChipModelLegacy(mediaData: MediaData?) {
         if (!MediaControlsInComposeFlag.isEnabled) {
+            _legacyMediaData.value = mediaData
             mediaControlChipModelLegacy.value = mediaData?.toMediaControlChipModel()
         }
     }

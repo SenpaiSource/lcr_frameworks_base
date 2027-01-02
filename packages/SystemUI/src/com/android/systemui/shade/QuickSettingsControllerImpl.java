@@ -343,6 +343,9 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     private float mLastMiuiShadeExpansion = -1f;
     private boolean mLastMiuiShadeEnabled;
     private boolean mLastMiuiShadeFromLeft;
+    private float mLastAlaiShadeExpansion = -1f;
+    private boolean mLastAlaiShadeEnabled;
+    private boolean mLastAlaiShadeSeparate;
     private float mLastTransparencyBoundaryFraction = Float.NaN;
     private final Runnable mUpdateTransparencyRunnable = this::runUpdateTransparency;
 
@@ -1372,17 +1375,27 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
     }
 
     private void updateMiuiShadeExpansion() {
-        boolean enabled = useMiuiShadeAnimation();
-        if (mLastMiuiShadeExpansion == mShadeExpandedFraction
-                && mLastMiuiShadeEnabled == enabled
-                && mLastMiuiShadeFromLeft == mQsExpansionFromLeft) {
-            return;
+        boolean miuiEnabled = useMiuiShadeAnimation();
+        if (mLastMiuiShadeExpansion != mShadeExpandedFraction
+                || mLastMiuiShadeEnabled != miuiEnabled
+                || mLastMiuiShadeFromLeft != mQsExpansionFromLeft) {
+            mLastMiuiShadeExpansion = mShadeExpandedFraction;
+            mLastMiuiShadeEnabled = miuiEnabled;
+            mLastMiuiShadeFromLeft = mQsExpansionFromLeft;
+            mNotificationStackScrollLayoutController.setMiuiShadeExpansion(
+                    mShadeExpandedFraction, miuiEnabled, mQsExpansionFromLeft);
         }
-        mLastMiuiShadeExpansion = mShadeExpandedFraction;
-        mLastMiuiShadeEnabled = enabled;
-        mLastMiuiShadeFromLeft = mQsExpansionFromLeft;
-        mNotificationStackScrollLayoutController.setMiuiShadeExpansion(
-                mShadeExpandedFraction, enabled, mQsExpansionFromLeft);
+        boolean alaiEnabled = useAlaiShadeAnimation();
+        boolean separateMode = isMistSeparateNotificationShade();
+        if (mLastAlaiShadeExpansion != mShadeExpandedFraction
+                || mLastAlaiShadeEnabled != alaiEnabled
+                || mLastAlaiShadeSeparate != separateMode) {
+            mLastAlaiShadeExpansion = mShadeExpandedFraction;
+            mLastAlaiShadeEnabled = alaiEnabled;
+            mLastAlaiShadeSeparate = separateMode;
+            mNotificationStackScrollLayoutController.setAlaiShadeExpansion(
+                    mShadeExpandedFraction, alaiEnabled, separateMode);
+        }
     }
 
     private boolean useMiuiShadeAnimation() {
@@ -1390,6 +1403,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                 && !isCustomizing()
                 && mTransitioningToFullShadeProgress == 0f
                 && mAxQsShadePolicy.get().useMiuiQsAnimation(mSplitShadeEnabled);
+    }
+
+    private boolean useAlaiShadeAnimation() {
+        return mBarState == StatusBarState.SHADE && !mDozing
+                && !isCustomizing()
+                && mTransitioningToFullShadeProgress == 0f
+                && !mAxQsShadePolicy.get().useMiuiQsAnimation(mSplitShadeEnabled);
     }
 
     boolean isMiuiQsContentTouch(MotionEvent event) {
@@ -1856,6 +1876,12 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
             mVisible = qsVisible;
             ScrimUtils.get().setQsVisible(mVisible);
             mQs.setQsVisible(qsVisible);
+            final boolean alaiDisableQsFancyClip =
+                    useAlaiShadeAnimation()
+                            && (isMistSeparateShade()
+                                    ? !isMistSeparateNotificationShade()
+                                    : (mExpansionHeight > mMinExpansionHeight + 1f
+                                            || isExpandImmediate()));
             if (mEnableClipping) {
                 mQs.setFancyClipping(
                         mDisplayLeftInset,
@@ -1866,7 +1892,8 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         qsVisible && !mSplitShadeEnabled
                                 && !(isLegacySplitShadeEligible()
                                         && mBarState == StatusBarState.SHADE)
-                                && !isMistSeparateNotificationShade(),
+                                && !isMistSeparateNotificationShade()
+                                && !alaiDisableQsFancyClip,
                         mIsFullWidth);
             }
 
@@ -1881,7 +1908,13 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
                         && (isMistSeparateShade()
                                 ? !isMistSeparateNotificationShade()
                                 : (mExpansionHeight > 0f || isExpandImmediate()));
-        if (hideNotificationsScrimForMiuiQs) {
+        final boolean hideNotificationsScrimForAlaiQs =
+                useAlaiShadeAnimation()
+                        && (isMistSeparateShade()
+                                ? !isMistSeparateNotificationShade()
+                                : (mExpansionHeight > mMinExpansionHeight + 1f
+                                        || isExpandImmediate()));
+        if (hideNotificationsScrimForMiuiQs || hideNotificationsScrimForAlaiQs) {
             mScrimController.setNotificationsBounds(left, bottom, right, bottom);
         } else {
             mScrimController.setNotificationsBounds(left, top, right, notificationsScrimBottom);
@@ -2048,7 +2081,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
         // TODO: replace StackY with unified calculation
         if (isMistSeparateNotificationShade()) {
             final float expansion = mAmbientState.getExpansionFraction();
-            final float minTop = mAmbientState.isMiuiShadeAnimationEnabled()
+            final float minTop = mAmbientState.isSpringShadeAnimationEnabled()
                     ? mMinExpansionHeight : mMinExpansionHeight * expansion;
             return Math.max(minTop,
                     mAmbientState.getStackY() + mAmbientState.getStackTopMargin() * expansion);

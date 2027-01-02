@@ -234,12 +234,14 @@ import com.android.systemui.qs.panels.ui.compose.rememberLunarisQsTileBackground
 import com.android.systemui.qs.panels.ui.compose.LocalQsScrollGestureStart
 import com.android.systemui.qs.panels.ui.compose.LunarisSplitQsPage
 import com.android.systemui.qs.panels.ui.compose.LunarisSplitQsPager
+import com.android.systemui.qs.panels.ui.compose.LocalAlaiQsHeaderMotion
 import com.android.systemui.qs.panels.ui.compose.LocalMiuiQsHeaderMotion
 import com.android.systemui.qs.panels.ui.compose.LocalMiuiQsMotionController
 import com.android.systemui.qs.panels.ui.compose.MiuiQsMotionController
 import com.android.systemui.qs.panels.ui.compose.MiuiQsAnimationBoost
 import com.android.systemui.qs.panels.ui.compose.miuiQsMotionBounds
 import com.android.systemui.qs.panels.ui.compose.rememberMiuiQsPanelMotion
+import com.android.systemui.qs.panels.ui.compose.rememberOnePlusQsPanelMotion
 import com.android.systemui.qs.panels.ui.compose.LocalShowQsSliderPercentage
 import com.android.systemui.qs.panels.ui.compose.AxQsSliderDrag
 import com.android.systemui.qs.panels.ui.compose.LocalBrightnessDrag
@@ -592,6 +594,19 @@ constructor(
                     resetSequence = { miuiAnimationResetSequence },
                 )
             } else null
+        val alaiHeaderMotion =
+            if (!miuiAnimation &&
+                viewModel.statusBarState == StatusBarState.SHADE &&
+                !viewModel.isEditing &&
+                !viewModel.isTransitioningToFullShade
+            ) {
+                rememberOnePlusQsPanelMotion(
+                    expansion = { viewModel.panelExpansionFraction },
+                    visible = { viewModel.isQsVisibleAndAnyShadeExpanded },
+                    swiping = { panelSwipeActive },
+                    resetSequence = { miuiAnimationResetSequence },
+                )
+            } else null
         val sharedLayout =
             axQsViewModel.useSharedQsLayout && !viewModel.isInSplitShade &&
                 LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
@@ -725,7 +740,7 @@ constructor(
             Modifier.fillMaxSize().miuiQsMotionBounds(miuiHeaderMotion)
                 .thenIf(sceneState.shouldComposeLiveAxQs()) {
                     when {
-                        miuiAnimation -> Modifier
+                        miuiAnimation || alaiHeaderMotion != null -> Modifier
                         separateShade ->
                             Modifier.axSharedQsEntrance { viewModel.panelExpansionFraction }
                         sharedLayout -> Modifier.axSharedQsEntrance { qqsSquishinessState.value }
@@ -781,6 +796,7 @@ constructor(
                 OverlayShadeHeaderHost(
                     sceneState = sceneState,
                     miuiHeaderMotion = miuiHeaderMotion,
+                    alaiHeaderMotion = alaiHeaderMotion,
                     sharedLayout = sharedLayout,
                     sharedQsTransitioning = { sharedQsTransitioning },
                 )
@@ -1590,6 +1606,7 @@ constructor(
     private fun OverlayShadeHeaderHost(
         sceneState: SceneTransitionLayoutState,
         miuiHeaderMotion: com.android.systemui.qs.panels.ui.compose.MiuiQsPanelMotion?,
+        alaiHeaderMotion: com.android.systemui.qs.panels.ui.compose.OnePlusQsPanelMotion?,
         sharedLayout: Boolean,
         sharedQsTransitioning: () -> Boolean,
     ) {
@@ -1613,7 +1630,10 @@ constructor(
                 else sceneState.isTransitioningBetween(QuickQuickSettings, QuickSettings)
             }
         }
-        CompositionLocalProvider(LocalMiuiQsHeaderMotion provides miuiHeaderMotion) {
+        CompositionLocalProvider(
+            LocalMiuiQsHeaderMotion provides miuiHeaderMotion,
+            LocalAlaiQsHeaderMotion provides alaiHeaderMotion,
+        ) {
             QuickSettingsStatusOverlayHeader(
                 headerViewModel = viewModel.containerViewModel.shadeHeaderViewModel,
                 isTransitioning = isTransitioning,

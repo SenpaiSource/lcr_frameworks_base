@@ -161,6 +161,7 @@ public class AmbientState implements Dumpable {
     /** Fraction of shade expansion. */
     private float mExpansionFraction;
     private boolean mMiuiShadeAnimationEnabled;
+    private boolean mAlaiShadeAnimationEnabled;
 
     /** Fraction of QS expansion. 0 when in shade, 1 when in QS. */
     private float mQsExpansionFraction;
@@ -300,6 +301,18 @@ public class AmbientState implements Dumpable {
 
     public boolean isMiuiShadeAnimationEnabled() {
         return mMiuiShadeAnimationEnabled;
+    }
+
+    public void setAlaiShadeAnimationEnabled(boolean enabled) {
+        mAlaiShadeAnimationEnabled = enabled;
+    }
+
+    public boolean isAlaiShadeAnimationEnabled() {
+        return mAlaiShadeAnimationEnabled;
+    }
+
+    public boolean isSpringShadeAnimationEnabled() {
+        return mMiuiShadeAnimationEnabled || mAlaiShadeAnimationEnabled;
     }
 
     /**
